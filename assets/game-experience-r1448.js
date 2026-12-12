@@ -9,7 +9,7 @@ import {createGrowthUI} from './growth-ui-r1449.js?v=r1472';
 import {createGameSound} from './game-sound-r1448.js?v=r1548';
 const KEY='andrik-game-settings-r1448',LEARN='andrik-game-learned-r1448';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-export const DEFAULTS={quality:'auto',fps:60,lookSensitivity:1,buttonScale:1,stickScale:1,opacity:.38,horizontal:16,vertical:16,follow:false,aimAssist:true,guidance:'auto',tutorial:true,motion:.5,flashes:.65};
+export const DEFAULTS={quality:'auto',fps:60,lookSensitivity:1,buttonScale:1,stickScale:1,opacity:.38,horizontal:16,vertical:16,follow:false,aimAssist:true,guidance:'on',tutorial:true,motion:.5,flashes:.65};
 export function normalizeSettings(raw={}){
  const v={...DEFAULTS};for(const [key,min,max]of [['lookSensitivity',.5,1.5],['buttonScale',.8,1.15],['stickScale',.8,1.2],['opacity',.2,.8],['horizontal',8,64],['vertical',8,56],['motion',0,1],['flashes',0,1]])if(Number.isFinite(Number(raw[key])))v[key]=clamp(Number(raw[key]),min,max);
  for(const key of ['follow','tutorial','aimAssist'])if(typeof raw[key]==='boolean')v[key]=raw[key];
@@ -62,12 +62,12 @@ const markup=`<style>
  [data-game1448] button[data-abc][data-ready=interact]{border-color:#79e8df!important;box-shadow:0 0 14px #79e8df55,inset 0 0 15px #79e8df22!important}
  [data-game1448] .pt-damage{filter:opacity(var(--game-flash))}
  [data-game1448] .game1461-dialogue{position:absolute;z-index:10;left:22%;right:22%;bottom:24%;padding:10px 14px;border:1px solid #d8ba7a70;border-radius:12px;background:#07101eeb;color:#f5e6c8;text-align:center;font:600 14px/1.5 system-ui;white-space:pre-line;pointer-events:none;text-shadow:0 1px 3px #000}[data-game1448] .game1461-dialogue[hidden]{display:none!important}
- [data-game1448] .game1448-hint{position:absolute;z-index:6;pointer-events:none;left:50%;bottom:calc(var(--game-y) + 2 * clamp(64px,9vh,80px) * var(--game-scale) + 20px);transform:translateX(-50%);max-width:min(44%,400px);padding:7px 12px;border-radius:10px;background:#08131ddd;border:1px solid #8cb0c14d;color:#e2f5fa;text-align:center;font:12px/1.4 system-ui;text-shadow:0 1px 2px #000}
- [data-game1448][data-water-race=true] .game1448-hint{top:max(7px,calc(env(safe-area-inset-top) + 4px));bottom:auto;width:max-content;max-width:min(34%,420px);padding:5px 8px;line-height:1.25}
+ [data-game1448] .game1448-hint{position:absolute;z-index:6;pointer-events:none;left:50%;bottom:max(9px,calc(env(safe-area-inset-bottom) + 6px));transform:translateX(-50%);max-width:min(44%,400px);padding:7px 12px;border-radius:10px;background:#08131ddd;border:1px solid #8cb0c14d;color:#e2f5fa;text-align:center;font:12px/1.4 system-ui;text-shadow:0 1px 2px #000}
+ [data-game1448][data-water-race=true] .game1448-hint{width:max-content}
  #world1306[data-water-race=true] .hud{left:max(12px,env(safe-area-inset-left));max-width:calc(33% - max(12px,env(safe-area-inset-left)) - 5px)}
  #world1306[data-water-race=true] .task{right:max(12px,env(safe-area-inset-right));max-width:calc(33% - max(12px,env(safe-area-inset-right)) - 5px)}
- [data-game1448] .game1448-nav{position:absolute;z-index:6;pointer-events:none;top:32%;left:50%;transform:translateX(-50%);padding:7px 11px;border-radius:14px;border:1px solid #76dbd580;background:#07141bd9;color:#bcf7ed;font:12px/1.4 system-ui;display:flex;align-items:center;gap:8px}
- [data-game1448] .game1448-nav b{display:inline-block;font-size:23px;line-height:1}
+ [data-game1448] .game1448-nav{position:absolute;z-index:6;pointer-events:none;top:max(8px,calc(env(safe-area-inset-top) + 5px));left:50%;transform:translateX(-50%);max-width:31%;padding:4px 8px;border-radius:14px;border:1px solid #76dbd580;background:#07141bd9;color:#bcf7ed;font:12px/1.4 system-ui;display:flex;align-items:center;gap:8px}
+ [data-game1448] .game1448-nav b{display:inline-block;flex:none;font-size:18px;line-height:1}[data-game1448] .game1448-nav span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  [data-game1448] .chase1471-speedometer{position:absolute;z-index:9;left:50%;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);box-sizing:border-box;width:min(244px,30vw);padding:8px 12px;border:1px solid #7bdfc960;border-radius:16px;background:linear-gradient(135deg,#101c29ef,#06131be8);color:#effdfb;pointer-events:none;font-family:system-ui;box-shadow:0 5px 20px #0004}
  [data-game1448] .chase1471-speedometer[hidden]{display:none!important}
  [data-game1448] .chase1471-speedometer header{display:flex;align-items:baseline;justify-content:space-between;gap:6px;font-size:10px;color:#a7c9cf}
@@ -87,9 +87,17 @@ const markup=`<style>
  @media(max-height:430px){[data-game1448] .chase1471-speedometer{padding:6px 10px;bottom:max(7px,env(safe-area-inset-bottom))}[data-game1448] .chase1471-speedometer strong{font-size:23px}}
  @media(max-width:600px) and (orientation:portrait){[data-game1448] .chase1471-speedometer{bottom:calc(var(--game-y) + 2 * 76px * var(--game-scale) + 16px);width:210px;max-width:80vw}}
  [data-game1448] .game1448-hint[hidden],[data-game1448] .game1448-nav[hidden]{display:none!important}
- @media(max-height:450px){[data-game1448] .game1448-hint{bottom:calc(var(--game-y) + 2 * clamp(54px,15vh,66px) * var(--game-scale) + 20px)}}
+ @media(max-height:450px){
+  [data-game1448] .game1448-hint{max-width:41%;font-size:clamp(10px,2.9vh,13px);padding:4px 7px}
+  [data-game1448] .game1448-nav{font-size:clamp(10px,2.9vh,12px);gap:4px;max-width:28%}
+ }
+ [data-game1448] .pt-notice,[data-game1448] .notice{left:28%!important;right:28%!important;bottom:calc(max(10px,env(safe-area-inset-bottom)) + 48px)!important;top:auto!important}
+ [data-game1448][data-tutorial-hidden=true] .pt-help{display:none!important}
+ 
  </style><summary>Управление, камера и графика</summary>
  <label>Качество<select data-setting=quality><option value=auto>Авто</option><option value=low>Экономное</option><option value=high>Высокое</option></select></label>
+ <label>Стрелка цели сверху<select data-setting=guidance><option value=auto>Если заблудился</option><option value=on>Всегда</option><option value=off>Выключен</option></select></label>
+ <label>Подсказки внизу<input data-setting=tutorial type=checkbox></label>
  <label>Частота кадров<select data-setting=fps><option value=60>60 кадров/с</option><option value=30>30 кадров/с</option></select></label>
  <label>Чувствительность камеры<input data-setting=lookSensitivity type=range min=.5 max=1.5 step=.05></label>
  <label>Размер A/B/C<input data-setting=buttonScale type=range min=.8 max=1.15 step=.05></label>
@@ -99,8 +107,7 @@ const markup=`<style>
  <label>Отступ снизу<input data-setting=vertical type=range min=8 max=56 step=4></label>
  
  <p>Крестовина перемещает Лиру без разворота. Камера поворачивается только при движении пальцем справа.</p>
- <label>Указатель цели<select data-setting=guidance><option value=auto>Если заблудился</option><option value=on>Всегда</option><option value=off>Выключен</option></select></label>
- <label>Обучающие подсказки<input data-setting=tutorial type=checkbox></label>
+
  <label>Встряска камеры<input data-setting=motion type=range min=0 max=1 step=.1></label>
  <label>Яркость вспышек<input data-setting=flashes type=range min=0 max=1 step=.1></label>
  <button type=button data-reset-settings>Сбросить настройки</button><button type=button data-replay-help>Повторить подсказки</button>`;
@@ -123,7 +130,7 @@ export function createExperience(root,state,{signal,isPaused,onSettings,getAudio
  const a=root.querySelector('[data-abc="A"]'),b=root.querySelector('[data-abc="B"]'),c=root.querySelector('[data-abc="C"]');
  const inputs=Array.from(panel.querySelectorAll('[data-setting]'));
  function save(){try{localStorage.setItem(KEY,JSON.stringify(settings));localStorage.setItem('lira-3d-quality',settings.quality);}catch{}}
- function apply(){state.aimAssistEnabled=settings.aimAssist&&!state.facingLocked;settings.follow=false;
+ function apply(){state.aimAssistEnabled=settings.aimAssist&&!state.facingLocked;settings.follow=false;root.dataset.tutorialHidden=String(!settings.tutorial);if(!settings.tutorial)hint.hidden=true;if(settings.guidance==='off')nav.hidden=true;
   for(const [k,v]of Object.entries({'--game-scale':settings.buttonScale,'--game-stick':settings.stickScale,'--game-opacity':settings.opacity,'--game-x':settings.horizontal+'px','--game-y':settings.vertical+'px','--game-flash':settings.flashes}))root.style.setProperty(k,String(v));
   for(const input of inputs){const v=settings[input.dataset.setting];if(input.type==='checkbox')input.checked=v;else input.value=String(v);}
   onSettings?.(settings);
@@ -142,11 +149,11 @@ export function createExperience(root,state,{signal,isPaused,onSettings,getAudio
    flow.update();root.dataset.presentation=String(!!state.finale||!!state.won||!!state.race?.finalFlight||flow.busy);refreshGrowth();refreshWeapons();refreshBattle();const paused=isPaused();speedometer.hidden=true;if(!paused)dialogueLeft=Math.max(0,dialogueLeft-dt);dialogue.hidden=paused||dialogueLeft<=0||!dialogue.textContent;hint.hidden=nav.hidden=paused;if(paused){threat.hidden=true;return;}const warning=incomingThreat(state,yaw);threat.hidden=!warning;if(warning){const text=warning.arrow+' '+warning.text;if(threat.textContent!==text)threat.textContent=text;threat.dataset.active=String(warning.active);}elapsed+=dt;shake=Math.max(0,shake-dt);ambience.update(dt,state,yaw);
    if(zone!==state.zone){zone=state.zone;stalled=0;best=Infinity;targetKey='';elapsed=0;lastContext='';hintUntil=0;}
    const p=state.p,moving=Math.hypot(p.vx||0,p.vz||0)>.2;if(moving)teach('move');if(state.attack?.spin)teach('guitar');if(['slash','punch','kick','backfist'].includes(state.attack?.kind))teach('punch');if(!p.grounded&&state.jumps===0)teach('double');
-   if(state.vehicleActive){const space=state.voyage.kind==='space';if(a)a.setAttribute('aria-label',space?'A: защитный щит':'A: прыжок на скутере');if(b)b.setAttribute('aria-label',space?'B: удерживать — стрельба':'B: удар по соседнему гонщику');if(c)c.setAttribute('aria-label',space?'C: ракета; после аварии — повтор':'C: ускорение; после аварии — повтор');hint.hidden=space;hint.textContent=space?'':'Между буйками · A: прыжок · B: удар · C: ускорение';nav.hidden=true;return;}if(a)a.setAttribute('aria-label','A: прыжок, повторно — двойной; A+B вместе: уклонение');const finish=state.finisherTarget,interact=state.canInteract;
+   if(state.vehicleActive){const space=state.voyage.kind==='space';if(a)a.setAttribute('aria-label',space?'A: защитный щит':'A: прыжок на скутере');if(b)b.setAttribute('aria-label',space?'B: удерживать — стрельба':'B: удар по соседнему гонщику');if(c)c.setAttribute('aria-label',space?'C: ракета; после аварии — повтор':'C: ускорение; после аварии — повтор');hint.hidden=space||!settings.tutorial;hint.textContent=space?'':'Между буйками · A: прыжок · B: удар · C: ускорение';nav.hidden=true;return;}if(a)a.setAttribute('aria-label','A: прыжок, повторно — двойной; A+B вместе: уклонение');const finish=state.finisherTarget,interact=state.canInteract;
    if(b){b.dataset.ready=finish?'finish':'';b.setAttribute('aria-label',finish?'B: добивание':state.weaponStats?.selected==='bat'?'B: бита двумя руками и удар ногой; удерживать для гитары':'B: меч и удар ногой; удерживать для гитары');}
-   if(state.race?.mounted&&!state.race.finished){if(c)c.setAttribute('aria-label','C: ускорение на мотоцикле');if(b)b.setAttribute('aria-label','B: сбить преследователя ногой');if(a)a.setAttribute('aria-label','A: на заднее колесо и перелёт через препятствие');const cue=chaseCue(state);hint.hidden=true;speedometer.hidden=paused||!!state.finale||!!state.race?.finalFlight;const progress=Math.min(100,Math.round(state.p.z/1260*100));speedNumber.textContent=String(Math.round(state.race.speed*3.6));distanceNumber.textContent=progress+'%';routeText.textContent=cue?cue.arrow+' '+cue.text:'↑ Уходи от погони';speedProgress.style.width=progress+'%';nav.hidden=true;return;}hint.className='game1448-hint';if(c){c.dataset.ready=interact||state.throwables?.held||state.throwables?.nearby?'interact':'';c.setAttribute('aria-label',interact?'C: взаимодействовать':state.throwables?.held?'C: метнуть предмет':state.throwables?.nearby?'C: подобрать предмет':'C: крик');}
-   const context=state.traversal?.ledge?'ledge':finish?'finish':interact?'interact':state.airMobility?.cleaveReady?'airCleave':state.throwables?.held?'throw':state.throwables?.nearby?'pickup':state.powerCombat?.rageReady?'rage':'';
-   if(context&&context!==lastContext){hintUntil=elapsed+2.8;hintText=context==='airCleave'?'B — рубящий удар сверху':context==='ledge'?'Хват за край · Лира подтянется; движение от края — отпустить':context==='throw'?'C — метнуть предмет в направлении взгляда':context==='pickup'?'C — подобрать предмет':context==='finish'?'B — добивание выбранным оружием':context==='rage'?'B+C вместе — ярость · 45 энергии':state.worldMoments?.nearby?'C — '+state.worldMoments.nearby.action:'C — взаимодействовать';}lastContext=context;
+   if(state.race?.mounted&&!state.race.finished){if(c)c.setAttribute('aria-label','C: ускорение на мотоцикле');if(b)b.setAttribute('aria-label','B: сбить преследователя ногой');if(a)a.setAttribute('aria-label','A: на заднее колесо и перелёт через препятствие');const cue=chaseCue(state);hint.hidden=true;speedometer.hidden=paused||!!state.finale||!!state.race?.finalFlight;const progress=Math.min(100,Math.round(state.p.z/1260*100));speedNumber.textContent=String(Math.round(state.race.speed*3.6));distanceNumber.textContent=progress+'%';routeText.textContent=cue?cue.arrow+' '+cue.text:'↑ Уходи от погони';speedProgress.style.width=progress+'%';nav.hidden=true;return;}hint.className='game1448-hint';const scenery=state.cityScenery?.target;if(c){c.dataset.ready=interact||scenery||state.throwables?.held||state.throwables?.nearby?'interact':'';c.setAttribute('aria-label',interact?'C: взаимодействовать':state.throwables?.held?'C: метнуть предмет':state.throwables?.nearby?'C: подобрать предмет':scenery?'C: повредить объект':'C: крик');}
+   const context=state.traversal?.ledge?'ledge':finish?'finish':interact?'interact':state.airMobility?.cleaveReady?'airCleave':state.throwables?.held?'throw':state.throwables?.nearby?'pickup':scenery?'scenery:'+scenery.kind:state.powerCombat?.rageReady?'rage':'';
+   if(context&&context!==lastContext){hintUntil=elapsed+2.8;hintText=context==='airCleave'?'B — рубящий удар сверху':context==='ledge'?'Хват за край · Лира подтянется; движение от края — отпустить':context==='throw'?'C — метнуть предмет в направлении взгляда':context==='pickup'?'C — подобрать предмет':context==='finish'?'B — добивание выбранным оружием':context==='rage'?'B+C вместе — ярость · 45 энергии':context.startsWith('scenery:')?'C — '+(scenery.kind==='car'?'смять машину':scenery.kind==='lamp'?'свалить столб':'сломать лавку'):state.worldMoments?.nearby?'C — '+state.worldMoments.nearby.action:'C — взаимодействовать';}lastContext=context;
    if(elapsed>=hintUntil&&settings.tutorial&&elapsed>2&&elapsed>=nextHint){
     const lesson=!learned.move?['Крестовина слева — движение. Справа — поворот камеры.',5]:!learned.double?['A, затем ещё A в воздухе — двойной прыжок.',6]:!learned.punch?[state.weaponStats?.selected==='bat'?'Короткие B — удары битой двумя руками, затем ногой.':'Короткие B — две рубки мечом, затем удар ногой.',6]:!learned.dodge?['A+B вместе — уклонение. Крестовина задаёт направление; без неё — назад.',7]:!learned.guitar?['Удерживай B — круговой удар гитарой.',6]:null;
     if(lesson){hintText=lesson[0];hintUntil=elapsed+lesson[1];nextHint=elapsed+22;}
