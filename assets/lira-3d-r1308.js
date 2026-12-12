@@ -76,6 +76,12 @@ if(!campaign.unlocked.includes(1))campaign.unlocked.unshift(1);
 if(!campaignOrder.includes(campaign.last))campaign.last=1;
 for(const id of campaign.completed){const next=campaignOrder[campaignOrder.indexOf(id)+1];if(next!==undefined&&!campaign.unlocked.includes(next))campaign.unlocked.push(next);}
 function storeCampaign(){try{localStorage.setItem(campaignKey,JSON.stringify(campaign));}catch{}}
+const nextForResume=()=>{
+ const id=campaign.last||1;
+ if(!campaign.completed.includes(id))return id;
+ return campaignOrder.slice(chapterNumber(id)).find(next=>campaign.unlocked.includes(next)&&!campaign.completed.includes(next))
+   ?? campaignOrder.find(next=>campaign.unlocked.includes(next)&&!campaign.completed.includes(next));
+};
 function completeCampaign(id){
  if(!campaignOrder.includes(id))return;
  if(!campaign.completed.includes(id))campaign.completed.push(id);
@@ -93,7 +99,7 @@ async function launch3DChapter(id,fresh=false){
  game.hold();game.clearInput();game.sound(false);
  portraitActive=true;activeBonus=false;document.body.classList.remove('menu-open');
  try{
-  const url=[2,3,4,5].includes(id)?'./worlds-3d-r1308.js?v=r1548':id===1?'./city-3d-r1308.js?v=r1549':'./portrait-r1308.js?v=r1550';
+  const url=[2,3,4,5].includes(id)?'./worlds-3d-r1308.js?v=qa-r1615-1':id===1?'./city-3d-r1308.js?v=qa-r1615-1':'./portrait-r1308.js?v=qa-r1615-1';
   const {launchPortrait}=await import(url);
   activeChapter=launchPortrait({world:id,fresh,ruins:id===6,onWin:()=>completeCampaign(id),
     onExit(){returnToChapters();},
@@ -146,7 +152,9 @@ function primaryAction(){
  }
  if(menuMode==='over'){selectCampaign(campaign.last,true);return;}
  if(s.started&&s.paused&&menuMode==='pause'&&activeBonus){game.start();return;}
- selectCampaign(campaign.last||1,false);
+ const next=nextForResume();
+ if(next===undefined){returnToChapters();return;}
+ selectCampaign(next,false);
 }
 const names={1:'STREETS · ГОРОД СНА',portrait:'PORTRAIT · ПОРТРЕТ',6:'RUINS · РУИНЫ ЭПОХ',2:'OCEAN · ОКЕАН',3:'SPACE · КОСМОС',4:'TOWER · БАШНЯ',5:'BLOCKS · БЛОКИ'};
 const descriptions={1:'Улицы · враги, босс, мотоциклетная погоня',portrait:'Зеркала · тайны памяти и живые картины',6:'Руины · двойной прыжок и Хранитель эпох',2:'Океан · 3D-причалы, маяки и прилив',3:'Космос · 3D-станции, реакторы и низкая гравитация',4:'Башня · винтовой 3D-подъём и уступы',5:'Блоки · 3D-арена, код плит и падающие фигуры'};
@@ -569,10 +577,10 @@ const boss=s.level===3?s.space.boss:s.level===6?s.ruins.boss:s.enemies.find(e=>e
 el('liraBoss').hidden=!boss||boss.hp<=0||!s.started; if(boss){el('liraBoss').querySelector('i').style.width=Math.max(0,boss.hp/(boss.maxHp||780)*100)+'%';el('liraBoss').querySelector('span').textContent=s.level===2?'ABYSSAL OCTOPUS':s.level===6?'ХРАНИТЕЛЬ ЭПОХ':s.level===3?'THE VOID':'NIGHT ENFORCER';}
 if(activeBonus&&s.started&&s.victory)completeCampaign(campaign.last);
 const next=confirmNew?'confirm':s.levelSelect?'levels':!s.started?'title':s.gameOver?'over':s.victory?'win':s.paused?'pause':'none';
-if(next!==menuMode){menuMode=next;el('liraMenu').classList.toggle('is-levels',next==='levels');el('liraMenu').classList.toggle('is-title',next==='title');const shown=next!=='none';el('liraMenu').hidden=!shown;document.body.classList.toggle('menu-open',shown);el('liraLevelList').hidden=next!=='levels';const hasSave=s.saved||campaign.completed.length>0||['andrik-city-3d-r1289','andrik-portrait-r1280','andrik-ruins-3d-r1285'].some(key=>savedJson(key));el('liraNew').hidden=next==='confirm'||next==='levels'||(!s.started&&!hasSave);el('liraLevels').hidden=false;
+if(next!==menuMode){menuMode=next;el('liraMenu').classList.toggle('is-levels',next==='levels');el('liraMenu').classList.toggle('is-title',next==='title');const shown=next!=='none';el('liraMenu').hidden=!shown;document.body.classList.toggle('menu-open',shown);el('liraLevelList').hidden=next!=='levels';const hasSave=s.saved||campaign.completed.length>0||['andrik-city-3d-r1289','andrik-portrait-r1280','andrik-ruins-3d-r1285'].some(key=>savedJson(key));el('liraNew').hidden=next==='confirm'||next==='levels'||(!s.started&&!hasSave);el('liraLevels').hidden=next==='levels'||(next==='title'&&nextForResume()===undefined);
 el('liraMenuTitle').innerHTML=next==='title'?'Dreaming of<em>Líra</em>':next==='pause'?'Сон<em>на паузе</em>':next==='levels'?'Семь<em>миров</em>':next==='win'?'Сон<em>пройден</em>':next==='confirm'?'Новый<em>сон?</em>':'Попробуй<em>снова</em>';
-el('liraMenuText').innerHTML=next==='title'?'Полная 3D-кампания: Streets → Portrait → Ruins → Ocean → Space → Tower → Blocks.':next==='pause'?'Прогресс сохранён. Продолжи, когда будешь готов. После победы на улицах тебя ждёт побег на мотоцикле.':next==='levels'?'Выбери открытый мир кампании. После победы откроется следующий.':next==='win'?(campaign.completed.length<7?'Следующий мир уже открыт. Продолжай путь.':'Все семь миров пройдены. Ты пробудился.') :next==='confirm'?'Текущее прохождение будет заменено. Начать с первого мира?':'Сон ещё не окончен. Продолжи с начала этого мира.';
-el('liraStart').innerHTML=(next==='title'?(hasSave?'Продолжить сон':'Войти в сон'):next==='levels'?'Назад':next==='confirm'?'Начать заново':next==='win'?(campaign.completed.length<7?'Следующий мир':'Открыть миры'):next==='over'?'Попробовать снова':'Продолжить')+' <span>→</span>';
+el('liraMenuText').innerHTML=next==='title'?'Полная 3D-кампания: Streets → Portrait → Ruins → Ocean → Space → Tower → Blocks.':next==='pause'?'Прогресс сохранён. Продолжи, когда будешь готов. После победы на улицах тебя ждёт побег на мотоцикле.':next==='levels'?('Пройдено '+campaign.completed.length+' из '+campaignOrder.length+' · Выбери открытый мир.'):next==='win'?(campaign.completed.length<7?'Следующий мир уже открыт. Продолжай путь.':'Все семь миров пройдены. Ты пробудился.') :next==='confirm'?'Текущее прохождение будет заменено. Начать с первого мира?':'Сон ещё не окончен. Продолжи с начала этого мира.';
+el('liraStart').innerHTML=(next==='title'?(nextForResume()===undefined?'Выбрать мир':hasSave?'Продолжить сон':'Войти в сон'):next==='levels'?'Назад':next==='confirm'?'Начать заново':next==='win'?(campaign.completed.length<7?'Следующий мир':'Открыть миры'):next==='over'?'Попробовать снова':'Продолжить')+' <span>→</span>';
 el('liraLevels').textContent=next==='confirm'?'Отмена':next==='levels'?'Миры':'Выбрать мир';
 if(next==='levels'){
  el('liraLevelList').replaceChildren();
