@@ -82,13 +82,25 @@
     }
   }
 
+  function cpuWarning(report) {
+    const history = report.cpuHistory?.['15m'];
+    if (history?.samples >= 4 && history.average >= 90) {
+      return 'Средняя загрузка CPU за 15 минут достигла 90% или выше. Проверь самые активные процессы.';
+    }
+    if (['sustained-high', 'sustained-critical'].includes(report.cpuDiagnosis?.state)) {
+      return 'GUARD фиксирует длительную высокую нагрузку CPU. Сравни нагрузку FFmpeg и Node с пропусками и повторами кадров в журнале эфира.';
+    }
+    return '';
+  }
+
   function recommendations(report, fresh) {
     const issues = [];
     if (!fresh) return ['Эти значения из последнего замера. Проверь связь GUARD с контролькой перед действиями.'];
     if (report.disk?.usedPct >= 85) issues.push('Корневой диск заполнен на 85% или больше. Проверь размер журналов, архивов и кэша.');
     if (report.radioDisk?.usedPct >= 85) issues.push('Диск с кэшем радио заполнен на 85% или больше. Проверь объём кэша и временных файлов.');
     if (report.ram?.usedPct >= 85) issues.push('Занято 85% RAM или больше. Проверь процессы по потреблению памяти.');
-    if (report.cpuHistory?.['15m']?.samples >= 4 && report.cpuHistory['15m'].average >= 90) issues.push('Средняя загрузка CPU за 15 минут выше 90%. Проверь самые активные процессы.');
+    const cpu = cpuWarning(report);
+    if (cpu) issues.push(cpu);
     for (const [unit, state] of Object.entries(report.services)) {
       if (state === 'failed') issues.push(`Сбой службы «${units[unit]}». Посмотри журнал командой sudo journalctl -u ${unit} -n 30 --no-pager`);
     }
@@ -127,7 +139,7 @@
       fresh && (report.disk?.usedPct >= 85 || report.radioDisk?.usedPct >= 85) ? 'warn' : '');
     metric('ram', percent(report.ram?.usedPct), capacity(report.ram), fresh && report.ram?.usedPct >= 85 ? 'warn' : '');
     metric('cpu', percent(report.cpuPercent), report.cpuPercent === null ? 'Нет данных' : ('5/15/60 мин: ' + ['5m','15m','60m'].map(k => report.cpuHistory?.[k] ? percent(report.cpuHistory[k].average) : '—').join(' / ')),
-      fresh && report.cpuPercent >= 90 ? 'warn' : '');
+      fresh && (cpuWarning(report) || report.cpuPercent >= 90) ? 'warn' : '');
     showRadio(report, fresh);
     const ffmpeg = report.ffmpeg;
     metric('ffmpeg', ffmpeg ? String(ffmpeg.running) : '—', ffmpeg

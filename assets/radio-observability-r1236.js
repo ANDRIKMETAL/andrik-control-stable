@@ -51,7 +51,13 @@ const now=Date.now(),m=s.metricsR1183||{},r=s.runtimeMetricsR1160K||{};
 const sample={at:m.capturedAt||lastData?.agent?.lastSeen||new Date().toISOString(),receivedAt:new Date().toISOString(),current:s.current,clip:s.clipActive,publisherPid:r.publisherPid??null,videoPid:r.videoPid??null,nodePid:r.nodePid??null,nodeUptimeSeconds:r.nodeUptimeSeconds??null,hostCpuPercent:m.hostCpuPercent??null,cores:m.cores??null,load:m.load??null,availableMemoryBytes:m.availableMemoryBytes??null,nodeRss:r.memoryBytes?.rss??null,audioBytes:r.audioBytesSubmitted??null,videoFrames:r.actualVideoFramesSubmitted??null,audioQueued:r.audioPipeQueuedBytes??null,videoQueued:r.videoPipeQueuedBytes??null,audioNeedsDrain:r.audioPipeNeedsDrain??null,videoNeedsDrain:r.videoPipeNeedsDrain??null,submittedLeadMs:r.submittedLeadMs??null,phaseOffsetFrames:r.phaseOffsetFrames??null,drops:s.audioMasterVideoDropsR1085??null,duplicates:s.audioMasterVideoDuplicatesR1085??null,rtmps:s.rtmpsEstablishedConnectionsR792};
 const prev=ingest.previous,dt=prev?(Date.parse(sample.at)-Date.parse(prev.at))/1000:0;
 if(prev&&dt>0&&dt<90&&sample.publisherPid&&sample.publisherPid===prev.publisherPid&&Number.isFinite(sample.videoFrames)&&Number.isFinite(prev.videoFrames)&&sample.videoFrames>=prev.videoFrames){sample.inputFps=Math.round((sample.videoFrames-prev.videoFrames)/dt*10)/10;sample.audioInputRate=Number.isFinite(sample.audioBytes)&&Number.isFinite(prev.audioBytes)?Math.round((sample.audioBytes-prev.audioBytes)/176400/dt*100)/100:null;}
-if(prev&&dt===0){sample.inputFps=prev.inputFps;sample.audioInputRate=prev.audioInputRate;}
+if(prev&&sample.publisherPid&&sample.publisherPid===prev.publisherPid&&dt>=0&&dt<90){
+ if(dt===0){sample.inputFps=prev.inputFps;sample.audioInputRate=prev.audioInputRate;}
+ if(dt===0&&prev.frameDelta)sample.frameDelta=prev.frameDelta;
+ if(dt>0&&['drops','duplicates'].every(key=>Number.isFinite(sample[key])&&Number.isFinite(prev[key])&&sample[key]>=prev[key])){
+  sample.frameDelta={seconds:Math.round(dt*10)/10,drops:sample.drops-prev.drops,duplicates:sample.duplicates-prev.duplicates};
+ }
+}
 ingest.previous=sample;ingest.latest=sample;
 if(!archive.samples.length||now-Date.parse(archive.samples.at(-1).receivedAt||archive.samples.at(-1).at)>=60000){archive.samples.push(sample);persist()}
 else if(journalChanged||critical(archive.events.at(-1)||{}))persist();
@@ -119,13 +125,13 @@ document.head.appendChild(s);
 }
 function set(id,value){const el=document.getElementById(id);if(el)el.textContent=String(value??'—')}
 function expectedLanes(s,tr={}){
-const lanes=n(tr?.lanes)||n(s?.rtmpsEstablishedConnectionsR792);
-const explicit=n(tr?.expectedLanes)||n(s?.rtmpsExpectedConnectionsR792);
-return explicit>0?explicit:Math.max(1,lanes||1);
+const lanes=n(s?.rtmpsEstablishedConnectionsR792??tr?.lanes);
+const explicit=n(s?.rtmpsExpectedConnectionsR792)||n(tr?.expectedLanes);
+return explicit>0?explicit:Math.max(2,lanes);
 }
 function tunePanelR870(){
 const ey=document.querySelector('.head .ey');
-if(ey)ey.textContent='ANDRIK RADIO CONTROL · R1138 SAFE OPS · RTMPS 2/2';
+if(ey)ey.textContent='ANDRIK RADIO CONTROL · R1138 SAFE OPS';
 const gold=document.querySelector('[data-radio-action="gold-restore"]');
 if(gold){
 gold.textContent='🚑 GOLD CORE · ВОССТАНОВИТЬ';
@@ -171,7 +177,7 @@ const body=spoiler.querySelector('.r1293-watch-body');
 const wg=document.createElement('div');wg.id='r1293WatchGrid';wg.className='youtube-radio-stats-r565 r1293-watch-grid';
 wg.innerHTML=`
         <div class="youtube-radio-stat-r565"><small>RTMPS</small><strong id="r1293WatchTransport">ждём данные</strong></div>
-        <div class="youtube-radio-stat-r565"><small>ОСНОВНОЙ / РЕЗЕРВ</small><strong id="r1293WatchLanes">—</strong></div>
+        <div class="youtube-radio-stat-r565"><small>ПЕРЕДАЧА RTMPS</small><strong id="r1293WatchLanes">—</strong></div>
         <div class="youtube-radio-stat-r565"><small>МАСТЕР-ПОТОК</small><strong id="r1293WatchMaster">—</strong></div>
         <div class="youtube-radio-stat-r565"><small>САМОИСПРАВЛЕНИЕ</small><strong id="r1293WatchHeal">—</strong></div>
         <div class="youtube-radio-stat-r565"><small>MP3 PCM</small><strong id="r1293WatchReservoir">—</strong></div>
@@ -181,7 +187,7 @@ wg.innerHTML=`
 body.appendChild(wg);
 const help=document.createElement('details');
 help.id='r1293WatchHelp';help.className='r1293-watch-help';
-help.innerHTML='<summary>Что означают показатели?</summary><div class="r1293-watch-help-body"><b>RTMPS</b> — две линии YouTube. <b>Основной / резерв</b> — когда по каждой линии последний раз шли данные. <b>Мастер-поток</b> — внутренний затор перед отправкой. <b>MP3 PCM</b> — запас звука только для MP3; на клипе он не используется. Цвет показывает текущую просадку, а исторический максимум лишь справочный. <b>FPS 60 с</b> — средняя фактическая подача кадров; после MP3↔клип окно сбрасывается и первые 20 с считаются переходом. <b>Последнее событие</b> — последнее действие/ошибка watchdog с временем и причиной. <b>Safe Hold</b> — защита при замене server.mjs.</div>';
+help.innerHTML='<summary>Что означают показатели?</summary><div class="r1293-watch-help-body"><b>RTMPS</b> — две линии YouTube. <b>Передача RTMPS</b> — время последнего подтверждения TCP. В прямом режиме ACK общий для двух линий. Качество приёма проверяй в YouTube Studio. <b>Мастер-поток</b> — внутренний затор перед отправкой. <b>MP3 PCM</b> — запас звука только для MP3; на клипе он не используется. Цвет показывает текущую просадку, а исторический максимум лишь справочный. <b>FPS 60 с</b> — средняя фактическая подача кадров; после MP3↔клип окно сбрасывается и первые 20 с считаются переходом. <b>Последнее событие</b> — последнее действие/ошибка watchdog с временем и причиной. <b>Safe Hold</b> — защита при замене server.mjs.</div>';
 body.appendChild(help);
 }
 if(!document.getElementById('r813Diagnostics')){
@@ -213,7 +219,7 @@ function bitrate(v,fallback){const s=txt(v)||fallback;return /k$/i.test(s)?`${s.
 function renderProfile(s){
 const p=s?.streamProfileR814||s?.streamProfileR813||{};const v=p.video||{},a=p.audio||{},tr=p.transport||{};
 const fps=n(v.fps)||25,w=n(v.width)||1920,h=n(v.height)||1080,sr=n(a.sampleRate)||44100;
-const lanes=n(tr.lanes)||n(s?.rtmpsEstablishedConnectionsR792),expected=expectedLanes(s,tr);
+const lanes=n(s?.rtmpsEstablishedConnectionsR792??tr.lanes),expected=expectedLanes(s,tr);
 set('r813VideoCodec',txt(v.codec)||'H.264 / AVC');set('r813VideoGeometry',`${w}×${h} · ${fps} fps`);set('r813VideoBitrate',bitrate(v.bitrate,'6000k'));
 set('r813VideoGop',`${n(v.gopFrames)||50} / ${Number.isFinite(Number(v.bFrames))?Number(v.bFrames):0}`);set('r813AudioCodec',txt(a.codec)||'AAC-LC');
 set('r813AudioFormat',`${(sr/1000).toFixed(sr%1000?1:0)} kHz · ${txt(a.channelLayout)||'stereo'}`);set('r813AudioBitrate',bitrate(a.bitrate,'160k'));
@@ -243,10 +249,16 @@ return ev;
 }
 function renderWatchdogR1293(s){
 const w=s?.watchdogR1293||{},r=w?.r1125||{},p=r?.primary||{},b=r?.backup||{},rr=w?.r792||{},m=w?.r751||{},h=w?.selfHeal||{};
-const rt=n(s?.rtmpsEstablishedConnectionsR792)||n(rr.lanes),exp=n(s?.rtmpsExpectedConnectionsR792)||n(rr.expected)||2;
+const rt=n(s?.rtmpsEstablishedConnectionsR792??rr.lanes),exp=n(s?.rtmpsExpectedConnectionsR792)||n(rr.expected)||2;
 const pSock=p.socket===true,bSock=b.socket===true;
-const transportOk=s?.transportHealthy!==false&&rt>=exp&&(pSock||!p.pid)&&(bSock||!b.pid);
-const tEl=document.getElementById('r1293WatchTransport');if(tEl){tEl.textContent=w?.mode?`${transportOk?'НОРМА':'ПРОВЕРЬ'} · ${w.mode.replace('R1125-LANE-ACK-WATCHDOG','R1125 ACK')}`:(s?.transportHealthy!==false?`Норма · RTMPS ${rt}/${exp}`:'Проверь RTMPS');setWatchClassR1293('r1293WatchTransport',transportOk?'ok':'warn')}
+const master=w.r1124Legacy||{},direct=/DIRECT-MASTER-ACK/.test(w.mode||s.transportWatchdogMode||'')||(!p.pid&&!b.pid&&master.active);
+const seen=Date.parse(lastData?.agent?.lastSeen||'');
+const ackKnown=master.active&&master.probeAvailable&&Date.parse(master.lastProgressAt)>0;
+const ackStalled=Math.max(n(master.stallMs),seen-Date.parse(master.lastProgressAt))>=(n(master.stallThresholdMs)||20000);
+const fresh=Date.now()-seen<=75000;
+const transportOk=fresh&&s.transportHealthy===true&&rt>=exp&&(direct?ackKnown&&!ackStalled:(pSock||!p.pid)&&(bSock||!b.pid));
+set('r1293WatchTransport',`${!fresh?'УСТАРЕЛО':transportOk?'НОРМА':'ПРОВЕРЬ'} · RTMPS ${rt}/${exp}`);
+setWatchClassR1293('r1293WatchTransport',transportOk?'ok':'warn');
 const currentFps=Number(ingest.latest?.inputFps);
 const source=s?.clipActive?'клип':s?.videoFeederRunning?'MP3':'источник';
 if(source!==fpsSourceR1236){fpsSourceR1236=source;fpsSourceSinceR1236=Date.now();fpsWindowR1229=[]}
@@ -267,7 +279,10 @@ setWatchClassR1293('r1293WatchEvent','ok');
 }
 const brief=document.getElementById('r1293WatchBrief');
 if(brief)brief.textContent=`${transportOk?'НОРМА':'ПРОВЕРЬ'} · ${rt}/${exp}${avgFps===null?'':` · ${avgFps.toFixed(1)} fps`}`;
-const laneText=`Осн.: ${pSock?'● есть сигнал':'○ нет сигнала'}\nобновление ${ageTextR1293(p.lastProgressAt)}\nРезерв: ${bSock?'● есть сигнал':'○ нет сигнала'}\nобновление ${ageTextR1293(b.lastProgressAt)}`;set('r1293WatchLanes',laneText);setWatchClassR1293('r1293WatchLanes',transportOk?'ok':'warn');
+const laneText=direct
+ ? `Общий ACK · ${ackKnown?(ackStalled?'задержка':ageTextR1293(master.lastProgressAt)):'нет данных'}\nНет разбивки по линиям`
+ : `Осн. · ${pSock?ageTextR1293(p.lastProgressAt):p.pid?'нет связи':'нет данных'}\nРезерв · ${bSock?ageTextR1293(b.lastProgressAt):b.pid?'нет связи':'нет данных'}`;
+set('r1293WatchLanes',laneText);setWatchClassR1293('r1293WatchLanes',transportOk?'ok':'warn');
 const bp=Boolean(m.backpressureSince||s?.publisherBackpressureSince);const rec=n(m.recoveries)||n(s?.publisherBackpressureRecoveries);set('r1293WatchMaster',bp?`Есть backpressure\nвосстановлений: ${rec}`:`Норма\nвосстановлений: ${rec}`);setWatchClassR1293('r1293WatchMaster',bp?'warn':'ok');
 const pending=Boolean(h.pending||s?.transportSelfHealPending),healCount=n(h.count)||n(s?.transportSelfHealCount);set('r1293WatchHeal',pending?`Ожидает восстановления\nциклов: ${healCount}`:`Норма\nциклов: ${healCount}`);setWatchClassR1293('r1293WatchHeal',pending?'warn':'ok');
 const rm=s?.runtimeMetricsR1160K||{},buf=n(rm.mp3AudioReservoirBufferedBytesR1293),hi=n(rm.mp3AudioReservoirHighWaterBytesR1293),und=n(rm.mp3PcmLastTrueUnderrunMsR1293),maxUnd=n(rm.mp3PcmMaxTrueUnderrunMsR1293);
@@ -292,17 +307,31 @@ function diagParts(data){
 const s=data?.agent?.status||{},allEvents=archive.events,fresh=freshEventsR870(allEvents),latest=allEvents.at(-1)||null;
 return {s,allEvents,fresh,latest,latestAgeMs:latest?Math.max(0,Date.now()-eventMs(latest)):0};
 }
+function ffmpegLineTime(s){
+ const line=oneLine(s.lastFfmpegLine);
+ if(!line)return '';
+ const log=Object.values(s.ffmpegLogCountersR1160K||{}).filter(row=>oneLine(row?.lastLine)===line&&Date.parse(row.lastAt)>0)
+  .sort((a,b)=>Date.parse(b.lastAt)-Date.parse(a.lastAt))[0];
+ if(log)return log.lastAt;
+ const transient=s.watchdogR1293?.r792;
+ return oneLine(transient?.lastTransientReason)===line&&Date.parse(transient.lastTransientAt)>0?transient.lastTransientAt:'';
+}
+function handoffSummary(s,p){
+ const stats=s.runtimeMetricsR1160K?.clipMp3HandoffR1488??s.clipMp3HandoffR1488;
+ if(stats?.cleanCount!=null)return `clip → MP3 R1488 · cleanCount=${stats.cleanCount} · attempts=${stats.attempts??'—'} · failedCount=${stats.failedCount??'—'}`;
+ return `${txt(s.videoHandoffMode)||txt(p?.handoff?.mode)||'—'} · cleanCount=${s.r813CleanHandoffCount??p?.handoff?.cleanCount??'—'}`;
+}
 function buildText(data){
 const {s,allEvents,fresh}=diagParts(data);const p=s.streamProfileR814||s.streamProfileR813||{};const exp=expectedLanes(s,p.transport||{});
 const hdr=['ANDRIK RADIO R1183 DIAGNOSTIC COPY',`captured: ${new Date().toISOString()}`,`agent: ${txt(data?.agent?.version)||'—'} · radio: ${txt(s.version)||'—'}`,
 `service: ${txt(s.service)||'—'} · producer=${Boolean(s.producer)} · publisher=${Boolean(s.publisher)} · videoFeeder=${Boolean(s.videoFeederRunning)} · clip=${Boolean(s.clipActive)}`,
-`current: ${txt(s.current)||'—'}`,`next: ${txt(s.next)||'—'}`,`RTMPS: ${n(s.rtmpsEstablishedConnectionsR792)}/${exp} · transportHealthy=${s.transportHealthy!==false}`,
-`handoff: ${txt(s.videoHandoffMode)||txt(p?.handoff?.mode)||'—'} · cleanCount=${n(s.r813CleanHandoffCount)||n(p?.handoff?.cleanCount)}`,
+`current: ${txt(s.current)||'—'}`,`next: ${txt(s.next)||'—'}`,`RTMPS: ${n(s.rtmpsEstablishedConnectionsR792)}/${exp} · transportHealthy=${s.transportHealthy??'unknown'}`,
+`handoff: ${handoffSummary(s,p)}`,
 `video: ${txt(p?.video?.codec)||'H.264 / AVC'} · ${n(p?.video?.width)||1920}x${n(p?.video?.height)||1080} · ${n(p?.video?.fps)||25}fps · ${txt(p?.video?.bitrate)||'6000k'} · GOP ${n(p?.video?.gopFrames)||50} · B=${Number.isFinite(Number(p?.video?.bFrames))?Number(p.video.bFrames):0}`,
 `audio: ${txt(p?.audio?.codec)||'AAC-LC'} · ${n(p?.audio?.sampleRate)||44100}Hz · ${txt(p?.audio?.channelLayout)||'stereo'} · ${txt(p?.audio?.bitrate)||'160k'}`,
 `disk: ${txt(s?.diskRootR1015?.filesystem)||'—'} · total ${humanBytesR1015(s?.diskRootR1015?.totalBytes)} · used ${humanBytesR1015(s?.diskRootR1015?.usedBytes)} · free ${humanBytesR1015(s?.diskRootR1015?.availableBytes)} · usage ${n(s?.diskRootR1015?.usedPercent)}%`,
 `recovery: screen=${Boolean(s?.recoveryR1015?.screenReady)} · safeR974=${Boolean(s?.recoveryR1015?.safeR974)} · gold=${Boolean(s?.recoveryR1015?.goldReady)} · latest=${txt(s?.recoveryR1015?.latestGold)||'—'}`,
-`lastError: ${txt(s.lastError)||'—'}`,`lastFfmpegLine: ${txt(s.lastFfmpegLine)||'—'}`,'',`EVENT HISTORY (${allEvents.length}/500 · fresh2h=${fresh.length}; normal events are included)`];
+`lastError: ${txt(s.lastError)||'—'}`,`lastFfmpegLine (history · ${ffmpegLineTime(s)||'time unknown'}): ${txt(s.lastFfmpegLine)||'—'}`,'',`EVENT HISTORY (${allEvents.length}/500 · fresh2h=${fresh.length}; normal events are included)`];
 return hdr.concat(['AGENT LAST SEEN: '+fmt(data?.agent?.lastSeen),'RUNTIME / ERROR DETAILS\n'+JSON.stringify(reportStatus(),null,2),'LATEST SAMPLE\n'+JSON.stringify(ingest.latest||{},null,2),'METRIC HISTORY (minute samples; gaps are not interpolated)\n'+archive.samples.map(x=>JSON.stringify(x)).join('\n'),'Submitted lead is the input-queue relationship, NOT viewer A/V latency. Input FPS is NOT measured YouTube playback FPS.'],allEvents.map((e,i)=>eventText(e,i))).join('\n\n');
 }
 function renderDiagnostics(data){
@@ -312,7 +341,7 @@ const incident=allEvents.filter(critical).at(-1),recent=incident&&Date.now()-eve
 const stalled=Number.isFinite(m.inputFps)&&m.inputFps<20,transport=s.transportHealthy===true&&rt>=exp;
 const badge=document.getElementById('r813DiagBadge');if(badge){badge.textContent=stale?'Данные устарели':stalled?'Подача видео замедлена':recent?'Недавнее восстановление / ошибка':transport?'Транспорт подключён':'Проверь транспорт';badge.className='r813-diag-badge '+(stale||stalled||recent?'r813-warn':transport?'r813-ok':'r813-bad')}
 const summary=document.getElementById('r813DiagSummary');
-if(summary)summary.innerHTML=`<b>R1183 · ${esc(s.auditRevisionR1160L||s.version||'версия не передана')}</b><br>RTMPS ${rt}/${exp} · путь видео: ${s.clipActive?'клип / заставка':s.videoFeederRunning?'MP3-фон':'не подтверждён'} · возраст данных: ${age===null?'неизвестен':Math.round(age/1000)+' с'}<br>Подача видео: <b>${esc(fmt(m.inputFps))}</b> кадров/с · CPU VPS: ${esc(fmt(m.hostCpuPercent))}${m.hostCpuPercent===null?'':'%'} · ядер: ${esc(fmt(m.cores))}<br>Очереди: audio ${esc(fmt(m.audioQueued))} B / video ${esc(fmt(m.videoQueued))} B · пропуски ${esc(fmt(m.drops))} / повторы ${esc(fmt(m.duplicates))}<br>PID кодировщика ${esc(fmt(m.publisherPid))} · PID фона ${esc(fmt(m.videoPid))} · память Node ${m.nodeRss===null?'нет данных':esc(humanBytesR1015(m.nodeRss))}<br>Load average ${esc(fmt(m.load))} · входная фаза ${esc(fmt(m.submittedLeadMs))} мс (это не задержка у зрителя)<br>${incident?'Последний инцидент: '+esc(incident.at)+' · '+esc(incident.event):'В доступной истории инцидентов нет.'}<br>Watchdog: ${esc(txt(s?.watchdogR1293?.mode)||txt(s?.transportWatchdogMode)||'—')} · self-heal ${Boolean(s?.transportSelfHealPending||s?.watchdogR1293?.selfHeal?.pending)?'PENDING':'OK'} · recovery ${n(s?.transportSelfHealCount)||n(s?.watchdogR1293?.selfHeal?.count)}<br>MP3 reservoir: ${esc(fmt(s?.runtimeMetricsR1160K?.mp3AudioReservoirBufferedBytesR1293))}/${esc(fmt(s?.runtimeMetricsR1160K?.mp3AudioReservoirHighWaterBytesR1293))} B · true underrun ${esc(fmt(s?.runtimeMetricsR1160K?.mp3PcmLastTrueUnderrunMsR1293))} ms<br>${!s.runtimeMetricsR1160K?'Для очередей и счётчиков нужны server R1160L и агент R1183. ':''}RTMPS-соединение само по себе не подтверждает плавность картинки.${archiveWarning?'<br>'+esc(archiveWarning):''}`;
+if(summary)summary.innerHTML=`<b>R1183 · ${esc(s.auditRevisionR1160L||s.version||'версия не передана')}</b><br>RTMPS ${rt}/${exp} · путь видео: ${s.clipActive?'клип / заставка':s.videoFeederRunning?'MP3-фон':'не подтверждён'} · возраст данных: ${age===null?'неизвестен':Math.round(age/1000)+' с'}<br>Подача видео: <b>${esc(fmt(m.inputFps))}</b> кадров/с · CPU VPS: ${esc(fmt(m.hostCpuPercent))}${m.hostCpuPercent===null?'':'%'} · ядер: ${esc(fmt(m.cores))}<br>Очереди: audio ${esc(fmt(m.audioQueued))} B / video ${esc(fmt(m.videoQueued))} B · всего пропусков ${esc(fmt(m.drops))} / повторов ${esc(fmt(m.duplicates))}${m.frameDelta?`<br>За ${esc(m.frameDelta.seconds)} с · пропуски +${esc(m.frameDelta.drops)} / повторы +${esc(m.frameDelta.duplicates)}`:''}<br>PID кодировщика ${esc(fmt(m.publisherPid))} · PID фона ${esc(fmt(m.videoPid))} · память Node ${m.nodeRss===null?'нет данных':esc(humanBytesR1015(m.nodeRss))}<br>Load average ${esc(fmt(m.load))} · входная фаза ${esc(fmt(m.submittedLeadMs))} мс (это не задержка у зрителя)<br>${incident?'Последний инцидент: '+esc(incident.at)+' · '+esc(incident.event):'В доступной истории инцидентов нет.'}<br>Watchdog: ${esc(txt(s?.watchdogR1293?.mode)||txt(s?.transportWatchdogMode)||'—')} · self-heal ${Boolean(s?.transportSelfHealPending||s?.watchdogR1293?.selfHeal?.pending)?'PENDING':'OK'} · recovery ${n(s?.transportSelfHealCount)||n(s?.watchdogR1293?.selfHeal?.count)}<br>MP3 reservoir: ${esc(fmt(s?.runtimeMetricsR1160K?.mp3AudioReservoirBufferedBytesR1293))}/${esc(fmt(s?.runtimeMetricsR1160K?.mp3AudioReservoirHighWaterBytesR1293))} B · true underrun ${esc(fmt(s?.runtimeMetricsR1160K?.mp3PcmLastTrueUnderrunMsR1293))} ms<br>${!s.runtimeMetricsR1160K?'Для очередей и счётчиков нужны server R1160L и агент R1183. ':''}RTMPS-соединение само по себе не подтверждает плавность картинки.${archiveWarning?'<br>'+esc(archiveWarning):''}`;
 lastFullText=buildText(data);
 const view=allEvents.filter(e=>(!hiddenBefore||eventMs(e)>=hiddenBefore)&&(!onlyProblems||critical(e)));
 const log=document.getElementById('r813DiagLog');if(log)log.textContent='Обновлено: '+new Date().toISOString()+'\n\n'+(view.length?view.map(eventText).join('\n\n'):'Нет событий по выбранному фильтру. Полная история доступна в TXT / JSON.');

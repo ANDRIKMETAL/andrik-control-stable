@@ -37,6 +37,7 @@ function statsDiagnosticR1484(kind,message,details=''){
   root.appendChild(box);
  }
  box.dataset.kind=kind;box.style.color=kind==='ok'?'#a3e5bf':kind==='warn'?'#ffd786':'#ff9cae';
+ const previousProbe=box.querySelector('[data-ingest-probe]');
  const title=document.createElement('div');title.textContent=message;box.replaceChildren(title);
  if(details){
   const fold=document.createElement('details'),summary=document.createElement('summary'),reason=document.createElement('div');
@@ -45,17 +46,22 @@ function statsDiagnosticR1484(kind,message,details=''){
  if(kind!=='ok'&&/oauth|invalid_grant|token|expired|revoked/i.test(details)){
   const link=document.createElement('a');link.href='/youtube-device-auth-admin.html';link.textContent='Проверить подключение YouTube';link.style.color='#b8dfff';box.appendChild(link);
  }
- const diagnostic=document.createElement('button');diagnostic.type='button';diagnostic.textContent='🔎 Проверить ID эфира';
+ // Keep the manual result visible while the statistics panel refreshes.
+ if(previousProbe){box.append(previousProbe);return;}
+ const probe=document.createElement('div');probe.dataset.ingestProbe='';
+ const diagnostic=document.createElement('button');diagnostic.type='button';diagnostic.textContent='🔎 Проверить ID и приём YouTube';
  Object.assign(diagnostic.style,{marginTop:'8px',border:'1px solid #3c637b',borderRadius:'9px',padding:'7px 10px',background:'#182637',color:'#b9e6ff'});
  const result=document.createElement('pre');Object.assign(result.style,{whiteSpace:'pre-wrap',fontSize:'11px',maxHeight:'200px',overflow:'auto',wordBreak:'break-word',margin:'7px 0 0'});
  diagnostic.addEventListener('click',async()=>{
-  diagnostic.disabled=true;result.textContent='Проверка идентификаторов…';
-  try{const data=await window.AndrikRadioDataR1483.requestJson(`/api/control/radio-live-debug-r1521?ts=${Date.now()}`,{timeoutMs:20000});
-   result.textContent=JSON.stringify(data,null,2);
+  diagnostic.disabled=true;result.textContent='Проверяю эфир и входящий поток YouTube…';
+  try{const data=await window.AndrikRadioDataR1483.requestJson(`/api/control/radio-live-debug-r1521?ts=${Date.now()}`,{timeoutMs:35000});
+   const ingest=data.ingest;
+   const summary=ingest?`YouTube · ${ingest.videoId} · ${ingest.cached?'сохранённый замер':'запрос к API'}\nПоток · ${ingest.streamStatus||'нет данных'}\nКачество · ${ingest.healthStatus||'нет данных'}`:'YouTube не подтвердил ID активного эфира.';
+   result.textContent=summary+'\n'+(ingest?.updatedAt||data.at||'')+'\n\n'+JSON.stringify(data,null,2);
   }catch(error){result.textContent='Ошибка диагностики: '+String(error?.message||error)}
   finally{diagnostic.disabled=false}
  });
- box.append(diagnostic,result);
+ probe.append(diagnostic,result);box.append(probe);
 }
 let lastAudienceDataR1484=null,currentViewsR1484=null,freshMetricsR1484=false;
 
@@ -82,6 +88,7 @@ function updateLinks(data){
  }
 }
 function renderYoutube(data){
+const healthCard=$('youtubeRadioHealthR565');if(healthCard)healthCard.title='';
 currentLiveIdR1446=safe(data?.videoId);
 currentOnlineR1446=data?.concurrentViewers??null;
 currentViewsR1484=data?.views??null;freshMetricsR1484=true;
@@ -155,8 +162,12 @@ return true;
 }
 async function loadTransportFallbackR1264(reason=''){
 try{
-const d=await window.AndrikRadioDataR1483.requestJson(`/api/control/radio-remote-r627/status?ts=${Date.now()}`,{timeoutMs:8000});const s=d?.agent?.status||{};const service=['active','running'].includes(safe(s.service).toLowerCase());const publisher=Boolean(s.publisher);const video=Boolean(s.videoFeederRunning);const transport=s.transportHealthy!==false;const expected=Math.max(1,Number(s.rtmpsExpectedConnectionsR792||2)||2);const lanes=Math.max(0,Number(s.rtmpsEstablishedConnectionsR792||0));const online=Boolean(d?.online)||service;const good=online&&service&&publisher&&video&&transport&&lanes>=expected;
-text('youtubeRadioHealthR565',good?'СИГНАЛ ОК':'СИГНАЛ ПЛОХО');
+const d=await window.AndrikRadioDataR1483.requestJson(`/api/control/radio-remote-r627/status?ts=${Date.now()}`,{timeoutMs:8000});
+const s=d?.agent?.status||{},service=['active','running'].includes(safe(s.service).toLowerCase());
+const publisher=Boolean(s.publisher),video=Boolean(s.videoFeederRunning||s.clipActive),transport=s.transportHealthy===true;
+const expected=Math.max(1,Number(s.rtmpsExpectedConnectionsR792)||2),lanes=Math.max(0,Number(s.rtmpsEstablishedConnectionsR792)||0);
+const good=service&&publisher&&video&&transport&&lanes>=expected;
+text('youtubeRadioHealthR565',!d.online?'VPS · НЕТ СВЕЖИХ ДАННЫХ':good?`VPS · RTMPS ${lanes}/${expected}`:'ПРОВЕРЬ VPS');
 const h=$('youtubeRadioHealthR565');if(h)h.title=`OVH master: service=${service?'OK':'OFF'} · publisher=${publisher?'OK':'OFF'} · video=${video?'OK':'OFF'} · transport=${transport?'OK':'BAD'} · RTMPS ${lanes}/${expected}${reason?' · YouTube API: '+safe(reason):''}`;
 return true;
 }catch(_){return false}
@@ -182,13 +193,17 @@ freshMetricsR1484=false;currentLiveIdR1446='';currentOnlineR1446=null;currentVie
 statsDiagnosticR1484('error',explainRadioStatsR1484(error?.message),safe(error?.message));
 for(const id of ['youtubeRadioViewersR565','youtubeRadioViewsR565','youtubeRadioLikesR565','youtubeRadioStartsR947'])text(id,'—');
 let publicRendered=false;
-try{const d=await window.AndrikRadioDataR1483.requestJson(`/api/public/youtube-live-target?fresh=1&ts=${Date.now()}`,{timeoutMs:12000,authenticated:false});if(activeVideoId(d)){renderYoutube({...d,signalActive:Boolean(d?.signalActive||d?.active),healthStatus:d?.healthStatus||'LIVE'});publicRendered=true}}catch(_){}
+try{const d=await window.AndrikRadioDataR1483.requestJson(`/api/public/youtube-live-target?fresh=1&ts=${Date.now()}`,{timeoutMs:12000,authenticated:false});if(activeVideoId(d)){renderYoutube(d);publicRendered=true}}catch(_){}
 if(!publicRendered){
+ setLive(false,'YOUTUBE · НЕТ ПОДТВЕРЖДЕНИЯ');
+ liveStartedAt='';refreshUptime();
+ text('youtubeRadioNowTitleR565','Статус эфира неизвестен');
+ text('youtubeRadioNoteR565','Проверь приём потока в YouTube Studio.');
  updateLinks();
  text('radioCurrentStreamR1518','📺 ID текущего эфира временно недоступен.');
 }
-const [audience,transport]=await Promise.all([loadAudienceFallbackR1264(),loadTransportFallbackR1264(error?.message||'')]);
-if(!transport){text('youtubeRadioHealthR565',publicRendered?'ЭФИР ИДЁТ':'НЕТ ДАННЫХ');const h=$('youtubeRadioHealthR565');if(h)h.title=publicRendered?'Public LIVE доступен; Control YouTube API временно недоступен':safe(error?.message)||'YouTube API недоступен'}
+const [,transport]=await Promise.all([loadAudienceFallbackR1264(),publicRendered?false:loadTransportFallbackR1264(error?.message||'')]);
+if(!publicRendered&&!transport){text('youtubeRadioHealthR565','НЕТ ДАННЫХ');const h=$('youtubeRadioHealthR565');if(h)h.title=safe(error?.message)||'YouTube API недоступен'}
 if(!publicRendered)text('youtubeRadioNowMetaR565',safe(error?.message)||'YouTube Data API временно недоступен; показаны локальные данные OVH/аудитории');
 const q=lastAudienceDataR1484?.summary||{};
 const saved=Number(q.viewSamples)>0||Number(q.viewerSamples)>0;

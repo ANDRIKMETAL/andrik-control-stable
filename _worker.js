@@ -13389,6 +13389,8 @@ async function handleSplitCronGatewayR1504(request,env,ctx,job){
  const switches=await cronTaskSettingsR1493(db);
  const switchKey={likes:'engagement',comments:'comments5',subscribers:'subscribers',releases:'releases',maintenance:'checkpoint15'}[job];
  if(switches[switchKey]===false)return json({ok:true,healthy:true,mode:'split-r1504',task:job,claimed:true,skipped:true,reason:'disabled-by-owner',schedulerHeartbeatAt:heartbeat,checkedAt:nowIso});
+ // Cloudflare Pages receives the external Cron as HTTP, without a scheduled() event.
+ if(job==='maintenance')await queueBackgroundR1539(env,ctx);
  const statusKey=`cron-r1504-${job}`;
  // Mark attempts separately from successes. An interrupted waitUntil stays 'running'
  // and a subsequent slot can still proceed without suppression.
@@ -13473,7 +13475,7 @@ async function handleSplitCronGatewayR1504(request,env,ctx,job){
  return json({ok:true,healthy:true,mode:'split-r1504',task:job,claimed:true,queued:Boolean(ctx?.waitUntil),schedulerHeartbeatAt:heartbeat,checkedAt:nowIso},200,{'cache-control':'no-store'});
 }
 
-async function handleExternalCronGatewayR334(request, env, ctx) {
+async function handleExternalCronGatewayR334(request, env, ctx, fromScheduled=false) {
 const splitJobR1504=new URL(request.url).searchParams.get('job')||'';
 if(splitJobR1504)return handleSplitCronGatewayR1504(request,env,ctx,splitJobR1504);
 if(!adminAuthorized(request,env) && !cronAuthorized(request,env)){
@@ -13504,6 +13506,9 @@ if(switchesR1493.facebookMetrics&&env.META_USER_ACCESS_TOKEN_R1292)ctx?.waitUnti
 const gatewayUrl=new URL(request.url);
 const cron=cleanPlainText(gatewayUrl.searchParams.get('cron') || request.headers.get('x-andrik-cron') || '',80);
 const clock=cronGatewayClockR394(new Date(),cron);
+// Legacy gateways may receive only */2 or */5. Check on a quarter-hour boundary
+// (including :16 and :46 for */2). The native handler already queued its check.
+if(!fromScheduled && switchesR1493.checkpoint15 && (clock.due15 || clock.minute%15<2))await queueBackgroundR1539(env,ctx);
 // R1484: collect before and independently of channel discovery and notification jobs.
 let radioAudienceResultR1484={queued:true};
 const radioAudienceTaskR1484=Promise.resolve().then(()=>switchesR1493.audience?collectRadioAudienceCronR1484(env,clock):{ok:true,skipped:true,reason:"disabled-r1493"}).catch(error=>({ok:false,warning:radioMetricsErrorR1484(error)}));
@@ -19820,6 +19825,31 @@ async function handleVisualSettingsR1442(request,env){
  }
  return json(await radioVisualSettingsR1442(env),200,{'cache-control':'no-store'});
 }
+// Read the movie header, not a byte pattern inside mdat. No media decoding in the Worker.
+function albumLoopDurationR1442(body){
+ const view=new DataView(body);
+ function box(start,end,type){
+  for(let offset=start;offset+8<=end;){
+   let size=view.getUint32(offset),header=8;
+   if(size===1){
+    if(offset+16>end)return null;
+    size=Number(view.getBigUint64(offset+8));header=16;
+   }else if(size===0)size=end-offset;
+   if(size<header||size>end-offset)return null;
+   if(view.getUint32(offset+4)===type)return {start:offset+header,end:offset+size};
+   offset+=size;
+  }
+  return null;
+ }
+ const movie=box(0,body.byteLength,0x6d6f6f76); // moov
+ const header=movie&&box(movie.start,movie.end,0x6d766864); // mvhd
+ if(!header||header.start>=header.end)return null;
+ const version=view.getUint8(header.start);
+ if(version>1||header.end-header.start<(version?32:20))return null;
+ const scale=view.getUint32(header.start+(version?20:12));
+ const ticks=version?Number(view.getBigUint64(header.start+24)):view.getUint32(header.start+16);
+ return scale&&ticks&&Number.isSafeInteger(ticks)&&ticks!==0xffffffff?ticks/scale:null;
+}
 async function handleAlbumLoopR1442(request,env){
  if(!adminAuthorized(request,env))return json({ok:false,error:'unauthorized'},401);
  const bucket=getMusicBucketR314(env),db=env.COMMENTS_DB;
@@ -19840,6 +19870,11 @@ async function handleAlbumLoopR1442(request,env){
   if(body.byteLength<1024||body.byteLength>RADIO_ALBUM_LOOP_LIMIT_R1442)return json({ok:false,error:'invalid-size',message:'Нужен MP4 размером до 32 МБ.'},400);
   const bytes=new Uint8Array(body);
   if(String.fromCharCode(...bytes.slice(4,8))!=='ftyp')return json({ok:false,error:'invalid-mp4',message:'Файл не похож на MP4.'},415);
+  const duration=albumLoopDurationR1442(body);
+  if(duration===null||duration<1||duration>16){
+   const detail=duration===null?'Не удалось прочитать длительность MP4.':'Длительность MP4 · '+duration+' с.';
+   return json({ok:false,error:'invalid-loop-duration',message:detail+' Нужен исходник от 1 до 16 секунд. Фон не изменён.'},400);
+  }
   await bucket.put(key,body,{httpMetadata:{contentType:'video/mp4',cacheControl:'no-cache'},customMetadata:{slot,source:'ANDRIK R1442',uploadedAt:new Date().toISOString()}});
  }
  const head=await bucket.head(key);
@@ -21198,7 +21233,7 @@ agentVersion:agent.version||null,
 lastSeen:agent.lastSeen||null,
 service:cleanPlainText(status.service||'',40),
 publisher:Boolean(status.publisher),producer:Boolean(status.producer),
-transportHealthy:status.transportHealthy!==false,
+transportHealthy:typeof status.transportHealthy==='boolean'?status.transportHealthy:null,
 rtmpsEstablishedConnectionsR792:Math.max(0,Number(status.rtmpsEstablishedConnectionsR792||0)),
 rtmpsExpectedConnectionsR792:Math.max(0,Number(status.rtmpsExpectedConnectionsR792||2)),
 version:cleanPlainText(status.version||'',120),
@@ -21821,6 +21856,14 @@ async function backgroundSnapshotR1539(db){
  }
  return Object.fromEntries((rows.results||[]).map(r=>[r.agent,{checkedAt:r.checked_at,status:r.status,report:JSON.parse(r.report_json)}]));
 }
+async function queueBackgroundR1539(env,ctx){
+ const task=runBackgroundR1539(env).catch(e=>console.error('R1539 background agents',e));
+ if(ctx?.waitUntil)ctx.waitUntil(task);else await task;
+}
+const BACKGROUND_INTERVAL_R1539=6*3600000, BACKGROUND_RETRY_R1539=15*60000;
+function backgroundDueR1539(row,now){
+ return !row || now-row.checkedAt >= (['error','running'].includes(row.status)?BACKGROUND_RETRY_R1539:BACKGROUND_INTERVAL_R1539);
+}
 async function runBackgroundR1539(env,force=false){
  if(!env.COMMENTS_DB)return;
  const db=env.COMMENTS_DB,now=Date.now();
@@ -21836,7 +21879,7 @@ async function runBackgroundR1539(env,force=false){
    existing={};
  }
  // No jobs due: do not reconcile MANAGER on the Cron path; VPS reports already do that.
- if(!force && ['music','social'].every(agent=>existing[agent] && now-existing[agent].checkedAt<6*3600000))return;
+ if(!force && ['music','social'].every(agent=>!backgroundDueR1539(existing[agent],now)))return;
  const jobs=[['music',async()=>{
    const bucket=getMusicBucketR314(env);
    if(!bucket)return {error:'R2 bucket not configured',issues:[]};
@@ -21866,15 +21909,18 @@ async function runBackgroundR1539(env,force=false){
    return {platforms:records,issues};
  }]];
  for(const [agent,job] of jobs){
-   if(!force&&existing[agent]&&now-existing[agent].checkedAt<6*3600000)continue;
-   // D1 lease: only one invocation per 6h; failed runs retried after 15 min.
-   const claim=await db.prepare(`INSERT INTO ${AGENT_BG_TABLE_R1539} (agent,checked_at,status,report_json) VALUES (?,?,'running','{}') ON CONFLICT(agent) DO UPDATE SET checked_at=excluded.checked_at,status='running' WHERE checked_at<?`).bind(agent,now,now-(force?0:6*3600000)).run();
+   if(!force&&!backgroundDueR1539(existing[agent],now))continue;
+   // Compare the current row atomically, even when two Cron sources race.
+   const claim=await db.prepare(`INSERT INTO ${AGENT_BG_TABLE_R1539} (agent,checked_at,status,report_json) VALUES (?,?,'running','{}')
+     ON CONFLICT(agent) DO UPDATE SET checked_at=excluded.checked_at,status='running'
+     WHERE checked_at <= CASE WHEN status IN ('error','running') THEN ? ELSE ? END`)
+     .bind(agent,now,now-(force?1:BACKGROUND_RETRY_R1539),now-(force?1:BACKGROUND_INTERVAL_R1539)).run();
    if(!claim.meta.changes)continue;
    try{
      const report=await job();const status=report.error?'unavailable':'ok';
      await db.prepare(`UPDATE ${AGENT_BG_TABLE_R1539} SET checked_at=?,status=?,report_json=? WHERE agent=? AND checked_at=?`).bind(now,status,JSON.stringify(report),agent,now).run();
    }catch(e){
-     await db.prepare(`UPDATE ${AGENT_BG_TABLE_R1539} SET checked_at=?,status='error',report_json=? WHERE agent=? AND checked_at=?`).bind(now-6*3600000+15*60000,JSON.stringify({error:String(e?.message||e).slice(0,250),issues:[]}),agent,now).run();
+     await db.prepare(`UPDATE ${AGENT_BG_TABLE_R1539} SET status='error',report_json=? WHERE agent=? AND checked_at=?`).bind(JSON.stringify({error:String(e?.message||e).slice(0,250),issues:[]}),agent,now).run();
    }
  }
  await reconcileManagerR1533(env).catch(()=>{});
@@ -23650,6 +23696,15 @@ lifeCycleStatus:'live',streamStatus:'active',source:'owner-seed-verified-r1266'}
 await writePublicYoutubeFallbackCacheR797(env,result);
 return result;
 }
+// A cached video ID is a link candidate, not confirmation of current playback or ingest.
+function youtubeBroadcastEvidenceR1554(video,found,fresh){
+ if(video?.id===found.videoId){
+  if(video.liveStreamingDetails?.actualEndTime)return 'complete';
+  if(radioMetricVideoR1484(video).isLive)return 'live';
+  return video.snippet?.liveBroadcastContent==='upcoming'?'upcoming':'unverified';
+ }
+ return fresh&&found.active===true?'live':'unverified';
+}
 async function handlePublicYoutubeLiveTargetR623(request,env){
 const fresh=new URL(request.url).searchParams.get('fresh')==='1';
 const found=await resolvePublicYoutubeLiveR623(env,{fresh});
@@ -23666,11 +23721,12 @@ const details=video?.liveStreamingDetails||{};
 const statistics=video?.statistics||{};
 const actualStartTime=cleanPlainText(details?.actualStartTime||'',80);
 const actualEndTime=cleanPlainText(details?.actualEndTime||'',80);
-const active=Boolean(found?.active)||(Boolean(actualStartTime)&&!actualEndTime);
+const lifeCycleStatus=youtubeBroadcastEvidenceR1554(video,found,fresh);
+const active=lifeCycleStatus==='live';
+const streamStatus=active&&fresh&&found.source==='oauth-live-r797'?cleanPlainText(found.streamStatus||'',80):'';
 return json({
-ok:true,...found,active,broadcastLive:active,signalActive:Boolean(found?.streamStatus==='active'||active),
-lifeCycleStatus:active?'live':cleanPlainText(found?.lifeCycleStatus||'',80),
-streamStatus:cleanPlainText(found?.streamStatus||(active?'active':''),80),
+ok:true,...found,active,broadcastLive:active,signalActive:streamStatus==='active',
+lifeCycleStatus,streamStatus,actualEndTime,
 title:cleanPlainText(video?.snippet?.title||found?.title||'ANDRIK Metal Radio 24/7',220),
 privacyStatus:cleanPlainText(video?.status?.privacyStatus||'',80),
 concurrentViewers:details?.concurrentViewers==null?null:Math.max(0,Number(details.concurrentViewers)||0),
@@ -23678,7 +23734,7 @@ actualStartTime,scheduledStartTime:cleanPlainText(details?.scheduledStartTime||'
 views:statistics?.viewCount==null?null:Math.max(0,Number(statistics.viewCount)||0),
 likes:statistics?.likeCount==null?null:Math.max(0,Number(statistics.likeCount)||0),
 comments:statistics?.commentCount==null?null:Math.max(0,Number(statistics.commentCount)||0),
-healthStatus:active?'LIVE':'',healthIssues:[],
+healthStatus:'',healthIssues:[],
 studioUrl:`https://studio.youtube.com/video/${encodeURIComponent(videoId)}/livestreaming`,
 analyticsUrl:`https://studio.youtube.com/video/${encodeURIComponent(videoId)}/analytics/tab-overview/period-default`,
 watchUrl:`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,
@@ -24140,7 +24196,12 @@ async function handleRadioLiveDebugR1521(request,env){
   let publicResult=null;
   try{publicResult=await resolvePublicYoutubeLiveR623(env,{fresh:true})}catch(error){publicResult={error:cleanPlainText(error?.message||error,200)}}
   const id=await radioMetricsCurrentIdR1517(env);
+  // Owner-initiated probe only. Never return stream credentials or the bound stream ID.
+  const liveId=owner.id||(publicResult?.active?publicResult.videoId:'');
+  const health=liveId?await probeYoutubeLiveHealthR1158(env,liveId):null;
   return json({ok:true,version:'R1521',at:new Date().toISOString(),mode:schedule.mode,
+    ingest:health?{videoId:liveId,streamStatus:health.streamStatus,healthStatus:health.healthStatus,
+      issues:health.healthIssues,updatedAt:health.updatedAt,cached:Boolean(health.cached),source:health.source}:null,
     session:{id:cleanPlainText(session?.id||'',50),status:cleanPlainText(session?.status||'',32),videoId:cleanPlainText(session?.videoId||'',30)},
     owner:{videoId:owner.id,reason:owner.reason},publicLive:{videoId:cleanPlainText(publicResult?.videoId||'',30),active:publicResult?.active===true,source:cleanPlainText(publicResult?.source||publicResult?.error||'',120)},
     metricsVideoId:id},200,{'cache-control':'no-store'});
@@ -24311,14 +24372,17 @@ const visibleViewsR946=await fetchYoutubeVisibleViewsR946(env,videoId,publicStar
 const displayViewsR946=(Number(visibleViewsR946?.value)>0)?Math.max(0,Number(visibleViewsR946.value)):((Number(studioViewsR942?.studioViews)>0)?Math.max(0,Number(studioViewsR942.studioViews)):null);
 const engagedViewsR938=studioViewsR942.engagedViews;
 const liveHealthR1158=await probeYoutubeLiveHealthR1158(env,videoId);
-const audienceSampleR1446=await persistRadioLiveMetricsR1446(env,{videoId,views:publicStartsR946,concurrentViewers:details.concurrentViewers},'control-public-r1446');
+const lifeCycleStatus=youtubeBroadcastEvidenceR1554(video,found,false);
+const active=lifeCycleStatus==='live';
+const streamStatus=cleanPlainText(liveHealthR1158?.streamStatus||'',80);
+const audienceSampleR1446=active?await persistRadioLiveMetricsR1446(env,{videoId,views:publicStartsR946,concurrentViewers:details.concurrentViewers},'control-public-r1446'):{ok:false,warning:''};
 return json({
-ok:true,audienceSampleR1446,active:true,signalActive:true,broadcastLive:true,videoId,
+ok:true,audienceSampleR1446,active,signalActive:streamStatus==='active',broadcastLive:active,videoId,
 title:cleanPlainText(video?.snippet?.title||'ANDRIK Metal Radio 24/7',220),
-lifeCycleStatus:'live',
+lifeCycleStatus,
 privacyStatus:cleanPlainText(video?.status?.privacyStatus||'public',80),
 recordingStatus:'',
-streamStatus:cleanPlainText(liveHealthR1158?.streamStatus||'active',80),
+streamStatus,
 healthStatus:cleanPlainText(liveHealthR1158?.healthStatus||'',80),
 healthIssues:Array.isArray(liveHealthR1158?.healthIssues)?liveHealthR1158.healthIssues:[],
 healthSource:cleanPlainText(liveHealthR1158?.source||'health-unavailable-r1158',120),
@@ -24348,7 +24412,7 @@ return json({ok:false,error:cleanPlainText(error?.message||error,500)},503);
 }
 export default {
 async scheduled(controller, env, ctx) {
-ctx.waitUntil(runBackgroundR1539(env).catch(e=>console.error("R1539 background agents",e)));
+await queueBackgroundR1539(env,ctx);
 const cronKey=String(env.CRON_SECRET || env.CENTRAL_CRON_SECRET_R462 || '');
 const cron=String(controller?.cron || '');
 const request=new Request(`https://control.andrikmetal.com/api/automation/cron-gateway?cron=${encodeURIComponent(cron)}`,{method:'POST',headers:cronKey?{'x-cron-key':cronKey}:{}});
@@ -24357,7 +24421,7 @@ if(!cronKey){
 await recordSystemLog(env,{scope:'automation',level:'error',event:'scheduled-secret-missing',message:'Cron Trigger запущен, но CRON_SECRET не настроен.'}).catch(()=>{});
 return;
 }
-const response=await handleExternalCronGatewayR334(request,env,ctx);
+const response=await handleExternalCronGatewayR334(request,env,ctx,true);
 if(!response.ok){
 const body=await response.text().catch(()=>'');
 throw new Error(`scheduled-gateway-${response.status}: ${body.slice(0,300)}`);
