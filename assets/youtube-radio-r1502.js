@@ -16,12 +16,45 @@ const videoIdPattern=/^[A-Za-z0-9_-]{11}$/;
 const activeVideoId=data=>data?.active===true&&videoIdPattern.test(safe(data.videoId))?safe(data.videoId):'';
 const watchUrl=id=>`https://www.youtube.com/watch?v=${id}`;
 const setYoutubeTarget=window.AndrikYoutubeLinks?.setTarget||((link,url)=>{link.href=url;link.dataset.webUrl=url;});
+function readYoutubeIdR1555(value){
+ const input=safe(value);
+ if(videoIdPattern.test(input))return input;
+ try{
+  const url=new URL(input);
+  if(!['https:','http:'].includes(url.protocol)||url.username||url.password)return '';
+  const host=url.hostname.toLowerCase(),parts=url.pathname.split('/').filter(Boolean);
+  if(host==='youtu.be')return parts[0]||'';
+  if(!['www.youtube.com','youtube.com','m.youtube.com','music.youtube.com'].includes(host))return '';
+  if(parts[0]==='watch')return url.searchParams.get('v')||'';
+  if(['live','embed','shorts'].includes(parts[0]))return parts[1]||'';
+ }catch(_){}
+ return '';
+}
+const hintForm=$('radioLiveHintR1555')?.querySelector('form');
+hintForm?.addEventListener('submit',async event=>{
+ event.preventDefault();
+ const button=hintForm.querySelector('button'),result=hintForm.querySelector('output');
+ const videoId=readYoutubeIdR1555($('radioLiveUrlR1555').value);
+ result.style.color='#ffd786';
+ if(!videoIdPattern.test(videoId)){result.textContent='Вставь ссылку на видео YouTube или его ID из 11 символов.';return;}
+ button.disabled=true;result.textContent='Проверяю канал и статус LIVE…';
+ try{
+  const api=window.AndrikRadioDataR1483;
+  await api.requestJson('/api/control/radio-live-hint-r1555',{body:{videoId}});
+  if(youtubeLoadingR1502)await youtubeLoadingR1502;
+  api.invalidate();
+  await loadYoutube();
+  result.textContent=currentLiveIdR1446===videoId?'Эфир подтверждён · '+videoId:'Ссылка проверена. Ожидаю обновления YouTube.';
+  if(currentLiveIdR1446===videoId)result.style.color='#a3e5bf';
+ }catch(error){result.textContent=explainRadioStatsR1484(error?.message);}
+ finally{button.disabled=false;}
+});
 function explainRadioStatsR1484(value){
  const raw=safe(value);
  if(/^unauthorized$|HTTP 401/i.test(raw))return 'Нужен вход владельца в контрольку.';
  if(/D1.*(?:limit|quota|exceed)|rows[_ ]?written|daily D1/i.test(raw))return 'Достигнут лимит базы D1. Сохранённая статистика временно недоступна.';
  if(/quota|dailyLimit/i.test(raw))return 'Исчерпана квота YouTube API.';
- if(/invalid_grant|expired|revoked|oauth-not-connected|oauth-client-not-configured/i.test(raw))return 'Нужно проверить подключение YouTube для статистики.';
+ if(/invalid_grant|expired|revoked|oauth-not-connected|oauth-client-not-configured|(?:oauth|owner-probe-error).*bad request/i.test(raw))return 'Нужно проверить подключение YouTube для статистики.';
  if(/API.key.not.valid|API_KEY_INVALID|keyInvalid/i.test(raw))return 'YouTube отклонил API-ключ.';
  if(/sample-not-saved|sample-not-written|D1|database|binding/i.test(raw))return 'Не удалось сохранить замер статистики.';
  if(/concurrentViewers-missing/i.test(raw))return 'YouTube не сообщил зрителей онлайн (проверены video и канал владельца). Просмотры LIVE собираются отдельно.';
@@ -43,7 +76,7 @@ function statsDiagnosticR1484(kind,message,details=''){
   const fold=document.createElement('details'),summary=document.createElement('summary'),reason=document.createElement('div');
   summary.textContent='Причина / источник';reason.textContent=details;reason.style.marginTop='6px';fold.append(summary,reason);box.appendChild(fold);
  }
- if(kind!=='ok'&&/oauth|invalid_grant|token|expired|revoked/i.test(details)){
+ if(kind!=='ok'&&/oauth|invalid_grant|token|expired|revoked|owner-probe-error/i.test(details)){
   const link=document.createElement('a');link.href='/youtube-device-auth-admin.html';link.textContent='Проверить подключение YouTube';link.style.color='#b8dfff';box.appendChild(link);
  }
  // Keep the manual result visible while the statistics panel refreshes.
@@ -94,11 +127,11 @@ currentOnlineR1446=data?.concurrentViewers??null;
 currentViewsR1484=data?.views??null;freshMetricsR1484=true;
 const life=safe(data?.lifeCycleStatus).toLowerCase();
 const stream=safe(data?.streamStatus).toLowerCase();
-const live=Boolean(data?.active)||life==='live';
+const live=Boolean(activeVideoId(data));
 const signal=Boolean(data?.signalActive)||stream==='active';
 liveStartedAt=live?safe(data?.actualStartTime):'';
 refreshUptime();
-setLive(live,live?'ЭФИР ИДЁТ':life==='complete'?'ЗАПИСЬ · АРХИВ':signal?'СИГНАЛ ЕСТЬ — НАЖМИ СТАРТ':'ОЖИДАЕТ НОВЫЙ ЭФИР');
+setLive(live,live?'ЭФИР ИДЁТ':'YOUTUBE · НЕТ ПОДТВЕРЖДЕНИЯ');
 text('youtubeRadioViewersR565',!live||data?.concurrentViewers==null?'—':number(data.concurrentViewers));
 // Daily starts come from dated D1 deltas, never from lifetime viewCount.
 text('youtubeRadioStartsR947','—');
@@ -111,14 +144,14 @@ const streamCaption=$('radioCurrentStreamR1518');
 if(streamCaption){
  const id=videoIdPattern.test(currentLiveIdR1446)?currentLiveIdR1446:'';
  const label=document.createElement('span');
- label.textContent=id?(live?'🔴 Идёт сейчас: ':life==='complete'?'🎞️ Последний архив: ':'📺 Выбранный эфир: ')+(safe(data?.title)||id)+' · '+id:'⏳ Новый эфир появится здесь после запуска.';
+ label.textContent=id?'🔴 '+(safe(data?.title)||'ANDRIK RADIO')+' · '+id:'YouTube пока не подтвердил эфир.';
  streamCaption.replaceChildren(label);
- if(id){
+ {
   const link=document.createElement('a');
-  link.textContent=live?' · Открыть LIVE':' · Открыть запись';
+  link.textContent=id?' · Открыть LIVE':' · Открыть канал';
   link.dataset.forceApp='youtube';
   link.rel='noopener noreferrer';
-  setYoutubeTarget(link,watchUrl(id));
+  setYoutubeTarget(link,id?watchUrl(id):channelLiveUrl);
   streamCaption.append(link);
  }
 }
@@ -138,7 +171,7 @@ const warningR1484=safe(data?.statisticsWarning||(sampleR1484?.ok===false?sample
 const attemptsR1484=(data?.statisticsAttempts||[]).map(a=>safe(a.mode)+': '+safe(a.error)).join(' | ');
 const stampR1484=data?.updatedAt?new Date(data.updatedAt).toLocaleTimeString('ru-RU',{timeZone:'Europe/Bratislava',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—';
 statsDiagnosticR1484(numericStatsR1484?(warningR1484?'warn':'ok'):(safe(data?.status)==='waiting'?'ok':'warn'),
- numericStatsR1484?(warningR1484?explainRadioStatsR1484(warningR1484):'Статистика текущего/последнего эфира · '+stampR1484):safe(data?.status)==='waiting'?'Следующий эфир по расписанию · статистика появится после запуска':'Нет данных статистики YouTube',
+ numericStatsR1484?(warningR1484?explainRadioStatsR1484(warningR1484):'Статистика LIVE · '+stampR1484):safe(data?.status)==='waiting'?'Следующий эфир по расписанию · статистика появится после запуска':'Нет данных статистики YouTube',
  [data?.statisticsSource||data?.source,warningR1484,attemptsR1484,sampleR1484?.sampledAt?'Сохранён замер: '+sampleR1484.sampledAt:''].filter(Boolean).join(' · '));
 const note=$('youtubeRadioNoteR565');
 if(note){
@@ -149,12 +182,12 @@ note.textContent=issues.length?`YouTube: ${parts.join(' • ')} · ${issues.slic
 }
 async function loadAudienceFallbackR1264(){
 try{
-const d=await window.AndrikRadioDataR1483.load('');if(!d?.ok)return false;lastAudienceDataR1484=d;const q=d.summary||{};
-const sameLive=/^[A-Za-z0-9_-]{11}$/.test(currentLiveIdR1446)&&d.videoId===currentLiveIdR1446&&q.lastViewsVideoId===currentLiveIdR1446;
+const d=await window.AndrikRadioDataR1483.load('',{videoId:currentLiveIdR1446});if(!d?.ok)return false;lastAudienceDataR1484=d;const q=d.summary||{};
+const sameLive=/^[A-Za-z0-9_-]{11}$/.test(currentLiveIdR1446)&&d.videoId===currentLiveIdR1446&&d.activeVideoId===currentLiveIdR1446;
 if(sameLive&&!freshMetricsR1484&&currentOnlineR1446==null)text('youtubeRadioViewersR565',q.currentConcurrent==null?'—':number(q.currentConcurrent));
 if(sameLive)text('youtubeRadioStartsR947',q.launches==null?'—':number(q.launches));
-if(sameLive&&currentViewsR1484==null&&!hasVisibleViewsR1446&&q.lastCumulativeViews!=null)text('youtubeRadioViewsR565',number(q.lastCumulativeViews));
-window.dispatchEvent(new CustomEvent('andrik:radio-audience-r1446',{detail:d}));
+if(sameLive&&q.lastViewsVideoId===currentLiveIdR1446&&currentViewsR1484==null&&!hasVisibleViewsR1446&&q.lastCumulativeViews!=null)text('youtubeRadioViewsR565',number(q.lastCumulativeViews));
+if(sameLive||!currentLiveIdR1446)window.dispatchEvent(new CustomEvent('andrik:radio-audience-r1446',{detail:d}));
 const a=$('youtubeRadioStartsCardR947');if(a)a.title='Fallback: локальная статистика эфира из двухминутных YouTube-сэмплов';
 const v=$('youtubeRadioViewsCardR947');if(v&&currentViewsR1484==null&&!hasVisibleViewsR1446)v.title='YouTube API: последнее сохранённое суммарное viewCount текущего LIVE';
 return true;
@@ -180,11 +213,18 @@ if(!activeVideoId(data)){
   try{fallback=await window.AndrikRadioDataR1483.requestJson(`/api/public/youtube-live-target?fresh=1&ts=${Date.now()}`,{timeoutMs:12000,authenticated:false})}catch(_){}
   if(activeVideoId(fallback)){renderYoutube({...fallback,source:fallback.source||'public-live-r1521'});await loadAudienceFallbackR1264();return;}
 }
-if(!data?.videoId){
-  renderYoutube({...data,status:'unresolved',source:data?.source||'unresolved-r1521'});
-  const reason=[data?.diagnostic?.ownerProbe,data?.diagnostic?.sessionStatus].filter(Boolean).join(' · ');
+if(!activeVideoId(data)){
+  renderYoutube({status:'unresolved',active:false});
+  const lookup=data?.diagnostic?.lookupStatus;
+  const reason=[data?.diagnostic?.ownerProbe,lookup,data?.diagnostic?.sessionStatus].filter(Boolean).join(' · ');
   text('youtubeRadioHealthR565','ID НЕ ОПРЕДЕЛЁН');
-  statsDiagnosticR1484('warn','YouTube LIVE не найден автоматически; проверь диагностический ответ R1521.',reason);
+  text('youtubeRadioNowTitleR565','YouTube пока не подтвердил эфир');
+  text('youtubeRadioNowMetaR565','Проверь ссылку на LIVE и подключение YouTube.');
+  const message=lookup==='quota-exceeded'?'Исчерпана квота YouTube API. Счётчики обновятся после восстановления доступа.':
+    lookup==='youtube-unavailable'?'YouTube API недоступен. Проверь подключение YouTube.':
+    'YouTube пока не подтвердил эфир. Если он идёт, выбери «Указать ссылку на LIVE» ниже.';
+  statsDiagnosticR1484('warn',message,reason);
+  await Promise.all([loadTransportFallbackR1264(reason),loadAudienceFallbackR1264()]);
   return;
 }
 renderYoutube(data);await loadAudienceFallbackR1264();return;
@@ -206,7 +246,7 @@ const [,transport]=await Promise.all([loadAudienceFallbackR1264(),publicRendered
 if(!publicRendered&&!transport){text('youtubeRadioHealthR565','НЕТ ДАННЫХ');const h=$('youtubeRadioHealthR565');if(h)h.title=safe(error?.message)||'YouTube API недоступен'}
 if(!publicRendered)text('youtubeRadioNowMetaR565',safe(error?.message)||'YouTube Data API временно недоступен; показаны локальные данные OVH/аудитории');
 const q=lastAudienceDataR1484?.summary||{};
-const saved=Number(q.viewSamples)>0||Number(q.viewerSamples)>0;
+const saved=Boolean(currentLiveIdR1446)&&lastAudienceDataR1484?.videoId===currentLiveIdR1446&&(Number(q.viewSamples)>0||Number(q.viewerSamples)>0);
 const publicStats=publicRendered&&[currentOnlineR1446,currentViewsR1484].some(v=>v!=null&&Number.isFinite(Number(v)));
 const cause=[safe(error?.message),safe(lastAudienceDataR1484?.collector?.warning)].filter(Boolean).join(' | ');
 statsDiagnosticR1484(saved||publicStats?'warn':'error',saved?'Свежая статистика недоступна; показаны сохранённые замеры.':publicStats?'Основной запрос статистики недоступен; показан резервный ответ.':explainRadioStatsR1484(cause),cause);

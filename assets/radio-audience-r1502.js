@@ -103,18 +103,22 @@
   function bucketSize(span) { return span.width <= 60 ? 5 : span.width <= 180 ? 10 : span.width <= 360 ? 15 : span.width <= 720 ? 30 : 60; }
   function bucketsFor(ctx, span) {
     const size = bucketSize(span), buckets = [];
-    for (let start = span.start; start < span.end; start += size) buckets.push({start,end:Math.min(span.end,start+size),value:0});
-    for (const point of ctx.points) if (point.minute >= span.start && point.minute <= span.end && buckets.length) buckets[Math.min(buckets.length-1, Math.floor((point.minute-span.start)/size))].value += point.launches;
+    for (let start = span.start; start < span.end; start += size) buckets.push({start,end:Math.min(span.end,start+size),value:null});
+    for (const point of ctx.points) if (point.launches!=null && point.minute >= span.start && point.minute <= span.end && buckets.length) {
+      const bucket=buckets[Math.min(buckets.length-1, Math.floor((point.minute-span.start)/size))];
+      bucket.value=(bucket.value??0)+point.launches;
+    }
     return {size, buckets};
   }
   function collectorMessageR1484(raw) {
     const value=String(raw||'');
+    if(/no-verified-live|active-live-not-found|video-not-returned/i.test(value))return 'Ожидаю подтверждения эфира на YouTube.';
     if(/quota|dailyLimit/i.test(value))return 'Исчерпана квота YouTube API.';
-    if(/oauth-not-connected|oauth-client-not-configured|invalid_grant|expired|revoked/i.test(value))return 'Проверь подключение YouTube для статистики.';
+    if(/oauth-not-connected|oauth-client-not-configured|invalid_grant|expired|revoked|oauth.*bad request/i.test(value))return 'Проверь подключение YouTube для статистики.';
     if(/sample-not-saved|D1|database|binding/i.test(value))return 'Не удалось записать замер в историю.';
     if(/concurrentViewers-missing/i.test(value))return 'YouTube API не вернул число зрителей онлайн.';
     if(/viewCount-missing/i.test(value))return 'YouTube API не вернул счётчик просмотров.';
-    return value;
+    return value?'Замеры временно недоступны. Подробности в статистике LIVE.':'';
   }
   function draw(kind, container, ctx, span, expanded = false) {
     if (!container) return;
@@ -123,7 +127,7 @@
     const any = kind === 'viewers' || kind === 'views' ? values.length : points.some(point => point.launches != null);
     if (!any) {
       const problem=collectorMessageR1484(data?.collector?.warning);
-      const message=!ctx.points.length?(isToday()?(problem?'Нет замеров: '+problem:'Ещё не получен первый замер YouTube.'):'За этот день нет замеров.'):
+      const message=!ctx.points.length?(isToday()?(problem?problem:'Ещё не получен первый замер YouTube.'):'За этот день нет замеров.'):
         kind==='viewers'&&!ctx.points.some(p=>p.online!=null)?'YouTube пока не сообщает число зрителей онлайн. График просмотров LIVE ниже доступен независимо.':kind==='views'?'YouTube пока не вернул viewCount для этого интервала.':'Пока нет двух замеров для вычисления прироста. Общий счётчик LIVE смотри на следующем графике.';
       container.innerHTML='<div class="r1156-chart-empty">'+esc(message)+'</div>';return;
     }
@@ -166,7 +170,7 @@
     const ctx = context(), span = range(ctx); controls(ctx, span);
     for (const [kind, container] of Object.entries(containers)) draw(kind, container, ctx, span);
     const {size, buckets} = bucketsFor(ctx, span);
-    text('r1235LaunchPeak', data?.summary?.deltaSamples ? `+${number(Math.max(0, ...buckets.map(bucket => bucket.value)))}` : '—');
+    text('r1235LaunchPeak', buckets.some(b=>b.value!=null) ? `+${number(Math.max(0, ...buckets.map(bucket => bucket.value)))}` : '—');
     text('r1485CumulativeLatest',data?.summary?.lastCumulativeViews==null?'—':number(data.summary.lastCumulativeViews));
     text('r1235LaunchBucketLabel', `Столбик ${size} мин`);
     if (modal?.open) draw(modalKind, modal.querySelector('[data-audience-modal-chart]'), ctx, span, true);
@@ -193,7 +197,7 @@
     const caption=$('radioAudienceStreamNoteR1518');if(caption)caption.textContent=chosenVideoId==='all'?'История всех LIVE за выбранный день. Каждый ID учитывается отдельно.':chosenVideoId?'Показаны замеры выбранного YouTube LIVE.':'Текущий LIVE автоматически: данные старых записей не подставляются.';
   }
   function render(nextData) {
-    const changed = data?.date && data.date !== nextData.date;
+    const changed = data?.date && (data.date !== nextData.date || data.videoId !== nextData.videoId);
     data = nextData; serverToday = data.today || serverToday;showSessionChoices(data);
     dateInput.value = data.date; dateButtons();
     if (changed) { windowMinutes = isToday() ? 360 : 0; followLatest = true; selected = null; }
@@ -218,9 +222,10 @@
     text('radioAudienceCollectionR1156', last ? `${data.samples} замеров · ${label(ctx.points[0].minute,ctx)}–${label(last.minute,ctx)} · Bratislava${isToday()&&age>3?' · последний '+age+' мин назад':''}` : 'Ожидаю первый замер нового эфира.');
     const stale = isToday() && (age == null || age > 5);
     const warningR1484=String(data?.collector?.warning||'');
-    if(warningR1484)text('radioAudienceCollectionR1156',(last?data.samples+' замеров · ':'')+'Причина: '+collectorMessageR1484(warningR1484)+' · '+warningR1484);
+    if(warningR1484)text('radioAudienceCollectionR1156',(last?data.samples+' замеров · ':'')+collectorMessageR1484(warningR1484));
     const partialR1484=warningR1484&&data.samples>0;
-    setState(warningR1484?(partialR1484?'Неполные данные':'Сбой сбора'):stale?'Жду замер':isToday()?'Сегодня':'Архив',warningR1484?(partialR1484?'warn':'error'):stale?'warn':'ok');
+    if(warningR1484==='no-verified-live')setState('Жду LIVE','warn');
+    else setState(warningR1484?(partialR1484?'Неполные данные':'Сбой сбора'):stale?'Жду замер':isToday()?'Сегодня':'Архив',warningR1484?(partialR1484?'warn':'error'):stale?'warn':'ok');
     renderLists(); renderGraphs();
   }
   async function load(date = '') {
@@ -284,7 +289,8 @@
     if(svg.dataset.audienceSvg==='views') message=`${stamp} → всего просмотров LIVE: ${selected.views==null?'—':number(selected.views)}`;
     if (svg.dataset.audienceSvg === 'launches') {
       const bucket = bucketsFor(ctx,span).buckets.find(item=>minute>=item.start&&minute<=item.end);
-      if (bucket) message = `${label(bucket.start,ctx)}–${label(bucket.end,ctx,true)} → API +${number(bucket.value)} · замер ${stamp}`;
+      if (bucket?.value==null)message='В этом интервале нет замеров прироста.';
+      else message = `${label(bucket.start,ctx)}–${label(bucket.end,ctx,true)} → API +${number(bucket.value)} · замер ${stamp}`;
     }
     text('radioAudiencePointR1483',message);
     modal?.querySelectorAll('[data-audience-readout]').forEach(el => { el.textContent = message; });
@@ -314,7 +320,9 @@
   window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(renderGraphs, 120); });
   window.addEventListener('andrik:radio-audience-r1446', event => {
     const incoming = event.detail;
-    if (!chosenVideoId && incoming?.ok && incoming.date === incoming.today && (!dateInput.value || dateInput.value === incoming.today)) render(incoming);
+    if (!chosenVideoId && incoming?.ok && incoming.date === incoming.today && (!dateInput.value || dateInput.value === incoming.today)) {
+      generation++; root.setAttribute('aria-busy','false'); render(incoming);
+    }
   });
   setInterval(() => { if (!document.hidden && dateInput.value === currentDay()) load(dateInput.value); }, 120000);
   window.AndrikRadioAudienceR1485 = window.AndrikRadioAudienceR1483 = window.AndrikRadioAudienceR1235 = {refresh:()=>load(dateInput.value||''),get data(){return data;},get range(){return data?{...range(),windowMinutes}:null;}};

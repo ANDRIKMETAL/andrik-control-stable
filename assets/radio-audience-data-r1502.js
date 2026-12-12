@@ -12,10 +12,14 @@
     if(authenticated)try{key=localStorage.getItem('andrik-comments-admin-key-persistent')||sessionStorage.getItem('andrik-comments-admin-key')||'';}catch(_){}
     return {accept:'application/json',...(key?{'x-admin-key':key,authorization:`Bearer ${key}`}:{})};
   }
-  async function requestJson(url,{timeoutMs=20000,authenticated=true}={}){
+  async function requestJson(url,{timeoutMs=20000,authenticated=true,body}={}){
     const controller=new AbortController();let timer;
     const work=(async()=>{
-      const response=await fetch(url,{credentials:'include',cache:'no-store',headers:headers(authenticated),signal:controller.signal});
+      const options={credentials:'include',cache:'no-store',headers:headers(authenticated),signal:controller.signal};
+      if(body!==undefined){
+        options.method='POST';options.headers['content-type']='application/json';options.body=JSON.stringify(body);
+      }
+      const response=await fetch(url,options);
       let data;
       try{data=await response.json();}catch(_){throw Object.assign(new Error(`Сервер вернул нечитаемый ответ (HTTP ${response.status}).`),{status:response.status});}
       if(!response.ok||data?.ok===false)throw Object.assign(new Error(data?.message||data?.error||`HTTP ${response.status}`),{status:response.status,code:data?.code||data?.error||''});
@@ -36,7 +40,7 @@
     if(!force&&saved&&Date.now()-saved.at<maxAgeMs)return saved.data;
     if(pending.has(key))return pending.get(key);
     const work=requestJson(url,{timeoutMs}).then(data=>{
-      cache.set(key,{at:Date.now(),data});
+      if(pending.get(key)===work)cache.set(key,{at:Date.now(),data});
       if(cache.size>12)cache.delete(cache.keys().next().value);
       return data;
     });
@@ -53,5 +57,5 @@
   function metrics({force=false}={}){
     return shared('metrics:auto',`/api/control/radio-metrics-r1484?ts=${Date.now()}`,{force,maxAgeMs:45000,timeoutMs:25000});
   }
-  window.AndrikRadioDataR1502=window.AndrikRadioDataR1483={load,metrics,requestJson,invalidate:()=>cache.clear()};
+  window.AndrikRadioDataR1502=window.AndrikRadioDataR1483={load,metrics,requestJson,invalidate:()=>{cache.clear();pending.clear();}};
 })();

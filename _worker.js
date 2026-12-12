@@ -1,5 +1,5 @@
-// R1483: one owner-pinned stream for links, discovery and today's metrics.
-const ANDRIK_RADIO_LIVE_ID_R1483 = 'U0bzXBNBs2Y';
+// The channel is stable. A broadcast ID is valid only for a single LIVE.
+const radioChannelR1555=env=>String(env.YOUTUBE_CHANNEL_ID||'').trim()||'UC_pZBqg_beILHuP5qrgvipg';
 const ANDRIK_RADIO_RETIRED_IDS_R1483 = new Set(['E-Hf8ciUhrU','eN3ljx6_6dA','lpc9HfVs0NY','-cEMOdUUAYg']);
 const PUSH_OWNER_RECOVERY_R768 = 'R768-OWNER-PUSH-SELFHEAL';
 const ANDRIK_CONTROL_RELEASE = Object.freeze({ short:'R526', number:526, version:'55.00', full:'55.00 LIVE WEB AI FINAL R526 · PUSH DELIVERY CORRECTNESS', siteUpdater:'55.00-r358-deploy-nohang' });
@@ -8230,6 +8230,7 @@ const scheduleModeR1518=(await radioScheduleReadR1517(env)).mode;
 const activeRadioIdR1518=date===today?await radioMetricsCurrentIdR1517(env):'';
 const latestSessionR1518=date===today?await radioSessionReadR1517(env):null;
 const waitingBetweenSessionsR1518=scheduleModeR1518==='timed'&&latestSessionR1518?.status==='complete'&&activeRadioIdR1518===latestSessionR1518.videoId;
+if(date===today&&!activeRadioIdR1518&&!url.searchParams.get('videoId'))collector.warning='no-verified-live';
 if(date===today&&activeRadioIdR1518&&!waitingBetweenSessionsR1518){
 const latestBefore=await db.prepare(`
       SELECT sampled_at AS sampledAt FROM radio_audience_samples
@@ -8264,15 +8265,14 @@ if(date===today&&activeRadioIdR1518&&!waitingBetweenSessionsR1518&&!collector.se
   }
  }catch(_){}
 }
-// All broadcasts from the selected day are included by default. Optional
-// videoId filters allow inspecting a single archived daytime/evening session.
+// Explicit history selection can still include every session or one archived ID.
 const wantedRadioIdR1518=cleanPlainText(url.searchParams.get('videoId')||'',80);
 const isAllRadioHistoryR1519=wantedRadioIdR1518==='all';
-const isTimedRadioR1519=scheduleModeR1518==='timed';
-const autoRadioIdR1519=/^[A-Za-z0-9_-]{11}$/.test(String(activeRadioIdR1518||''))&&activeRadioIdR1518!==ANDRIK_RADIO_LIVE_ID_R1483?activeRadioIdR1518:'';
+// The automatic view always follows the confirmed stream, including 24/7 mode.
+const autoRadioIdR1519=waitingBetweenSessionsR1518?'':activeRadioIdR1518;
 const currentRadioVideoIdR1299=/^[A-Za-z0-9_-]{11}$/.test(wantedRadioIdR1518)?wantedRadioIdR1518:
-  (!isAllRadioHistoryR1519&&isTimedRadioR1519&&date===today?autoRadioIdR1519:'');
-const emptyAutoRadioR1519=!isAllRadioHistoryR1519&&isTimedRadioR1519&&date===today&&!currentRadioVideoIdR1299;
+  (!isAllRadioHistoryR1519&&date===today?autoRadioIdR1519:'');
+const emptyAutoRadioR1519=!isAllRadioHistoryR1519&&date===today&&!currentRadioVideoIdR1299;
 const sessionsQueryR1518=await db.prepare(`SELECT video_id AS videoId,MIN(sampled_at) AS firstSampleAt,MAX(sampled_at) AS lastSampleAt,
     COUNT(*) AS samples,MAX(views) AS latestViews FROM radio_audience_samples WHERE local_date=?
     GROUP BY video_id ORDER BY MIN(sampled_at) ASC LIMIT 40`).bind(date).all();
@@ -8319,7 +8319,7 @@ return acc;
 // Never present an old online sample as a live concurrent viewer count.
 if(date===today){
 const lastViewerMs=Date.parse(totals.lastViewerSampleAt||'');
-if(waitingBetweenSessionsR1518||(currentRadioVideoIdR1299&&currentRadioVideoIdR1299!==activeRadioIdR1518)||!Number.isFinite(lastViewerMs)||Date.now()-lastViewerMs>5*60*1000)totals.current=null;
+if(!autoRadioIdR1519||currentRadioVideoIdR1299!==autoRadioIdR1519||!Number.isFinite(lastViewerMs)||Date.now()-lastViewerMs>5*60*1000)totals.current=null;
 }
 const siteWhere=`local_date=? AND traffic_class<>'technical' AND (
     event_type='radio-open' OR
@@ -8339,7 +8339,7 @@ createdAt:cleanPlainText(row?.createdAt||'',80),type:cleanPlainText(row?.type||'
 country:cleanPlainText(row?.country||'',8).toUpperCase(),region:cleanPlainText(row?.region||'',120),city:cleanPlainText(row?.city||'',120)
 }));
 return json({
-ok:true,version:'R1519',videoId:currentRadioVideoIdR1299,activeVideoId:autoRadioIdR1519,
+ok:true,version:'R1555',videoId:currentRadioVideoIdR1299,activeVideoId:autoRadioIdR1519,
 sessions:sessionsR1518,selection:isAllRadioHistoryR1519?'all':currentRadioVideoIdR1299?'single':'waiting',date,today,timezone:'Europe/Bratislava',
 collectionStarted:series[0]?.sampledAt||'',samples:series.length,series,
 summary:{launches:totals.deltaSamples?totals.launches:null,deltaSamples:totals.deltaSamples,peakConcurrent:totals.peak,currentConcurrent:totals.current,lastCumulativeViews:totals.lastViews,
@@ -8380,19 +8380,20 @@ async function saveRadioCollectorStateR1484(env,result){
  if(!env.COMMENTS_DB)return;
  try{await setPushStatePacedR1501(requireDb(env),'radio-audience-collector-r1484',JSON.stringify({
   ok:Boolean(result.video?.isLive&&result.sample?.ok),partial:Boolean(result.warning&&result.sample?.ok),
-  videoId:result?.video?.videoId||ANDRIK_RADIO_LIVE_ID_R1483,source:result.source,warning:result.warning,
+  videoId:result?.video?.videoId||result?.targetId||'',source:result.source,warning:result.warning,
   sampledAt:result.sample?.sampledAt||'',checkedAt:result.checkedAt
  }),60,['ok','warning']);}catch(_){}
 }
 async function fetchRadioMetricsR1484(env){
+ const cache=radioMetricsCacheR1484;
  const targetIdR1517=await radioMetricsCurrentIdR1517(env);
- if(radioMetricsCacheR1484.id===targetIdR1517&&radioMetricsCacheR1484.data&&radioMetricsCacheR1484.expiresAt>Date.now())return radioMetricsCacheR1484.data;
- if(radioMetricsCacheR1484.pending&&radioMetricsCacheR1484.pendingId===targetIdR1517)return radioMetricsCacheR1484.pending;
+ if(cache.id===targetIdR1517&&cache.data&&cache.expiresAt>Date.now())return cache.data;
+ if(cache.pending&&cache.pendingId===targetIdR1517)return cache.pending;
  const work=(async()=>{
   await primeExistingD1SchemasR1501(requireDb(env));
   const id=targetIdR1517,attempts=[];
   if(!id){const result={video:null,source:'waiting-next-session-r1518',warning:'',attempts:[],sample:{ok:false,warning:''},checkedAt:new Date().toISOString()};
-    radioMetricsCacheR1484.data=result;radioMetricsCacheR1484.id='';radioMetricsCacheR1484.expiresAt=Date.now()+12000;return result;}
+    cache.data=result;cache.id='';cache.expiresAt=Date.now()+12000;return result;}
   const modes=String(env.YOUTUBE_API_KEY||'').trim()?[false,true]:[true];
   let item=null,source='',sample={ok:false,warning:'video-not-returned'};
   const merge=(before,after)=>{
@@ -8402,8 +8403,9 @@ async function fetchRadioMetricsR1484(env){
   };
   for(const oauth of modes){
    try{
-    const answer=await youtubeApiJson(env,'videos',{part:'snippet,status,statistics,liveStreamingDetails',id,maxResults:1},{oauth,timeoutMs:6500});
-    const candidate=(Array.isArray(answer?.data?.items)?answer.data.items:[]).find(row=>row?.id===id);
+    const prior=(!oauth||!env.YOUTUBE_API_KEY)&&radioSnapshotR1555(id);
+    const answer=prior?null:await youtubeApiJson(env,'videos',{part:'id,snippet,status,statistics,liveStreamingDetails',id},{oauth,timeoutMs:6500});
+    const candidate=prior||(answer?.data?.items||[]).find(row=>row?.id===id&&publicRadioLiveR1555(env,row));
     if(!candidate)throw new Error('video-not-returned:'+id);
     item=item?{...item,...candidate,snippet:merge(item.snippet,candidate.snippet),statistics:merge(item.statistics,candidate.statistics),liveStreamingDetails:merge(item.liveStreamingDetails,candidate.liveStreamingDetails)}:candidate;
     source=oauth?'youtube-videos-oauth-r1484':'youtube-videos-key-r1484';
@@ -8423,7 +8425,7 @@ async function fetchRadioMetricsR1484(env){
    if(before.isLive&&before.concurrentViewers==null){
     try{
      const extra=await youtubeApiJson(env,'liveBroadcasts',
-      {part:'id,status,statistics',id,maxResults:1},{oauth:true,timeoutMs:6000});
+      {part:'id,status,statistics',id},{oauth:true,timeoutMs:6000});
      const broadcast=(Array.isArray(extra?.data?.items)?extra.data.items:[]).find(entry=>entry?.id===id);
      if(!broadcast)throw new Error('owner-broadcast-not-returned');
      const count=radioMetricNumberR1484(broadcast.statistics?.concurrentViewers);
@@ -8440,14 +8442,35 @@ async function fetchRadioMetricsR1484(env){
   if(video?.isLive&&video.views==null)warnings.push('viewCount-missing-in-youtube-response');
   if(video?.isLive&&video.concurrentViewers==null)warnings.push('concurrentViewers-missing-in-youtube-response');
   if(video?.isLive&&!sample.ok)warnings.push('sample-not-saved: '+(sample.warning||sample.reason||'unknown'));
-  const result={video,liveChatId:video?.isLive?cleanPlainText(item?.liveStreamingDetails?.activeLiveChatId||'',180):'',
+  const result={video,targetId:id,liveChatId:video?.isLive?cleanPlainText(item?.liveStreamingDetails?.activeLiveChatId||'',180):'',
    source:source||'youtube-statistics-unavailable-r1484',warning:warnings.join(' | '),attempts,sample,checkedAt:new Date().toISOString()};
   await saveRadioCollectorStateR1484(env,result);
-  radioMetricsCacheR1484.data=result;radioMetricsCacheR1484.id=targetIdR1517;radioMetricsCacheR1484.expiresAt=Date.now()+(video?45000:10000);
+  cache.data=result;cache.id=targetIdR1517;cache.expiresAt=Date.now()+(video?45000:10000);
   return result;
  })();
- radioMetricsCacheR1484.pending=work;radioMetricsCacheR1484.pendingId=targetIdR1517;
- try{return await work;}finally{if(radioMetricsCacheR1484.pending===work){radioMetricsCacheR1484.pending=null;radioMetricsCacheR1484.pendingId='';}}
+ cache.pending=work;cache.pendingId=targetIdR1517;
+ try{return await work;}finally{if(cache.pending===work){cache.pending=null;cache.pendingId='';}}
+}
+// A hint selects an existing public video for the dashboard. No broadcast or schedule commands.
+async function handleRadioLiveHintR1555(request,env){
+ if(!adminAuthorized(request,env))return json({ok:false,error:'unauthorized'},401);
+ if(request.headers.get('origin')!==new URL(request.url).origin)return json({ok:false,error:'origin'},403);
+ if(request.headers.get('content-type')?.split(';')[0].trim()!=='application/json')return json({ok:false,error:'json-required'},415);
+ const id=(await request.json().catch(()=>null))?.videoId;
+ if(typeof id!=='string'||!validRadioIdR1555(id))return json({ok:false,error:'invalid-id',message:'Проверь ссылку на текущую трансляцию.'},400);
+ try{
+  const [schedule,session]=await Promise.all([radioScheduleReadR1517(env),radioSessionReadR1517(env)]);
+  const sessionId=schedule.mode==='timed'&&session?.status!=='complete'?session?.videoId:'';
+  const video=await verifiedRadioVideoR1555(env,[...new Set([sessionId,id].filter(validRadioIdR1555))]);
+  if(!video)return json({ok:false,error:'not-live',message:'YouTube не подтвердил публичный LIVE канала ANDRIK по этой ссылке. Проверь доступ и ID.'},422);
+  if(video.id!==id)return json({ok:false,error:'scheduled-live',message:'Сейчас активен другой эфир по расписанию.'},409);
+  await setPushState(requireDb(env),'radio-live-hint-r1555',id);
+  radioDiscoveryR1555={until:0,value:null,pending:null};
+  radioMetricsCacheR1484={expiresAt:0,data:null,pending:null};
+  return json({ok:true,videoId:id},200,{'cache-control':'no-store'});
+ }catch(error){
+  return json({ok:false,error:'verification-unavailable',message:/quota/i.test(String(error))?'Исчерпана квота YouTube API.':'Не удалось проверить и сохранить ID. Проверь подключение YouTube и повтори позже.'},503);
+ }
 }
 async function handleControlRadioMetricsR1484(request,env){
  if(!adminAuthorized(request,env))return json({ok:false,error:'unauthorized'},401);
@@ -8457,13 +8480,13 @@ async function handleControlRadioMetricsR1484(request,env){
     const target=await radioMetricsCurrentIdR1517(env);
     if(!target){
       const [schedule,session,owner]=await Promise.all([radioScheduleReadR1517(env),radioSessionReadR1517(env),radioActiveBroadcastR1521(env)]);
-      return json({ok:true,version:'R1521',status:'unresolved',active:false,videoId:'',title:'',views:null,concurrentViewers:null,likes:null,updatedAt:metrics.checkedAt,source:'no-verified-video-id-r1521',diagnostic:{scheduleMode:schedule.mode,sessionStatus:cleanPlainText(session?.status||'',32),hasSessionId:Boolean(session?.videoId),ownerProbe:owner.reason||''}},200,{'cache-control':'no-store'});
+      return json({ok:true,version:'R1555',status:'unresolved',active:false,videoId:'',title:'',views:null,concurrentViewers:null,likes:null,updatedAt:metrics.checkedAt,source:'no-verified-video-id-r1555',diagnostic:{scheduleMode:schedule.mode,sessionStatus:cleanPlainText(session?.status||'',32),hasSessionId:Boolean(session?.videoId),ownerProbe:owner.reason||'',lookupStatus:radioDiscoveryR1555.lookupStatus}},200,{'cache-control':'no-store'});
     }
     return json({ok:false,error:'youtube-statistics-unavailable',message:metrics.warning,videoId:target,source:metrics.source,attempts:metrics.attempts,updatedAt:metrics.checkedAt},503);
   }
   let health=null;
   try{health=await readYoutubeLiveHealthCacheR1158(env,video.videoId);}catch(_){}
-  return json({ok:true,version:'R1485',active:video.isLive,broadcastLive:video.isLive,signalActive:health?.streamStatus==='active',
+  return json({ok:true,version:'R1555',active:video.isLive,broadcastLive:video.isLive,signalActive:health?.streamStatus==='active',
    videoId:video.videoId,title:video.title,views:video.views,concurrentViewers:video.concurrentViewers,likes:video.likes,comments:video.comments,
    actualStartTime:video.actualStartTime,actualEndTime:video.actualEndTime,scheduledStartTime:video.scheduledStartTime,privacyStatus:video.privacyStatus,
    lifeCycleStatus:video.isLive?'live':video.actualEndTime?'complete':'',streamStatus:cleanPlainText(health?.streamStatus||'',80),
@@ -19597,10 +19620,12 @@ async function radioActiveBroadcastR1521(env){
       const u=new URL('https://www.googleapis.com/youtube/v3/liveBroadcasts');
       u.searchParams.set('part','id,snippet,status');
       u.searchParams.set('broadcastStatus','active');
+      u.searchParams.set('broadcastType','all');
       u.searchParams.set('maxResults','50');
       const data=await youtubeFetchR609(token,u.toString(),{},'radio-owner-active-r1521');
       const rows=(Array.isArray(data?.items)?data.items:[]).filter(row=>
-        youtubeLifeKeyR609(row?.status?.lifeCycleStatus)==='live'&&/^[A-Za-z0-9_-]{11}$/.test(String(row?.id||''))
+        row?.snippet?.channelId===radioChannelR1555(env)&&!row.snippet.actualEndTime&&row.status?.privacyStatus==='public'&&
+        youtubeLifeKeyR609(row?.status?.lifeCycleStatus)==='live'&&validRadioIdR1555(row.id)
       ).sort((a,b)=>(Date.parse(b?.snippet?.actualStartTime||b?.snippet?.scheduledStartTime||0)||0)-(Date.parse(a?.snippet?.actualStartTime||a?.snippet?.scheduledStartTime||0)||0));
       id=String(rows[0]?.id||'');reason=id?'owner-active-broadcast-r1521':'owner-reports-no-active-broadcast';
     }catch(error){reason='owner-probe-error:'+cleanPlainText(error?.message||error,200)}
@@ -19611,49 +19636,9 @@ async function radioActiveBroadcastR1521(env){
   radioActiveProbeR1521.pending=task;
   try{return await task}finally{if(radioActiveProbeR1521.pending===task)radioActiveProbeR1521.pending=null}
 }
-// R1518: choose a real owner LIVE first (including manually created streams),
-// then the most recent scheduled recording. Never silently recycle the old
-// 24/7 ID when no timed session has ever been created.
-let radioOwnerProbeR1518={until:0,id:'',pending:null};
-async function radioOwnerLiveIdR1518(env){
-  if(Date.now()<radioOwnerProbeR1518.until)return radioOwnerProbeR1518.id;
-  if(radioOwnerProbeR1518.pending)return radioOwnerProbeR1518.pending;
-  const task=(async()=>{
-    let id='';
-    try{
-      const token=await getYoutubeOAuthAccessToken(env);
-      const {broadcast}=await youtubeCurrentBroadcastR609(env,token);
-      if(youtubeLifeKeyR609(broadcast?.status?.lifeCycleStatus)==='live'){
-        const candidate=String(broadcast?.id||'');
-        if(/^[A-Za-z0-9_-]{11}$/.test(candidate))id=candidate;
-      }
-    }catch(_){}
-    radioOwnerProbeR1518.id=id;radioOwnerProbeR1518.until=Date.now()+(id?40000:20000);
-    return id;
-  })();radioOwnerProbeR1518.pending=task;
-  try{return await task}finally{if(radioOwnerProbeR1518.pending===task)radioOwnerProbeR1518.pending=null}
-}
 async function radioMetricsCurrentIdR1517(env){
-  const [schedule,latest]=await Promise.all([radioScheduleReadR1517(env),radioSessionReadR1517(env)]);
-  const sessionId=/^[A-Za-z0-9_-]{11}$/.test(String(latest?.videoId||''))?String(latest.videoId):'';
-  // A just-created/preparing session may not appear LIVE in YouTube yet.
-  if(schedule.mode==='timed'&&sessionId&&latest?.id?.startsWith(getBratislavaClock().date+'-')&&['live','preparing'].includes(latest?.status))return sessionId;
-  const ownerLive=await radioOwnerLiveIdR1518(env);
-  if(ownerLive)return ownerLive;
-  const explicitActive=await radioActiveBroadcastR1521(env);
-  if(explicitActive.id)return explicitActive.id;
-  if(schedule.mode==='timed'){
-    // If the R1517 session record is missing (e.g. a manually started broadcast),
-    // discover the verified public LIVE. Never revive the old 24/7 recording.
-    if(sessionId&&sessionId!==ANDRIK_RADIO_LIVE_ID_R1483)return sessionId;
-    try{
-      const discovered=await resolvePublicYoutubeLiveR623(env,{fresh:true});
-      const candidate=String(discovered?.videoId||'');
-      if(discovered?.active&&/^[A-Za-z0-9_-]{11}$/.test(candidate)&&candidate!==ANDRIK_RADIO_LIVE_ID_R1483)return candidate;
-    }catch(_){}
-    return '';
-  }
-  return ANDRIK_RADIO_LIVE_ID_R1483;
+  const found=await resolvePublicYoutubeLiveR623(env,{fresh:true});
+  return found?.active?found.videoId:'';
 }
 async function handleRadioScheduleControlR1517(request,env){
   if(!adminAuthorized(request,env))return json({ok:false,error:'unauthorized'},401);
@@ -22573,6 +22558,7 @@ if ((path === '/api/control/radio-audience-r1157' || path === '/api/control/radi
 if (path === '/api/control/audience' && request.method === 'GET') return await handleControlAudience(request, env);
 if (path === '/api/control/youtube-top-content' && request.method === 'GET') return await handleControlYoutubeTopContentR552(request, env);
 if (path === '/api/control/youtube-oac-shelf' && request.method === 'GET') return await handleControlYoutubeOacShelfR910(request, env);
+if (path === '/api/control/radio-live-hint-r1555' && request.method === 'POST') return await handleRadioLiveHintR1555(request,env);
 if (path === '/api/control/radio-metrics-r1484' && request.method === 'GET') return await handleControlRadioMetricsR1484(request, env);
 if (path === '/api/control/radio-live-debug-r1521' && request.method === 'GET') return await handleRadioLiveDebugR1521(request, env);
 if (path === '/api/control/youtube-live-r565' && request.method === 'GET') return await handleControlYoutubeLiveCachedR797(request, env);
@@ -23459,21 +23445,7 @@ return youtubePublicLiveFallbackCacheR619.data;
 }
 const apiKey=String(env.YOUTUBE_API_KEY||'').trim();
 if(!apiKey)return null;
-let channelId=cleanPlainText(env.YOUTUBE_CHANNEL_ID||'',120);
-if(!channelId && env.COMMENTS_DB){
-try{channelId=await resolveYoutubeWebSubChannelIdR332(env,requireDb(env));}catch(_){}
-}
-if(!channelId){
-const channelUrl=new URL('https://www.googleapis.com/youtube/v3/channels');
-channelUrl.searchParams.set('part','id');
-channelUrl.searchParams.set('forHandle',String(env.YOUTUBE_CHANNEL_HANDLE||'@andrikmetal').replace(/^@/,''));
-channelUrl.searchParams.set('maxResults','1');
-channelUrl.searchParams.set('key',apiKey);
-const response=await fetchWithAbortTimeoutR409(channelUrl.toString(),{headers:{accept:'application/json'}},7000,'youtube-public-live-channel-r619');
-const data=await response.json().catch(()=>({}));
-if(response.ok)channelId=cleanPlainText(data?.items?.[0]?.id||'',120);
-}
-if(!channelId)return null;
+const channelId=radioChannelR1555(env);
 const searchUrl=new URL('https://www.googleapis.com/youtube/v3/search');
 searchUrl.searchParams.set('part','id,snippet');
 searchUrl.searchParams.set('channelId',channelId);
@@ -23483,8 +23455,8 @@ searchUrl.searchParams.set('maxResults','5');
 searchUrl.searchParams.set('key',apiKey);
 const response=await fetchWithAbortTimeoutR409(searchUrl.toString(),{headers:{accept:'application/json'}},7000,'youtube-public-live-search-r619');
 const data=await response.json().catch(()=>({}));
-if(!response.ok)return null;
-const item=Array.isArray(data?.items)?data.items.find(x=>x?.id?.videoId)||null:null;
+if(!response.ok)throw new Error(youtubeGoogleReasonR609(data)||'youtube-search-unavailable');
+const item=Array.isArray(data?.items)?data.items.find(x=>x?.snippet?.channelId===channelId&&x.snippet.liveBroadcastContent==='live'&&validRadioIdR1555(x?.id?.videoId))||null:null;
 const videoId=cleanPlainText(item?.id?.videoId||'',80);
 const result=videoId?{videoId,watchUrl:`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,active:true,source:'data-api-live-search-r619'}:null;
 youtubePublicLiveFallbackCacheR619={expiresAt:now+45*1000,data:result};
@@ -23494,31 +23466,17 @@ let youtubePublicLiveUploadsCacheR623 = {expiresAt:0,data:null,channelId:'',uplo
 async function youtubePublicChannelAndUploadsR623(env){
 const apiKey=String(env.YOUTUBE_API_KEY||'').trim();
 if(!apiKey)return {apiKey:'',channelId:'',uploadsId:''};
-let channelId=cleanPlainText(env.YOUTUBE_CHANNEL_ID||youtubePublicLiveUploadsCacheR623.channelId||'',120);
-if(!channelId && env.COMMENTS_DB){
-try{channelId=await resolveYoutubeWebSubChannelIdR332(env,requireDb(env));}catch(_){}
-}
-if(!channelId){
-const u=new URL('https://www.googleapis.com/youtube/v3/channels');
-u.searchParams.set('part','id');
-u.searchParams.set('forHandle',String(env.YOUTUBE_CHANNEL_HANDLE||'@andrikmetal').replace(/^@/,''));
-u.searchParams.set('maxResults','1');
-u.searchParams.set('key',apiKey);
-const r=await fetchWithAbortTimeoutR409(u.toString(),{headers:{accept:'application/json'}},7000,'youtube-radio-r623-channel');
-const d=await r.json().catch(()=>({}));
-if(r.ok)channelId=cleanPlainText(d?.items?.[0]?.id||'',120);
-}
-if(!channelId)return {apiKey,channelId:'',uploadsId:''};
+const channelId=radioChannelR1555(env);
 let uploadsId=cleanPlainText(youtubePublicLiveUploadsCacheR623.uploadsId||'',120);
 if(!uploadsId || youtubePublicLiveUploadsCacheR623.channelId!==channelId){
 const u=new URL('https://www.googleapis.com/youtube/v3/channels');
 u.searchParams.set('part','contentDetails');
 u.searchParams.set('id',channelId);
-u.searchParams.set('maxResults','1');
 u.searchParams.set('key',apiKey);
 const r=await fetchWithAbortTimeoutR409(u.toString(),{headers:{accept:'application/json'}},7000,'youtube-radio-r623-uploads');
 const d=await r.json().catch(()=>({}));
-if(r.ok)uploadsId=cleanPlainText(d?.items?.[0]?.contentDetails?.relatedPlaylists?.uploads||'',120);
+if(!r.ok)throw new Error(youtubeGoogleReasonR609(d)||'youtube-channel-unavailable');
+uploadsId=cleanPlainText(d?.items?.[0]?.contentDetails?.relatedPlaylists?.uploads||'',120);
 }
 youtubePublicLiveUploadsCacheR623.channelId=channelId;
 youtubePublicLiveUploadsCacheR623.uploadsId=uploadsId;
@@ -23534,167 +23492,123 @@ if(!apiKey||!uploadsId)return null;
 const p=new URL('https://www.googleapis.com/youtube/v3/playlistItems');
 p.searchParams.set('part','contentDetails');
 p.searchParams.set('playlistId',uploadsId);
-p.searchParams.set('maxResults','15');
+p.searchParams.set('maxResults','50');
 p.searchParams.set('key',apiKey);
 const pr=await fetchWithAbortTimeoutR409(p.toString(),{headers:{accept:'application/json'}},7000,'youtube-radio-r623-playlist');
 const pd=await pr.json().catch(()=>({}));
-if(!pr.ok)return null;
-const ids=[...new Set((Array.isArray(pd?.items)?pd.items:[]).map(x=>cleanPlainText(x?.contentDetails?.videoId||'',80)).filter(Boolean))].slice(0,15);
+if(!pr.ok)throw new Error(youtubeGoogleReasonR609(pd)||'youtube-playlist-unavailable');
+const ids=[...new Set((Array.isArray(pd?.items)?pd.items:[]).map(x=>cleanPlainText(x?.contentDetails?.videoId||'',80)).filter(Boolean))].slice(0,50);
 if(!ids.length)return null;
 const v=new URL('https://www.googleapis.com/youtube/v3/videos');
-v.searchParams.set('part','id,snippet,liveStreamingDetails');
+v.searchParams.set('part','id,snippet,status,liveStreamingDetails,statistics');
 v.searchParams.set('id',ids.join(','));
 v.searchParams.set('key',apiKey);
 const vr=await fetchWithAbortTimeoutR409(v.toString(),{headers:{accept:'application/json'}},7000,'youtube-radio-r623-videos');
 const vd=await vr.json().catch(()=>({}));
-if(!vr.ok)return null;
+if(!vr.ok)throw new Error(youtubeGoogleReasonR609(vd)||'youtube-videos-unavailable');
 const live=(Array.isArray(vd?.items)?vd.items:[]).filter(item=>{
-const content=String(item?.snippet?.liveBroadcastContent||'').toLowerCase();
-const details=item?.liveStreamingDetails||{};
-return content==='live' || (Boolean(details.actualStartTime) && !details.actualEndTime);
+return publicRadioLiveR1555(env,item);
 }).sort((a,b)=>{
 const at=Date.parse(a?.liveStreamingDetails?.actualStartTime||a?.snippet?.publishedAt||0)||0;
 const bt=Date.parse(b?.liveStreamingDetails?.actualStartTime||b?.snippet?.publishedAt||0)||0;
 return bt-at;
 })[0]||null;
+if(live)rememberRadioVideoR1555(live);
 const videoId=cleanPlainText(live?.id||'',80);
 const result=videoId?{videoId,watchUrl:`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,active:true,source:'uploads-live-probe-r623'}:null;
 youtubePublicLiveUploadsCacheR623.data=result;
 youtubePublicLiveUploadsCacheR623.expiresAt=now+(result?20*1000:8*1000);
 return result;
 }
-let youtubePublicResolvedCacheR797={expiresAt:0,known:false,data:null};
-async function readPublicYoutubeLiveStateR797(env){
-if(!env.COMMENTS_DB)return {hit:false,data:null};
-try{
-const db=requireDb(env);
-const [current,fastAt,fastStatus]=await Promise.all([
-getPushState(db,'youtube-live-current-video-r669').catch(()=>null),
-getPushState(db,'youtube-fast-engagement-last-at-r333').catch(()=>null),
-getPushState(db,'youtube-fast-engagement-last-status-r376').catch(()=>null)
-]);
-const fastMs=Date.parse(String(fastAt?.value||fastAt?.updatedAt||''));
-if(String(fastStatus?.value||'').toLowerCase()==='failed' || !Number.isFinite(fastMs) || Date.now()-fastMs>12*60*1000)return {hit:false,data:null};
-const videoId=cleanPlainText(current?.value||'',80);
-// R1483: retired broadcasts cannot override the new owner-pinned stream.
-if(ANDRIK_RADIO_RETIRED_IDS_R1483.has(videoId))return {hit:false,data:null};
-return {hit:true,data:videoId?{videoId,watchUrl:`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,lifeCycleStatus:'live',streamStatus:'active',active:true,source:'engagement-state-r797'}:null};
-}catch(_){return {hit:false,data:null};}
+// R1555: links, the collector and today's charts share one short-lived resolution.
+// A saved ID may outlive its broadcast by months. Always verify it with videos.list.
+function validRadioIdR1555(id){
+ return typeof id==='string'&&/^[A-Za-z0-9_-]{11}$/.test(id)&&!ANDRIK_RADIO_RETIRED_IDS_R1483.has(id);
 }
-async function readPublicYoutubeFallbackCacheR797(env){
-const now=Date.now();
-if(youtubePublicResolvedCacheR797.known && youtubePublicResolvedCacheR797.expiresAt>now && !ANDRIK_RADIO_RETIRED_IDS_R1483.has(youtubePublicResolvedCacheR797.data?.videoId)){
-return {hit:true,data:youtubePublicResolvedCacheR797.data};
+function publicRadioLiveR1555(env,item){
+ return validRadioIdR1555(item?.id)&&item.snippet?.channelId===radioChannelR1555(env)&&
+   item.status?.privacyStatus==='public'&&radioMetricVideoR1484(item).isLive;
 }
-if(!env.COMMENTS_DB)return {hit:false,data:null};
-try{
-const state=await getPushState(requireDb(env),'youtube-public-live-resolved-cache-r797').catch(()=>null);
-if(!state?.value)return {hit:false,data:null};
-const payload=JSON.parse(state.value);
-if(ANDRIK_RADIO_RETIRED_IDS_R1483.has(payload?.videoId))return {hit:false,data:null};
-const ms=Date.parse(String(payload?.cachedAt||state?.updatedAt||''));
-if(!Number.isFinite(ms) || now-ms>5*60*1000)return {hit:false,data:null};
-const data=payload?.active&&payload?.videoId?payload:null;
-youtubePublicResolvedCacheR797={known:true,data,expiresAt:now+60*1000};
-return {hit:true,data};
-}catch(_){return {hit:false,data:null};}
+function radioTargetR1555(videoId,source){
+ return {videoId,source,watchUrl:'https://www.youtube.com/watch?v='+videoId,active:true,lifeCycleStatus:'live',streamStatus:''};
 }
-async function writePublicYoutubeFallbackCacheR797(env,data){
-youtubePublicResolvedCacheR797={known:true,data:data||null,expiresAt:Date.now()+5*60*1000};
-if(!env.COMMENTS_DB)return;
-const cachedAt=new Date().toISOString();
-const payload=data?{...data,active:true,cachedAt}:{active:false,videoId:'',watchUrl:'',cachedAt};
-await setPushState(requireDb(env),'youtube-public-live-resolved-cache-r797',JSON.stringify(payload).slice(0,3000)).catch(()=>{});
+// Reuse the same videos.list snapshot for public metadata and the first metrics request.
+// Keep the full API response private to this isolate.
+let radioVideoSnapshotR1555=null;
+function rememberRadioVideoR1555(item){
+ radioVideoSnapshotR1555={item,until:Date.now()+15000};
+ return item;
+}
+function radioSnapshotR1555(id){
+ const cached=radioVideoSnapshotR1555;
+ return cached?.until>Date.now()&&cached.item.id===id?cached.item:null;
+}
+async function verifiedRadioVideoR1555(env,ids){
+ if(!ids.length)return null;
+ const {data}=await youtubeApiJson(env,'videos',{
+   part:'id,snippet,status,liveStreamingDetails,statistics',id:ids.join(',')
+ },{oauth:false,timeoutMs:5000});
+ const live=(data?.items||[]).filter(row=>publicRadioLiveR1555(env,row));
+ const item=ids.map(id=>live.find(row=>row.id===id)).find(Boolean);
+ return item?rememberRadioVideoR1555(item):null;
+}
+let radioDiscoveryR1555={until:0,value:null,pending:null};
+async function discoverRadioLiveR1555(env,cache){
+ cache.lookupStatus='no-public-live';
+ const failed=error=>{
+   // Only stable, non-sensitive categories can be sent to a public page.
+   if(/quota|dailyLimit/i.test(String(error)))cache.lookupStatus='quota-exceeded';
+   else if(cache.lookupStatus!=='quota-exceeded')cache.lookupStatus='youtube-unavailable';
+   return null;
+ };
+ const [owner,schedule,session,state]=await Promise.all([
+   radioActiveBroadcastR1521(env),radioScheduleReadR1517(env),radioSessionReadR1517(env),
+   getPushStatesR1501(env.COMMENTS_DB,['youtube-live-current-video-r669','youtube-public-live-resolved-cache-r797','radio-live-hint-r1555']).catch(()=>new Map())
+ ]);
+ const timed=schedule.mode==='timed';
+ const sessionId=timed&&session?.status!=='complete'?session?.videoId:'';
+ const hint=state.get('radio-live-hint-r1555')?.value;
+ if(owner.id&&(!sessionId||owner.id===sessionId)&&(!hint||owner.id===hint))
+   return radioTargetR1555(owner.id,'owner-active-r1521');
+ let cachedId='';
+ try{cachedId=JSON.parse(state.get('youtube-public-live-resolved-cache-r797')?.value||'{}').videoId;}catch(_){}
+ const ids=[...new Set([sessionId,hint,
+   state.get('youtube-live-current-video-r669')?.value,cachedId].filter(validRadioIdR1555))];
+ const verified=await verifiedRadioVideoR1555(env,ids).catch(failed);
+ if(verified&&(!owner.id||verified.id===sessionId||verified.id===hint))return radioTargetR1555(verified.id,'verified-video-r1555');
+ if(owner.id)return radioTargetR1555(owner.id,'owner-active-r1521');
+ if(!env.YOUTUBE_API_KEY&&owner.reason?.startsWith('owner-probe-error'))cache.lookupStatus='youtube-unavailable';
+ const uploads=await youtubePublicLiveByUploadsR623(env).catch(failed);
+ if(uploads?.videoId)return radioTargetR1555(uploads.videoId,uploads.source);
+ // search.list is expensive. Share a single recovery attempt across Pages instances.
+ if(env.YOUTUBE_API_KEY&&env.COMMENTS_DB){
+  const now=Date.now();
+  const claim=await env.COMMENTS_DB.prepare(`INSERT INTO push_state(key,value,updated_at)
+    VALUES('radio-live-search-at-r1555',?,datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at
+    WHERE CAST(value AS INTEGER)<=?`).bind(String(now),now-20*60000).run().catch(()=>null);
+  if(claim?.meta?.changes){
+   const found=await youtubePublicLiveByApiKeyR619(env,{fresh:true}).catch(failed);
+   if(found?.videoId&&await verifiedRadioVideoR1555(env,[found.videoId]).catch(failed))
+     return radioTargetR1555(found.videoId,found.source);
+  }
+ }
+ return null;
 }
 async function resolvePublicYoutubeLiveR623(env,{fresh=false}={}){
-if(!fresh){
-const schedule=await radioScheduleReadR1517(env);
-const latest=schedule.mode==='timed'?await radioSessionReadR1517(env):null;
-const allowCached=(candidate)=>schedule.mode!=='timed'||Boolean(latest?.videoId&&latest?.status!=='complete'&&candidate?.videoId===latest.videoId);
-const state=await readPublicYoutubeLiveStateR797(env);
-if(state.hit&&allowCached(state.data))return state.data;
-const cached=await readPublicYoutubeFallbackCacheR797(env);
-if(cached.hit&&allowCached(cached.data))return cached.data;
-}
-let result=null;
-const scheduleR1518=await radioScheduleReadR1517(env);
-const sessionR1518=await radioSessionReadR1517(env);
-// R1518: verify the new scheduled broadcast *before* considering the old 24/7 seed.
-if(scheduleR1518.mode==='timed'&&/^[A-Za-z0-9_-]{11}$/.test(String(sessionR1518?.videoId||''))&&sessionR1518?.status!=='complete'){
- try{
-  const id=String(sessionR1518.videoId);
-  const {data}=await youtubeApiJson(env,'videos',{part:'snippet,liveStreamingDetails',id,maxResults:1},{oauth:false,timeoutMs:6500});
-  const video=(data?.items||[]).find(row=>row?.id===id);
-  const d=video?.liveStreamingDetails||{};
-  if(video&&(String(video?.snippet?.liveBroadcastContent||'').toLowerCase()==='live'||Boolean(d.actualStartTime&&!d.actualEndTime)))
-   result={videoId:id,watchUrl:`https://www.youtube.com/watch?v=${id}`,active:true,lifeCycleStatus:'live',streamStatus:'active',source:'scheduled-live-r1518'};
- }catch(_){}
-}
-if(!result){
-try{
-const accessToken=await getYoutubeOAuthAccessToken(env);
-const {broadcast,streamStatus}=await youtubeCurrentBroadcastR609(env,accessToken);
-const videoId=cleanPlainText(broadcast?.id||'',80);
-const lifeCycleStatus=youtubeLifeKeyR609(broadcast?.status?.lifeCycleStatus);
-if(videoId&&lifeCycleStatus==='live'){
-result={videoId,watchUrl:`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,lifeCycleStatus,streamStatus:cleanPlainText(streamStatus||'',80),active:true,source:'oauth-live-r797'};
-}
-}catch(_){}
-}
-// Legacy pinned ID is a fallback only for explicitly continuous radio mode.
-if(!result&&scheduleR1518.mode!=='timed')try{
-const pinnedId=ANDRIK_RADIO_LIVE_ID_R1483;
-const {data}=await youtubeApiJson(env,'videos',{
-part:'snippet,liveStreamingDetails',id:pinnedId,maxResults:1
-},{oauth:false,timeoutMs:6500});
-const item=(Array.isArray(data?.items)?data.items:[]).find(v=>v?.id===pinnedId)||null;
-const details=item?.liveStreamingDetails||{};
-const live=String(item?.snippet?.liveBroadcastContent||'').toLowerCase()==='live'||Boolean(details?.actualStartTime&&!details?.actualEndTime);
-const configuredChannel=cleanPlainText(env.YOUTUBE_CHANNEL_ID||'',120);
-const ownerOk=!configuredChannel||!item?.snippet?.channelId||configuredChannel===item.snippet.channelId;
-if(item&&live&&ownerOk){
-result={videoId:pinnedId,watchUrl:`https://www.youtube.com/watch?v=${pinnedId}`,active:true,lifeCycleStatus:'live',streamStatus:'active',source:'owner-new-live-verified-r1299'};
-}
-}catch(_){}
-if(!result){
-try{
-const owner=await radioActiveBroadcastR1521(env);
-if(owner?.id)result={videoId:owner.id,watchUrl:`https://www.youtube.com/watch?v=${owner.id}`,active:true,lifeCycleStatus:'live',streamStatus:'',source:'owner-active-r1521'};
-}catch(_){}
-}
-if(!result){
-try{
-const found=await youtubePublicLiveByUploadsR623(env,{fresh:true});
-if(found)result={...found,lifeCycleStatus:'live',streamStatus:'active'};
-}catch(_){}
-}
-if(!result){
-try{
-const found=await youtubePublicLiveByApiKeyR619(env,{fresh:true});
-if(found)result={...found,lifeCycleStatus:'live',streamStatus:'active'};
-}catch(_){}
-}
-// R1266: a known owner-supplied ID is an emergency DISCOVERY candidate,
-// never declared LIVE without checking Google's video status.
-if(!result&&scheduleR1518.mode!=='timed'){
-try{
-const seedId=ANDRIK_RADIO_LIVE_ID_R1483; // legacy continuous-only fallback, verified before use
-const {data}=await youtubeApiJson(env,'videos',{
-part:'snippet,liveStreamingDetails',id:seedId,maxResults:1
-},{oauth:false,timeoutMs:6500});
-const item=(Array.isArray(data?.items)?data.items:[]).find(v=>v?.id===seedId)||null;
-const details=item?.liveStreamingDetails||{};
-const status=String(item?.snippet?.liveBroadcastContent||'').toLowerCase();
-const channelId=cleanPlainText(env.YOUTUBE_CHANNEL_ID||'',120);
-const ownerOk=!channelId||!item?.snippet?.channelId||channelId===item.snippet.channelId;
-if(ownerOk&&item&&(status==='live'||(details.actualStartTime&&!details.actualEndTime))){
-result={videoId:seedId,watchUrl:`https://www.youtube.com/watch?v=${seedId}`,active:true,
-lifeCycleStatus:'live',streamStatus:'active',source:'owner-seed-verified-r1266'};
-}
-}catch(_){}
-}
-await writePublicYoutubeFallbackCacheR797(env,result);
-return result;
+ const cache=radioDiscoveryR1555;
+ if(cache.pending)return cache.pending;
+ if(cache.until>Date.now()&&(!fresh||cache.checkedAt>Date.now()-15000))return cache.value;
+ const work=(async()=>{
+   const value=await discoverRadioLiveR1555(env,cache);
+   cache.value=value;cache.checkedAt=Date.now();cache.until=cache.checkedAt+(value?30000:15000);
+   // Save only a candidate, never a permanent LIVE flag. A miss cannot erase the last ID.
+   if(value&&env.COMMENTS_DB&&cache===radioDiscoveryR1555)await setPushState(env.COMMENTS_DB,'youtube-public-live-resolved-cache-r797',
+    JSON.stringify({videoId:value.videoId})).catch(()=>{});
+   return value;
+ })();
+ cache.pending=work;
+ try{return await work;}finally{if(cache.pending===work)cache.pending=null;}
 }
 // A cached video ID is a link candidate, not confirmation of current playback or ingest.
 function youtubeBroadcastEvidenceR1554(video,found,fresh){
@@ -23710,18 +23624,20 @@ const fresh=new URL(request.url).searchParams.get('fresh')==='1';
 const found=await resolvePublicYoutubeLiveR623(env,{fresh});
 if(found?.videoId){
 const videoId=cleanPlainText(found.videoId||'',80);
-let video=null;
-try{
+let video=radioSnapshotR1555(videoId);
+if(!video)try{
 const {data}=await youtubeApiJson(env,'videos',{
-part:'snippet,status,statistics,liveStreamingDetails',id:videoId,maxResults:1
+part:'id,snippet,status,statistics,liveStreamingDetails',id:videoId
 },{oauth:false,timeoutMs:7000});
-video=Array.isArray(data?.items)?data.items[0]||null:null;
+video=(data?.items||[]).find(row=>row.id===videoId)||null;
+if(video&&(video.snippet?.channelId!==radioChannelR1555(env)||video.status?.privacyStatus!=='public'))
+ return json({ok:true,active:false,videoId:'',watchUrl:'',source:'not-public-r1555'},200,{'cache-control':'no-store'});
 }catch(_){}
 const details=video?.liveStreamingDetails||{};
 const statistics=video?.statistics||{};
 const actualStartTime=cleanPlainText(details?.actualStartTime||'',80);
 const actualEndTime=cleanPlainText(details?.actualEndTime||'',80);
-const lifeCycleStatus=youtubeBroadcastEvidenceR1554(video,found,fresh);
+const lifeCycleStatus=youtubeBroadcastEvidenceR1554(video,found,fresh||found.source==='owner-active-r1521');
 const active=lifeCycleStatus==='live';
 const streamStatus=active&&fresh&&found.source==='oauth-live-r797'?cleanPlainText(found.streamStatus||'',80):'';
 return json({
@@ -23742,7 +23658,7 @@ source:`${cleanPlainText(found?.source||'public-live',100)}+public-video-r1045`,
 updatedAt:new Date().toISOString()
 },200,{...JSON_HEADERS,'cache-control':'no-store, max-age=0'});
 }
-return json({ok:true,videoId:'',watchUrl:'',lifeCycleStatus:'',streamStatus:'',active:false,source:'no-verified-live-r1045',fallbackUrl:'/radio-live',updatedAt:new Date().toISOString()},200,{...JSON_HEADERS,'cache-control':'no-store, max-age=0'});
+return json({ok:true,videoId:'',watchUrl:'',lifeCycleStatus:'',streamStatus:'',active:false,source:'no-verified-live-r1555',lookupStatus:radioDiscoveryR1555.lookupStatus,fallbackUrl:'/radio-live',updatedAt:new Date().toISOString()},200,{...JSON_HEADERS,'cache-control':'no-store, max-age=0'});
 }
 async function handlePublicYoutubeRadioGoR623(request,env){
 const found=await resolvePublicYoutubeLiveR623(env,{fresh:true});
@@ -24197,13 +24113,13 @@ async function handleRadioLiveDebugR1521(request,env){
   try{publicResult=await resolvePublicYoutubeLiveR623(env,{fresh:true})}catch(error){publicResult={error:cleanPlainText(error?.message||error,200)}}
   const id=await radioMetricsCurrentIdR1517(env);
   // Owner-initiated probe only. Never return stream credentials or the bound stream ID.
-  const liveId=owner.id||(publicResult?.active?publicResult.videoId:'');
+  const liveId=publicResult?.active?publicResult.videoId:owner.id;
   const health=liveId?await probeYoutubeLiveHealthR1158(env,liveId):null;
   return json({ok:true,version:'R1521',at:new Date().toISOString(),mode:schedule.mode,
     ingest:health?{videoId:liveId,streamStatus:health.streamStatus,healthStatus:health.healthStatus,
       issues:health.healthIssues,updatedAt:health.updatedAt,cached:Boolean(health.cached),source:health.source}:null,
     session:{id:cleanPlainText(session?.id||'',50),status:cleanPlainText(session?.status||'',32),videoId:cleanPlainText(session?.videoId||'',30)},
-    owner:{videoId:owner.id,reason:owner.reason},publicLive:{videoId:cleanPlainText(publicResult?.videoId||'',30),active:publicResult?.active===true,source:cleanPlainText(publicResult?.source||publicResult?.error||'',120)},
+    owner:{videoId:owner.id,reason:owner.reason},lookupStatus:id?'live':radioDiscoveryR1555.lookupStatus,publicLive:{videoId:cleanPlainText(publicResult?.videoId||'',30),active:publicResult?.active===true,source:cleanPlainText(publicResult?.source||publicResult?.error||'',120)},
     metricsVideoId:id},200,{'cache-control':'no-store'});
 }
 async function handleControlYoutubeLiveR565(request, env) {
