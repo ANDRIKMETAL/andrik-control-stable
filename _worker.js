@@ -1,5 +1,9 @@
 // The channel is stable. A broadcast ID is valid only for a single LIVE.
 const radioChannelR1555=env=>String(env.YOUTUBE_CHANNEL_ID||'').trim()||'UC_pZBqg_beILHuP5qrgvipg';
+// Owner-supplied long-running stream. Check it in the same videos.list batch
+// as the saved IDs, even when it has fallen outside the latest uploads.
+// A scheduled session, explicit selection or live owner response takes precedence.
+const radioCandidateR1557='NqArnWjMCxo';
 const ANDRIK_RADIO_RETIRED_IDS_R1483 = new Set(['E-Hf8ciUhrU','eN3ljx6_6dA','lpc9HfVs0NY','-cEMOdUUAYg']);
 const PUSH_OWNER_RECOVERY_R768 = 'R768-OWNER-PUSH-SELFHEAL';
 const ANDRIK_CONTROL_RELEASE = Object.freeze({ short:'R526', number:526, version:'55.00', full:'55.00 LIVE WEB AI FINAL R526 · PUSH DELIVERY CORRECTNESS', siteUpdater:'55.00-r358-deploy-nohang' });
@@ -8461,8 +8465,18 @@ async function handleRadioLiveHintR1555(request,env){
  try{
   const [schedule,session]=await Promise.all([radioScheduleReadR1517(env),radioSessionReadR1517(env)]);
   const sessionId=schedule.mode==='timed'&&session?.status!=='complete'?session?.videoId:'';
-  const video=await verifiedRadioVideoR1555(env,[...new Set([sessionId,id].filter(validRadioIdR1555))]);
-  if(!video)return json({ok:false,error:'not-live',message:'YouTube не подтвердил публичный LIVE канала ANDRIK по этой ссылке. Проверь доступ и ID.'},422);
+  const probe={id};
+  const video=await verifiedRadioVideoR1555(env,[...new Set([sessionId,id].filter(validRadioIdR1555))],probe);
+  if(!video){
+   const messages={
+    'not-returned':'YouTube не вернул видео по этому ID. Проверь ссылку и доступ к трансляции.',
+    'different-channel':'Эта ссылка ведёт на другой канал YouTube.',
+    'not-public':'Видимость эфира ограничена. Панель не будет публиковать ссылку.',
+    ended:'Этот эфир завершён. Его замеры можно посмотреть в истории.',
+    upcoming:'Этот эфир запланирован и ещё не начался.'
+   };
+   return json({ok:false,error:'not-live',message:messages[probe.status]||'YouTube не подтвердил активную трансляцию по этому ID.'},422);
+  }
   if(video.id!==id)return json({ok:false,error:'scheduled-live',message:'Сейчас активен другой эфир по расписанию.'},409);
   await setPushState(requireDb(env),'radio-live-hint-r1555',id);
   radioDiscoveryR1555={until:0,value:null,pending:null};
@@ -23529,8 +23543,7 @@ function validRadioIdR1555(id){
  return typeof id==='string'&&/^[A-Za-z0-9_-]{11}$/.test(id)&&!ANDRIK_RADIO_RETIRED_IDS_R1483.has(id);
 }
 function publicRadioLiveR1555(env,item){
- return validRadioIdR1555(item?.id)&&item.snippet?.channelId===radioChannelR1555(env)&&
-   item.status?.privacyStatus==='public'&&radioMetricVideoR1484(item).isLive;
+ return validRadioIdR1555(item?.id)&&radioCandidateStatusR1557(env,item)==='live';
 }
 function radioTargetR1555(videoId,source){
  return {videoId,source,watchUrl:'https://www.youtube.com/watch?v='+videoId,active:true,lifeCycleStatus:'live',streamStatus:''};
@@ -23546,12 +23559,22 @@ function radioSnapshotR1555(id){
  const cached=radioVideoSnapshotR1555;
  return cached?.until>Date.now()&&cached.item.id===id?cached.item:null;
 }
-async function verifiedRadioVideoR1555(env,ids){
+function radioCandidateStatusR1557(env,item){
+ if(!item)return 'not-returned';
+ if(item.snippet?.channelId!==radioChannelR1555(env))return 'different-channel';
+ if(item.status?.privacyStatus!=='public')return 'not-public';
+ if(item.liveStreamingDetails?.actualEndTime)return 'ended';
+ if(item.snippet.liveBroadcastContent==='upcoming')return 'upcoming';
+ return radioMetricVideoR1484(item).isLive?'live':'not-live';
+}
+async function verifiedRadioVideoR1555(env,ids,probe=null){
  if(!ids.length)return null;
  const {data}=await youtubeApiJson(env,'videos',{
    part:'id,snippet,status,liveStreamingDetails,statistics',id:ids.join(',')
  },{oauth:false,timeoutMs:5000});
- const live=(data?.items||[]).filter(row=>publicRadioLiveR1555(env,row));
+ const rows=Array.isArray(data?.items)?data.items:[];
+ if(probe)probe.status=radioCandidateStatusR1557(env,rows.find(row=>row.id===probe.id));
+ const live=rows.filter(row=>publicRadioLiveR1555(env,row));
  const item=ids.map(id=>live.find(row=>row.id===id)).find(Boolean);
  return item?rememberRadioVideoR1555(item):null;
 }
@@ -23575,9 +23598,13 @@ async function discoverRadioLiveR1555(env,cache){
    return radioTargetR1555(owner.id,'owner-active-r1521');
  let cachedId='';
  try{cachedId=JSON.parse(state.get('youtube-public-live-resolved-cache-r797')?.value||'{}').videoId;}catch(_){}
- const ids=[...new Set([sessionId,hint,
+ const ids=[...new Set([sessionId,hint,radioCandidateR1557,
    state.get('youtube-live-current-video-r669')?.value,cachedId].filter(validRadioIdR1555))];
- const verified=await verifiedRadioVideoR1555(env,ids).catch(failed);
+ const probe={id:radioCandidateR1557};
+ const verified=await verifiedRadioVideoR1555(env,ids,probe).catch(failed);
+ // Expose only a coarse reason when a known public broadcast cannot be found.
+ if(['not-returned','ended','upcoming','different-channel','not-live'].includes(probe.status))
+   cache.lookupStatus='candidate-'+probe.status;
  if(verified&&(!owner.id||verified.id===sessionId||verified.id===hint))return radioTargetR1555(verified.id,'verified-video-r1555');
  if(owner.id)return radioTargetR1555(owner.id,'owner-active-r1521');
  if(!env.YOUTUBE_API_KEY&&owner.reason?.startsWith('owner-probe-error'))cache.lookupStatus='youtube-unavailable';
@@ -23661,7 +23688,7 @@ source:`${cleanPlainText(found?.source||'public-live',100)}+public-video-r1045`,
 updatedAt:new Date().toISOString()
 },200,{...JSON_HEADERS,'cache-control':'no-store, max-age=0'});
 }
-return json({ok:true,videoId:'',watchUrl:'',lifeCycleStatus:'',streamStatus:'',active:false,source:'no-verified-live-r1555',lookupStatus:radioDiscoveryR1555.lookupStatus,fallbackUrl:'/radio-live',updatedAt:new Date().toISOString()},200,{...JSON_HEADERS,'cache-control':'no-store, max-age=0'});
+return json({ok:true,videoId:'',watchUrl:'',lifeCycleStatus:'',streamStatus:'',active:false,source:'no-verified-live-r1557',lookupStatus:radioDiscoveryR1555.lookupStatus,fallbackUrl:'/radio-live',updatedAt:new Date().toISOString()},200,{...JSON_HEADERS,'cache-control':'no-store, max-age=0'});
 }
 async function handlePublicYoutubeRadioGoR623(request,env){
 const found=await resolvePublicYoutubeLiveR623(env,{fresh:true});
