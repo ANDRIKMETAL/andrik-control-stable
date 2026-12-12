@@ -7980,8 +7980,9 @@ const rotatingTake=Math.max(0,take-pinned.length);
 const ids=[...pinned];
 for(let i=0;i<rotatingTake;i++)ids.push(rotatingPool[(offset+i)%rotatingPool.length]);
 const nextOffset=rotatingPool.length ? (offset+rotatingTake)%rotatingPool.length : 0;
-await setPushState(db,'youtube-fast-like-offset-r416',String(nextOffset)).catch(()=>{});
 const {data}=await youtubeApiJson(env,'videos',{part:'snippet,statistics',id:ids.join(','),maxResults:24});
+// Move the catalogue cursor only after YouTube returns the requested batch.
+await setPushState(db,'youtube-fast-like-offset-r416',String(nextOffset)).catch(()=>{});
 const order=new Map(ids.map((id,index)=>[id,index]));
 return (data.items || []).map(video=>({
 videoId:cleanPlainText(video.id || '',40),
@@ -8861,6 +8862,24 @@ async function handleCronReactionsTimingR1495(request,env){
  let progress=null;try{progress=JSON.parse(String(progressRow?.value||''));}catch(_){}
  return json({ok:true,trace,progress});
 }
+// Check the complete sampled catalogue, but cap the expensive push work.
+const YOUTUBE_LIKE_SCAN_FIX_R1617='R1617-BATCH-DELTA-FILTER';
+function pickYoutubeLikeWorkR1617(videos, baselines, limit=2){
+ return videos.map((item,index)=>({item,index,baseline:baselines.get('like-count:'+item.videoId)}))
+   .filter(({item,baseline})=>Number.isFinite(item.likes)&&(!baseline||item.likes>Number(baseline.countValue||0)))
+   .sort((a,b)=>a.baseline&&b.baseline
+     ? String(a.baseline.lastSeenAt||'').localeCompare(String(b.baseline.lastSeenAt||''))||a.index-b.index
+     : a.baseline?-1:b.baseline?1:a.index-b.index)
+   .slice(0,limit).map(({item})=>item);
+}
+async function loadYoutubeLikeBaselinesR1617(db,videos){
+ if(!videos.length)return new Map();
+ const keys=videos.map(v=>'like-count:'+v.videoId);
+ const r=await db.prepare(`SELECT event_key AS eventKey,count_value AS countValue,last_seen_at AS lastSeenAt
+   FROM youtube_event_seen WHERE event_key IN (SELECT value FROM json_each(?))`)
+   .bind(JSON.stringify(keys)).all();
+ return new Map((r.results||[]).map(row=>[row.eventKey,row]));
+}
 async function handleFastYoutubeEngagementCoreR1495(request,env,options={}){
 if(!adminAuthorized(request,env) && !cronAuthorized(request,env))return json({ok:false,error:'unauthorized'},401);
 const db=requireDb(env);
@@ -8976,14 +8995,10 @@ else await releasePushOnceClaim(db,onceKey);
 notifications.push({type:'comment',id:item.id,ok:Boolean(result.ok),error:result.error || ''});
 }
 });
-// R1498: keep the synchronous cron gateway responsive. Rotate a small bounded
-// subset of videos each 2-minute slot; counters are monotonic, so changes on
-// skipped videos are picked up when their slot returns (no like delta is lost).
-const likesBatchSizeR1498=2;
-const likesBatchCountR1498=Math.max(1,Math.ceil(videos.length/likesBatchSizeR1498));
-const likesSlotR1498=Math.floor(Date.now()/120000);
-const likesStartR1498=(likesSlotR1498%likesBatchCountR1498)*likesBatchSizeR1498;
-const likesBatchR1498=videos.slice(likesStartR1498,likesStartR1498+likesBatchSizeR1498);
+// The upstream fetch already rotates older uploads. A second wall-clock
+// rotation can repeatedly discard the same video when those cycles align.
+const likesBaselinesR1617=await timedR1495('like-read-batch-r1617',()=>loadYoutubeLikeBaselinesR1617(db,videos));
+const likesBatchR1498=pickYoutubeLikeWorkR1617(videos,likesBaselinesR1617);
 await timedR1495('process-likes-and-push',async()=>{for(const item of likesBatchR1498){
 
 if(!item.isLive)await timedR1495('like-baseline:'+String(item.videoId||'').slice(0,40),()=>ensureYoutubeReleaseLikeZeroBaselineR434(db,item,'engagement-2m-r434',{force:false})).catch(()=>{});
@@ -9056,10 +9071,10 @@ commentsSeen:comments.length+Math.max(0,Number(liveChat?.seen||0)),
 commentMode:'direct-video+livechat-r669',
 commentTargets:(directComments.targets||[]).length,
 videosChecked:videos.length,
-likesVideosChecked:likesBatchR1498.length,
+likesVideosChecked:videos.length,
 likesVideosTotal:videos.length,
-likesBatchNumber:Math.floor(likesStartR1498/likesBatchSizeR1498)+1,
-likesBatchCount:likesBatchCountR1498,
+likesCandidatesProcessed:likesBatchR1498.length,
+likesScanMode:YOUTUBE_LIKE_SCAN_FIX_R1617,
 liveVideoId:cleanPlainText(liveProbe?.video?.videoId||'',80),
 liveVideoPinned:Boolean(liveProbe?.video),
 liveChatActive:Boolean(liveProbe?.liveChatId),
@@ -21501,16 +21516,27 @@ async function handleCronDiagnosticR1488(request, env) {
   // acceptance is not proof that Android displayed a notification.
   const engagementPushHistoryR1545=await db.prepare(`
     SELECT type,status,recipients,error,created_at AS createdAt,onesignal_id AS oneSignalId,
-           video_title AS videoTitle
+           video_title AS videoTitle,details_json AS detailsJson
     FROM push_history
     WHERE type IN ('youtube-like','youtube-subscriber-count','youtube-subscriber',
                    'youtube-unsubscriber','youtube-comment','youtube-comment-count')
     ORDER BY created_at DESC LIMIT 24
-  `).all().then(r=>(r.results||[]).map(x=>({
-    type:x.type,status:x.status,recipients:Number(x.recipients||0),
-    error:cleanPlainText(x.error||'',220),createdAt:x.createdAt,
-    videoTitle:cleanPlainText(x.videoTitle||'',120),oneSignalAccepted:!!x.oneSignalId
-  }))).catch(()=>[]);
+  `).all().then(r=>(r.results||[]).map(x=>{
+    let details={};
+    try{details=JSON.parse(x.detailsJson||'{}')||{};}catch(_){}
+    const eventAt=x.type==='youtube-comment'?String(details.publishedAt||''):'';
+    const sentAtMs=Date.parse(x.createdAt);
+    const eventAtMs=Date.parse(eventAt);
+    return {
+     type:x.type,status:x.status,recipients:Number(x.recipients||0),
+     error:cleanPlainText(x.error||'',220),createdAt:x.createdAt,
+     videoTitle:cleanPlainText(x.videoTitle||'',120),oneSignalAccepted:!!x.oneSignalId,
+     eventAt:eventAt||null,
+     commentToAcceptanceSeconds:x.type==='youtube-comment'&&x.status==='sent'&&x.oneSignalId&&
+       Number.isFinite(eventAtMs)&&Number.isFinite(sentAtMs)&&sentAtMs>=eventAtMs
+       ?Math.round((sentAtMs-eventAtMs)/1000):null
+    };
+  })).catch(()=>[]);
   const recentFailedPushR1545=engagementPushHistoryR1545.filter(x=>
     x.status!=='sent' && Number.isFinite(Date.parse(x.createdAt)) &&
     Date.now()-Date.parse(x.createdAt)<2*60*60*1000);
@@ -21520,7 +21546,7 @@ async function handleCronDiagnosticR1488(request, env) {
     latestAttemptAt:engagementPushHistoryR1545[0]?.createdAt||null,
     lastAcceptedAt:recentSentPushR1545[0]?.createdAt||null,
     recentFailedAttempts:recentFailedPushR1545.length,
-    status:!oneSignalConfigured(env)?'not-configured':recentFailedPushR1545.length?'attention':'no-recent-failure',
+    status:!oneSignalConfigured(env)?'not-configured':recentFailedPushR1545.length?'attention':recentSentPushR1545.length?'no-recent-failure':'no-accepted-events-in-sample',
     note:'OneSignal accepted does not confirm delivery to Android; absence of new events is not a transport failure.'};
   if(!pushTransportR1545.configured)warnings.push('OneSignal не настроен: уведомления не могут отправляться');
   const latestSplit=splitJobs.slice().sort((a,b)=>Date.parse(b.finishAt||b.attemptAt||'')-Date.parse(a.finishAt||a.attemptAt||''))[0];
@@ -21544,6 +21570,7 @@ async function handleCronDiagnosticR1488(request, env) {
     subscriberLastStatus:read('subscriberStatus'),subscriberLastError:read('subscriberError'),
     lastFullAt:read('full'),lastFullStatus:read('fullStatus'),
     splitModeR1504:splitActive,splitJobsR1504:splitJobs,subscriberPushHistoryR1509,engagementPushHistoryR1545,pushTransportR1545,
+    likesScanMode:YOUTUBE_LIKE_SCAN_FIX_R1617,
     checkedAt:new Date().toISOString()
   },200,{...JSON_HEADERS,'cache-control':'no-store'});
 }
