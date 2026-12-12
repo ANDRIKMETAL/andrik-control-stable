@@ -1,5 +1,6 @@
-// The channel is stable. A broadcast ID is valid only for a single LIVE.
-const radioChannelR1555=env=>String(env.YOUTUBE_CHANNEL_ID||'').trim()||'UC_pZBqg_beILHuP5qrgvipg';
+// Verified @andrikmetal channel. The site's legacy YOUTUBE_CHANNEL_ID points elsewhere.
+// All radio checks, including uploads and owner probes, must use this same channel.
+const RADIO_CHANNEL_ID_R1558='UC_pZBqg_beILHuP5qrgvipg';
 // Owner-supplied long-running stream. Check it in the same videos.list batch
 // as the saved IDs, even when it has fallen outside the latest uploads.
 // A scheduled session, explicit selection or live owner response takes precedence.
@@ -8409,7 +8410,7 @@ async function fetchRadioMetricsR1484(env){
    try{
     const prior=(!oauth||!env.YOUTUBE_API_KEY)&&radioSnapshotR1555(id);
     const answer=prior?null:await youtubeApiJson(env,'videos',{part:'id,snippet,status,statistics,liveStreamingDetails',id},{oauth,timeoutMs:6500});
-    const candidate=prior||(answer?.data?.items||[]).find(row=>row?.id===id&&publicRadioLiveR1555(env,row));
+    const candidate=prior||(answer?.data?.items||[]).find(row=>row?.id===id&&publicRadioLiveR1555(row));
     if(!candidate)throw new Error('video-not-returned:'+id);
     item=item?{...item,...candidate,snippet:merge(item.snippet,candidate.snippet),statistics:merge(item.statistics,candidate.statistics),liveStreamingDetails:merge(item.liveStreamingDetails,candidate.liveStreamingDetails)}:candidate;
     source=oauth?'youtube-videos-oauth-r1484':'youtube-videos-key-r1484';
@@ -8494,13 +8495,13 @@ async function handleControlRadioMetricsR1484(request,env){
     const target=await radioMetricsCurrentIdR1517(env);
     if(!target){
       const [schedule,session,owner]=await Promise.all([radioScheduleReadR1517(env),radioSessionReadR1517(env),radioActiveBroadcastR1521(env)]);
-      return json({ok:true,version:'R1555',status:'unresolved',active:false,videoId:'',title:'',views:null,concurrentViewers:null,likes:null,updatedAt:metrics.checkedAt,source:'no-verified-video-id-r1555',diagnostic:{scheduleMode:schedule.mode,sessionStatus:cleanPlainText(session?.status||'',32),hasSessionId:Boolean(session?.videoId),ownerProbe:owner.reason||'',lookupStatus:radioDiscoveryR1555.lookupStatus}},200,{'cache-control':'no-store'});
+      return json({ok:true,version:'R1558',status:'unresolved',active:false,videoId:'',title:'',views:null,concurrentViewers:null,likes:null,updatedAt:metrics.checkedAt,source:'no-verified-video-id-r1555',diagnostic:{scheduleMode:schedule.mode,sessionStatus:cleanPlainText(session?.status||'',32),hasSessionId:Boolean(session?.videoId),ownerProbe:owner.reason||'',lookupStatus:radioDiscoveryR1555.lookupStatus}},200,{'cache-control':'no-store'});
     }
     return json({ok:false,error:'youtube-statistics-unavailable',message:metrics.warning,videoId:target,source:metrics.source,attempts:metrics.attempts,updatedAt:metrics.checkedAt},503);
   }
   let health=null;
   try{health=await readYoutubeLiveHealthCacheR1158(env,video.videoId);}catch(_){}
-  return json({ok:true,version:'R1555',active:video.isLive,broadcastLive:video.isLive,signalActive:health?.streamStatus==='active',
+  return json({ok:true,version:'R1558',active:video.isLive,broadcastLive:video.isLive,signalActive:health?.streamStatus==='active',
    videoId:video.videoId,title:video.title,views:video.views,concurrentViewers:video.concurrentViewers,likes:video.likes,comments:video.comments,
    actualStartTime:video.actualStartTime,actualEndTime:video.actualEndTime,scheduledStartTime:video.scheduledStartTime,privacyStatus:video.privacyStatus,
    lifeCycleStatus:video.isLive?'live':video.actualEndTime?'complete':'',streamStatus:cleanPlainText(health?.streamStatus||'',80),
@@ -19638,7 +19639,7 @@ async function radioActiveBroadcastR1521(env){
       u.searchParams.set('maxResults','50');
       const data=await youtubeFetchR609(token,u.toString(),{},'radio-owner-active-r1521');
       const active=(Array.isArray(data?.items)?data.items:[]).filter(row=>
-        row?.snippet?.channelId===radioChannelR1555(env)&&!row.snippet.actualEndTime&&
+        row?.snippet?.channelId===RADIO_CHANNEL_ID_R1558&&!row.snippet.actualEndTime&&
         youtubeLifeKeyR609(row?.status?.lifeCycleStatus)==='live'&&validRadioIdR1555(row.id)
       );
       const rows=active.filter(row=>row.status?.privacyStatus==='public').sort((a,b)=>
@@ -23462,7 +23463,7 @@ return youtubePublicLiveFallbackCacheR619.data;
 }
 const apiKey=String(env.YOUTUBE_API_KEY||'').trim();
 if(!apiKey)return null;
-const channelId=radioChannelR1555(env);
+const channelId=RADIO_CHANNEL_ID_R1558;
 const searchUrl=new URL('https://www.googleapis.com/youtube/v3/search');
 searchUrl.searchParams.set('part','id,snippet');
 searchUrl.searchParams.set('channelId',channelId);
@@ -23483,7 +23484,7 @@ let youtubePublicLiveUploadsCacheR623 = {expiresAt:0,data:null,channelId:'',uplo
 async function youtubePublicChannelAndUploadsR623(env){
 const apiKey=String(env.YOUTUBE_API_KEY||'').trim();
 if(!apiKey)return {apiKey:'',channelId:'',uploadsId:''};
-const channelId=radioChannelR1555(env);
+const channelId=RADIO_CHANNEL_ID_R1558;
 let uploadsId=cleanPlainText(youtubePublicLiveUploadsCacheR623.uploadsId||'',120);
 if(!uploadsId || youtubePublicLiveUploadsCacheR623.channelId!==channelId){
 const u=new URL('https://www.googleapis.com/youtube/v3/channels');
@@ -23524,7 +23525,7 @@ const vr=await fetchWithAbortTimeoutR409(v.toString(),{headers:{accept:'applicat
 const vd=await vr.json().catch(()=>({}));
 if(!vr.ok)throw new Error(youtubeGoogleReasonR609(vd)||'youtube-videos-unavailable');
 const live=(Array.isArray(vd?.items)?vd.items:[]).filter(item=>{
-return publicRadioLiveR1555(env,item);
+return publicRadioLiveR1555(item);
 }).sort((a,b)=>{
 const at=Date.parse(a?.liveStreamingDetails?.actualStartTime||a?.snippet?.publishedAt||0)||0;
 const bt=Date.parse(b?.liveStreamingDetails?.actualStartTime||b?.snippet?.publishedAt||0)||0;
@@ -23542,8 +23543,8 @@ return result;
 function validRadioIdR1555(id){
  return typeof id==='string'&&/^[A-Za-z0-9_-]{11}$/.test(id)&&!ANDRIK_RADIO_RETIRED_IDS_R1483.has(id);
 }
-function publicRadioLiveR1555(env,item){
- return validRadioIdR1555(item?.id)&&radioCandidateStatusR1557(env,item)==='live';
+function publicRadioLiveR1555(item){
+ return validRadioIdR1555(item?.id)&&radioCandidateStatusR1557(item)==='live';
 }
 function radioTargetR1555(videoId,source){
  return {videoId,source,watchUrl:'https://www.youtube.com/watch?v='+videoId,active:true,lifeCycleStatus:'live',streamStatus:''};
@@ -23559,9 +23560,9 @@ function radioSnapshotR1555(id){
  const cached=radioVideoSnapshotR1555;
  return cached?.until>Date.now()&&cached.item.id===id?cached.item:null;
 }
-function radioCandidateStatusR1557(env,item){
+function radioCandidateStatusR1557(item){
  if(!item)return 'not-returned';
- if(item.snippet?.channelId!==radioChannelR1555(env))return 'different-channel';
+ if(item.snippet?.channelId!==RADIO_CHANNEL_ID_R1558)return 'different-channel';
  if(item.status?.privacyStatus!=='public')return 'not-public';
  if(item.liveStreamingDetails?.actualEndTime)return 'ended';
  if(item.snippet.liveBroadcastContent==='upcoming')return 'upcoming';
@@ -23573,8 +23574,8 @@ async function verifiedRadioVideoR1555(env,ids,probe=null){
    part:'id,snippet,status,liveStreamingDetails,statistics',id:ids.join(',')
  },{oauth:false,timeoutMs:5000});
  const rows=Array.isArray(data?.items)?data.items:[];
- if(probe)probe.status=radioCandidateStatusR1557(env,rows.find(row=>row.id===probe.id));
- const live=rows.filter(row=>publicRadioLiveR1555(env,row));
+ if(probe)probe.status=radioCandidateStatusR1557(rows.find(row=>row.id===probe.id));
+ const live=rows.filter(row=>publicRadioLiveR1555(row));
  const item=ids.map(id=>live.find(row=>row.id===id)).find(Boolean);
  return item?rememberRadioVideoR1555(item):null;
 }
@@ -23660,7 +23661,7 @@ const {data}=await youtubeApiJson(env,'videos',{
 part:'id,snippet,status,statistics,liveStreamingDetails',id:videoId
 },{oauth:false,timeoutMs:7000});
 video=(data?.items||[]).find(row=>row.id===videoId)||null;
-if(video&&(video.snippet?.channelId!==radioChannelR1555(env)||video.status?.privacyStatus!=='public'))
+if(video&&(video.snippet?.channelId!==RADIO_CHANNEL_ID_R1558||video.status?.privacyStatus!=='public'))
  return json({ok:true,active:false,videoId:'',watchUrl:'',source:'not-public-r1555'},200,{'cache-control':'no-store'});
 }catch(_){}
 const details=video?.liveStreamingDetails||{};
