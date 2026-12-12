@@ -99,7 +99,7 @@ async function launch3DChapter(id,fresh=false){
  game.hold();game.clearInput();game.sound(false);
  portraitActive=true;activeBonus=false;document.body.classList.remove('menu-open');
  try{
-  const url=[2,3,4,5].includes(id)?'./worlds-3d-r1308.js?v=qa-r1615-1':id===1?'./city-3d-r1308.js?v=qa-r1615-1':'./portrait-r1308.js?v=qa-r1615-1';
+  const url=[2,3,4,5].includes(id)?'./worlds-3d-r1308.js?v=street-r1621':id===1?'./city-3d-r1308.js?v=street-r1621':'./portrait-r1308.js?v=street-r1621';
   const {launchPortrait}=await import(url);
   activeChapter=launchPortrait({world:id,fresh,ruins:id===6,onWin:()=>completeCampaign(id),
     onExit(){returnToChapters();},

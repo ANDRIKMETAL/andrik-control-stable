@@ -19,7 +19,7 @@ export function detailKit({geometries,materials,textures}){
     for(let y=3;y<h-1;y+=2.8)for(let dz=-3;dz<=3;dz+=3){put('box','steel',x-side*.09,y-.76,z+dz,.32,.12,1.65);put('box','steel',x-side*.055,y,z+dz,.05,1.35,.05);}
     put('box','steel',x-side*.24,3.4,z+4,.65,.72,1.25);for(let j=0;j<5;j++)put('box','dark',x-side*.59,3.18+j*.10,z+4,.018,.04,1.03);
     put('cyl','steel',x-side*.06,h/2,z-4.6,.065,h,.065);
-    if(zone!==3){put('cyl','dark',side*11.8,.45,z+4,.28,.9,.28);put('ring','steel',side*11.8,.93,z+4,.29,.29,.29,Math.PI/2);put('box','wood',side*11.6,.65,z-3,.85,.13,2.2);for(const dz of [-.8,.8])put('box','dark',side*11.6,.32,z-3+dz,.65,.64,.10);}
+    if(zone!==3){put('cyl','dark',side*11.8,.45,z+4,.28,.9,.28);put('ring','steel',side*11.8,.93,z+4,.29,.29,.29,Math.PI/2);}
    }
   }
  }else if(world==='portrait'){
