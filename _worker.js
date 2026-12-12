@@ -7479,7 +7479,13 @@ const quotaServiceR1026=endpointKeyR1026==='search'?'youtube-search-api':'youtub
 await trackObservabilityUsage(env, quotaServiceR1026, observabilityQuotaCost(endpoint), 1, { endpoint:cleanPlainText(endpoint,80), mode }).catch(() => {});
 const response = await fetchWithAbortTimeoutR409(url.toString(), { headers }, Number(options.timeoutMs || 8000), `youtube-${endpoint}-timeout`);
 const data = await response.json().catch(() => ({}));
-if (!response.ok) throw new Error(data?.error?.message || `youtube-${endpoint}-${response.status}`);
+if (!response.ok) {
+ const error=new Error(data?.error?.message || `youtube-${endpoint}-${response.status}`);
+ error.youtubeHttpStatus=response.status;
+ error.youtubeReasons=(Array.isArray(data?.error?.errors)?data.error.errors:[])
+   .map(item=>String(item?.reason||'')).filter(Boolean);
+ throw error;
+}
 return { data, mode };
 }
 async function youtubeApiMutation(env, endpoint, params = {}, body = {}) {
@@ -7669,6 +7675,13 @@ const fullReplies=await fetchYoutubeThreadReplies(env,incompleteParents).catch((
 comments.push(...(fullReplies.items || []).filter(item=>item.authorChannelId !== channelId));
 return uniqueYoutubeComments(comments);
 }
+function unavailableYoutubeCommentTargetR1618(error){
+ const reasons=Array.isArray(error?.youtubeReasons)?error.youtubeReasons:[];
+ if(reasons.includes('commentsDisabled'))return 'comments-disabled';
+ if(Number(error?.youtubeHttpStatus)===404&&(reasons.includes('videoNotFound')||
+    /the video, post, or channel identified by .*video[_ ]?id/is.test(String(error?.message||''))))return 'video-not-found';
+ return '';
+}
 async function fetchYoutubeCommentsForVideos(env, videos = [], ownerChannelId = '') {
 const targets=(Array.isArray(videos)?videos:[]).slice(0,12);
 if(!targets.length)return {items:[],warnings:[]};
@@ -7693,15 +7706,20 @@ const fullReplies=await fetchYoutubeThreadReplies(env,incompleteParents,fallback
 rows.push(...(fullReplies.items||[]).filter(item=>item.authorChannelId!==ownerChannelId));
 return rows;
 }));
-const items=[]; const warnings=[];
+const items=[]; const warnings=[]; const unavailableTargets=[];
 settled.forEach((result,index)=>{
 if(result.status==='fulfilled')items.push(...result.value);
 else{
+const unavailable=unavailableYoutubeCommentTargetR1618(result.reason);
+if(unavailable){
+ unavailableTargets.push({videoId:targets[index]?.videoId||'',reason:unavailable});
+ return;
+}
 const message=cleanPlainText(result.reason?.message||result.reason,220);
 if(message&&!/commentsDisabled|disabled comments/i.test(message))warnings.push(`${targets[index]?.title||'Видео'}: ${message}`);
 }
 });
-return {items:uniqueYoutubeComments(items),warnings};
+return {items:uniqueYoutubeComments(items),warnings,unavailableTargets};
 }
 async function fetchYoutubeRecentSubscribers(env) {
 try {
@@ -8119,6 +8137,7 @@ mode:'recent6-plus-old1-10m-r1026',
 targets:plan.targets.length,
 recentTargets:plan.recentIds.length,
 olderTarget:plan.olderId||'',
+unavailableCommentTargets:direct.unavailableTargets||[],
 seen:delivery.seen||0,
 sent:notifications.filter(item=>item.ok).length,
 failed:hardFailed,pending,warnings,checkedAt:startedAt
@@ -8839,6 +8858,7 @@ return {
 ok:warnings.length===0&&hardFailed===0,
 commentMode:'direct-live-2m-r938',
 commentTargets:liveProbe?.video?1:0,
+unavailableCommentTargets:direct.unavailableTargets||[],
 liveVideoId:cleanPlainText(video.videoId||'',80),
 liveVideoPinned:Boolean(liveProbe?.video),
 commentsSeen:comments.length,

@@ -24,3 +24,22 @@ const load=vm.runInNewContext(read('async function loadYoutubeLikeBaselinesR1617
  broken=false;await fetchLikes({},db);assert.equal(offsetWrites,1);
  console.log('PASS: unchanged and decreased counts; increase at end of batch; oldest-first 2-item cap; one D1 batch query; cursor unchanged on upstream error.');
 })().catch(e=>{console.error(e);process.exit(1)});
+if(source.includes('function unavailableYoutubeCommentTargetR1618')){
+ const sandbox={
+  youtubeApiJson:async (env,endpoint,{videoId})=>{
+   if(videoId==='archive')throw Object.assign(new Error('The video, post, or channel identified by the <code>videoId</code> parameter cannot be found.'),{youtubeHttpStatus:404,youtubeReasons:['videoNotFound']});
+   if(videoId==='quota')throw Object.assign(new Error('Quota exhausted'),{youtubeHttpStatus:403,youtubeReasons:['quotaExceeded']});
+   if(videoId==='closed')throw Object.assign(new Error('Comments disabled'),{youtubeHttpStatus:403,youtubeReasons:['commentsDisabled']});
+   return {data:{items:[{snippet:{topLevelComment:{id:'valid-comment',authorChannelId:'external'}}}]}};
+  },parseYoutubeCommentItem:x=>x||{},fetchYoutubeThreadReplies:async()=>({items:[]}),
+  uniqueYoutubeComments:x=>x,cleanPlainText:(value,max)=>String(value||'').slice(0,max)
+ };
+ const fetchComments=vm.runInNewContext(read('function unavailableYoutubeCommentTargetR1618','async function fetchYoutubeRecentSubscribers')+';fetchYoutubeCommentsForVideos',sandbox);
+ (async()=>{
+  const results=await fetchComments({},['archive','clip','quota','closed'].map(videoId=>({videoId})), 'owner');
+  assert.equal(results.items.map(x=>x.id).join(','),'valid-comment');
+  assert.equal(results.warnings.length,1);assert.match(results.warnings[0],/Quota/);
+  assert.equal(results.unavailableTargets.map(x=>x.reason).join(','),'video-not-found,comments-disabled');
+  console.log('PASS: an unavailable live video does not hide a valid clip comment; genuine quota errors remain warnings.');
+ })().catch(e=>{console.error(e);process.exit(1)});
+}
