@@ -19623,11 +19623,14 @@ async function radioActiveBroadcastR1521(env){
       u.searchParams.set('broadcastType','all');
       u.searchParams.set('maxResults','50');
       const data=await youtubeFetchR609(token,u.toString(),{},'radio-owner-active-r1521');
-      const rows=(Array.isArray(data?.items)?data.items:[]).filter(row=>
-        row?.snippet?.channelId===radioChannelR1555(env)&&!row.snippet.actualEndTime&&row.status?.privacyStatus==='public'&&
+      const active=(Array.isArray(data?.items)?data.items:[]).filter(row=>
+        row?.snippet?.channelId===radioChannelR1555(env)&&!row.snippet.actualEndTime&&
         youtubeLifeKeyR609(row?.status?.lifeCycleStatus)==='live'&&validRadioIdR1555(row.id)
-      ).sort((a,b)=>(Date.parse(b?.snippet?.actualStartTime||b?.snippet?.scheduledStartTime||0)||0)-(Date.parse(a?.snippet?.actualStartTime||a?.snippet?.scheduledStartTime||0)||0));
-      id=String(rows[0]?.id||'');reason=id?'owner-active-broadcast-r1521':'owner-reports-no-active-broadcast';
+      );
+      const rows=active.filter(row=>row.status?.privacyStatus==='public').sort((a,b)=>
+        (Date.parse(b.snippet.actualStartTime||b.snippet.scheduledStartTime||0)||0)-(Date.parse(a.snippet.actualStartTime||a.snippet.scheduledStartTime||0)||0));
+      id=String(rows[0]?.id||'');
+      reason=id?'owner-active-broadcast-r1521':active.length?'owner-live-not-public':'owner-reports-no-active-broadcast';
     }catch(error){reason='owner-probe-error:'+cleanPlainText(error?.message||error,200)}
     radioActiveProbeR1521.id=id;radioActiveProbeR1521.reason=reason;
     radioActiveProbeR1521.expiresAt=Date.now()+(id?30000:12000);
@@ -22395,7 +22398,7 @@ if (path === '/api/public/radio-diagnostics-r802' && request.method === 'GET') r
 if (path === '/api/public/youtube-like-glow' && request.method === 'GET') return await handlePublicYoutubeLikeGlow(request, env);
 if (path === '/api/public/youtube-latest' && request.method === 'GET') return await handlePublicYoutubeLatest(request, env);
 if (path === '/api/public/youtube-live-target' && request.method === 'GET') return await handlePublicYoutubeLiveTargetR623(request, env);
-if (path === '/radio-live' && request.method === 'GET') return await handlePublicYoutubeRadioGoR623(request, env);
+if (path === '/radio-live' && (request.method === 'GET'||request.method === 'HEAD')) return await handlePublicYoutubeRadioGoR623(request, env);
 if (path === '/api/comments/config' && request.method === 'GET') return await handleCommentsConfig(request, env);
 if (path === '/api/comments/google-session' && request.method === 'POST') return await handleCommentsGoogleSession(request, env);
 if (path === '/api/comments' && request.method === 'GET') return await handlePublicComments(request, env);
@@ -23662,7 +23665,7 @@ return json({ok:true,videoId:'',watchUrl:'',lifeCycleStatus:'',streamStatus:'',a
 }
 async function handlePublicYoutubeRadioGoR623(request,env){
 const found=await resolvePublicYoutubeLiveR623(env,{fresh:true});
-const target=found?.videoId?found.watchUrl:'https://www.youtube.com/@andrikmetal/live';
+const target=found?.active&&validRadioIdR1555(found.videoId)?'https://www.youtube.com/watch?v='+found.videoId:'https://www.youtube.com/@andrikmetal/live';
 return new Response(null,{status:302,headers:{location:target,'cache-control':'no-store, max-age=0','referrer-policy':'no-referrer'}});
 }
 async function handlePublicYoutubeLiveTargetR610(request, env) {
@@ -24357,7 +24360,7 @@ const normalizedPath = url.pathname.replace(/\/+$/, '') || '/';
 const hostname = url.hostname.toLowerCase();
 const isControlHost = hostname === 'control.andrikmetal.com';
 const isMainHostR768 = hostname === 'andrikmetal.com' || hostname === 'www.andrikmetal.com';
-if (url.pathname.startsWith('/api/') || normalizedPath === '/oauth/youtube/callback' || normalizedPath === '/oauth/youtube/connect') {
+if (url.pathname.startsWith('/api/') || normalizedPath === '/radio-live' || normalizedPath === '/oauth/youtube/callback' || normalizedPath === '/oauth/youtube/connect') {
 return routeApi(request, env, ctx);
 }
 if (isControlHost && (normalizedPath === '/service-worker.js' || normalizedPath === '/control-service-worker.js')) {

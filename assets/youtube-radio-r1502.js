@@ -96,7 +96,7 @@ function statsDiagnosticR1484(kind,message,details=''){
  });
  probe.append(diagnostic,result);box.append(probe);
 }
-let lastAudienceDataR1484=null,currentViewsR1484=null,freshMetricsR1484=false;
+let lastAudienceDataR1484=null,currentViewsR1484=null;
 
 let liveStartedAt='',currentLiveIdR1446='',hasVisibleViewsR1446=false,currentOnlineR1446=null;
 function uptimeLabel(value){const start=Date.parse(value||'');if(!Number.isFinite(start))return '—';const sec=Math.max(0,Math.floor((Date.now()-start)/1000));const d=Math.floor(sec/86400),h=Math.floor((sec%86400)/3600),m=Math.floor((sec%3600)/60);if(d>0)return `${d} д ${h} ч ${m} мин`;if(h>0)return `${h} ч ${m} мин`;return `${m} мин`;}
@@ -124,7 +124,7 @@ function renderYoutube(data){
 const healthCard=$('youtubeRadioHealthR565');if(healthCard)healthCard.title='';
 currentLiveIdR1446=safe(data?.videoId);
 currentOnlineR1446=data?.concurrentViewers??null;
-currentViewsR1484=data?.views??null;freshMetricsR1484=true;
+currentViewsR1484=data?.views??null;
 const life=safe(data?.lifeCycleStatus).toLowerCase();
 const stream=safe(data?.streamStatus).toLowerCase();
 const live=Boolean(activeVideoId(data));
@@ -181,55 +181,67 @@ note.textContent=issues.length?`YouTube: ${parts.join(' • ')} · ${issues.slic
 }
 }
 async function loadAudienceFallbackR1264(){
+window.dispatchEvent(new CustomEvent('andrik:radio-current-r1556',{detail:currentLiveIdR1446}));
 try{
 const d=await window.AndrikRadioDataR1483.load('',{videoId:currentLiveIdR1446});if(!d?.ok)return false;lastAudienceDataR1484=d;const q=d.summary||{};
 const sameLive=/^[A-Za-z0-9_-]{11}$/.test(currentLiveIdR1446)&&d.videoId===currentLiveIdR1446&&d.activeVideoId===currentLiveIdR1446;
-if(sameLive&&!freshMetricsR1484&&currentOnlineR1446==null)text('youtubeRadioViewersR565',q.currentConcurrent==null?'—':number(q.currentConcurrent));
 if(sameLive)text('youtubeRadioStartsR947',q.launches==null?'—':number(q.launches));
-if(sameLive&&q.lastViewsVideoId===currentLiveIdR1446&&currentViewsR1484==null&&!hasVisibleViewsR1446&&q.lastCumulativeViews!=null)text('youtubeRadioViewsR565',number(q.lastCumulativeViews));
-if(sameLive||!currentLiveIdR1446)window.dispatchEvent(new CustomEvent('andrik:radio-audience-r1446',{detail:d}));
+if(sameLive&&q.lastViewsVideoId===currentLiveIdR1446&&currentViewsR1484==null&&!hasVisibleViewsR1446&&q.lastCumulativeViews!=null)
+ text('youtubeRadioViewsR565',number(q.lastCumulativeViews)+' · сохранено');
+if(sameLive||(!currentLiveIdR1446&&!d.videoId))window.dispatchEvent(new CustomEvent('andrik:radio-audience-r1446',{detail:d}));
 const a=$('youtubeRadioStartsCardR947');if(a)a.title='Fallback: локальная статистика эфира из двухминутных YouTube-сэмплов';
 const v=$('youtubeRadioViewsCardR947');if(v&&currentViewsR1484==null&&!hasVisibleViewsR1446)v.title='YouTube API: последнее сохранённое суммарное viewCount текущего LIVE';
 return true;
 }catch(_){return false}
 }
 async function loadTransportFallbackR1264(reason=''){
+const strip=$('radioVpsR1556');
 try{
 const d=await window.AndrikRadioDataR1483.requestJson(`/api/control/radio-remote-r627/status?ts=${Date.now()}`,{timeoutMs:8000});
 const s=d?.agent?.status||{},service=['active','running'].includes(safe(s.service).toLowerCase());
 const publisher=Boolean(s.publisher),video=Boolean(s.videoFeederRunning||s.clipActive),transport=s.transportHealthy===true;
 const expected=Math.max(1,Number(s.rtmpsExpectedConnectionsR792)||2),lanes=Math.max(0,Number(s.rtmpsEstablishedConnectionsR792)||0);
 const good=service&&publisher&&video&&transport&&lanes>=expected;
+if(strip){
+ strip.dataset.healthy=String(Boolean(d.online&&good));
+ text('radioVpsLanesR1556',!d.online?'Нет свежих данных':(good?'':'Проверить · ')+`RTMPS ${lanes}/${expected}`);
+ text('radioVpsTrackR1556',d.online&&service&&publisher?safe(s.current):'');
+ return true;
+}
 text('youtubeRadioHealthR565',!d.online?'VPS · НЕТ СВЕЖИХ ДАННЫХ':good?`VPS · RTMPS ${lanes}/${expected}`:'ПРОВЕРЬ VPS');
 const h=$('youtubeRadioHealthR565');if(h)h.title=`OVH master: service=${service?'OK':'OFF'} · publisher=${publisher?'OK':'OFF'} · video=${video?'OK':'OFF'} · transport=${transport?'OK':'BAD'} · RTMPS ${lanes}/${expected}${reason?' · YouTube API: '+safe(reason):''}`;
 return true;
-}catch(_){return false}
+}catch(_){
+ if(strip){strip.dataset.healthy='false';text('radioVpsLanesR1556','Нет данных');text('radioVpsTrackR1556','');}
+ return false;
+}
 }
 async function loadYoutubeCoreR1502(){
+const strip=$('radioVpsR1556');
+if(strip)void loadTransportFallbackR1264();
 try{
 const data=await window.AndrikRadioDataR1483.metrics();
 if(!activeVideoId(data)){
   let fallback=null;
   try{fallback=await window.AndrikRadioDataR1483.requestJson(`/api/public/youtube-live-target?fresh=1&ts=${Date.now()}`,{timeoutMs:12000,authenticated:false})}catch(_){}
   if(activeVideoId(fallback)){renderYoutube({...fallback,source:fallback.source||'public-live-r1521'});await loadAudienceFallbackR1264();return;}
-}
-if(!activeVideoId(data)){
   renderYoutube({status:'unresolved',active:false});
   const lookup=data?.diagnostic?.lookupStatus;
   const reason=[data?.diagnostic?.ownerProbe,lookup,data?.diagnostic?.sessionStatus].filter(Boolean).join(' · ');
-  text('youtubeRadioHealthR565','ID НЕ ОПРЕДЕЛЁН');
+  text('youtubeRadioHealthR565','LIVE НЕ ПОДТВЕРЖДЁН');
   text('youtubeRadioNowTitleR565','YouTube пока не подтвердил эфир');
   text('youtubeRadioNowMetaR565','Проверь ссылку на LIVE и подключение YouTube.');
-  const message=lookup==='quota-exceeded'?'Исчерпана квота YouTube API. Счётчики обновятся после восстановления доступа.':
+  const message=data?.diagnostic?.ownerProbe==='owner-live-not-public'?'У эфира ограничен доступ. Проверь видимость в YouTube Studio.':
+    lookup==='quota-exceeded'?'Исчерпана квота YouTube API. Счётчики обновятся после восстановления доступа.':
     lookup==='youtube-unavailable'?'YouTube API недоступен. Проверь подключение YouTube.':
     'YouTube пока не подтвердил эфир. Если он идёт, выбери «Указать ссылку на LIVE» ниже.';
   statsDiagnosticR1484('warn',message,reason);
-  await Promise.all([loadTransportFallbackR1264(reason),loadAudienceFallbackR1264()]);
+  await Promise.all([strip?false:loadTransportFallbackR1264(reason),loadAudienceFallbackR1264()]);
   return;
 }
 renderYoutube(data);await loadAudienceFallbackR1264();return;
 }catch(error){
-freshMetricsR1484=false;currentLiveIdR1446='';currentOnlineR1446=null;currentViewsR1484=null;hasVisibleViewsR1446=false;
+currentLiveIdR1446='';currentOnlineR1446=null;currentViewsR1484=null;hasVisibleViewsR1446=false;
 statsDiagnosticR1484('error',explainRadioStatsR1484(error?.message),safe(error?.message));
 for(const id of ['youtubeRadioViewersR565','youtubeRadioViewsR565','youtubeRadioLikesR565','youtubeRadioStartsR947'])text(id,'—');
 let publicRendered=false;
@@ -242,8 +254,8 @@ if(!publicRendered){
  updateLinks();
  text('radioCurrentStreamR1518','📺 ID текущего эфира временно недоступен.');
 }
-const [,transport]=await Promise.all([loadAudienceFallbackR1264(),publicRendered?false:loadTransportFallbackR1264(error?.message||'')]);
-if(!publicRendered&&!transport){text('youtubeRadioHealthR565','НЕТ ДАННЫХ');const h=$('youtubeRadioHealthR565');if(h)h.title=safe(error?.message)||'YouTube API недоступен'}
+const [,transport]=await Promise.all([loadAudienceFallbackR1264(),publicRendered||strip?false:loadTransportFallbackR1264(error?.message||'')]);
+if(!publicRendered&&!transport){text('youtubeRadioHealthR565','LIVE НЕ ПОДТВЕРЖДЁН');const h=$('youtubeRadioHealthR565');if(h)h.title=safe(error?.message)||'YouTube API недоступен'}
 if(!publicRendered)text('youtubeRadioNowMetaR565',safe(error?.message)||'YouTube Data API временно недоступен; показаны локальные данные OVH/аудитории');
 const q=lastAudienceDataR1484?.summary||{};
 const saved=Boolean(currentLiveIdR1446)&&lastAudienceDataR1484?.videoId===currentLiveIdR1446&&(Number(q.viewSamples)>0||Number(q.viewerSamples)>0);

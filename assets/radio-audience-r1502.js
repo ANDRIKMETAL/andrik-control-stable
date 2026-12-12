@@ -318,6 +318,13 @@
   document.addEventListener('pointermove', readPoint, {passive:true});
   document.addEventListener('visibilitychange', () => { if (!document.hidden && (!dateInput.value || dateInput.value === currentDay())) load(dateInput.value || ''); });
   window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(renderGraphs, 120); });
+  // A new broadcast must not inherit the previous chart if the history request fails.
+  window.addEventListener('andrik:radio-current-r1556', event => {
+    if(chosenVideoId||!isToday()||dateInput.value!==data.today||data.videoId===event.detail)return;
+    generation++; root.setAttribute('aria-busy','false');
+    render({...data,videoId:event.detail,activeVideoId:event.detail,series:[],samples:0,
+      summary:{siteVisitors:data.summary?.siteVisitors},collector:{warning:event.detail?'':'no-verified-live'}});
+  });
   window.addEventListener('andrik:radio-audience-r1446', event => {
     const incoming = event.detail;
     if (!chosenVideoId && incoming?.ok && incoming.date === incoming.today && (!dateInput.value || dateInput.value === incoming.today)) {

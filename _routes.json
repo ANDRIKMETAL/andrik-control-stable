@@ -3,6 +3,7 @@
   "include": [
     "/api/*",
     "/radio-live",
+    "/radio-live/",
     "/oauth/youtube/*",
     "/service-worker.js",
     "/control-service-worker.js",
