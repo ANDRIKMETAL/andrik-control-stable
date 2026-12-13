@@ -25,6 +25,7 @@
   let last = null;
   let codeTimer;
   let staleTimer;
+  let audioTimer;
 
   async function api(action, method = 'GET') {
     const response = await fetch('/api/control/agents/watch/' + action, {
@@ -45,6 +46,50 @@
     byId('connection').dataset.tone = tone;
   }
 
+  function showAudio(report, fresh) {
+    clearTimeout(audioTimer);
+    const set = (title, detail, tone = '') => {
+      text('audio', title);
+      text('audio-detail', detail);
+      byId('audio').dataset.tone = tone;
+    };
+    if (!fresh) return set('Замер устарел', 'Ждём свежий отчёт WATCH');
+    if (report.state === 'off') return set('Радио выключено', 'Проверка приостановлена');
+    const probe = report.audioProbe;
+    const flow = report.media;
+    const time = at => new Date(at).toLocaleTimeString('ru-RU');
+    const checked = probe?.checkedAt;
+    const age = Date.now() - checked;
+    const hasProbe = checked && age >= -5000 && age < 150000 && ['silent','audible'].includes(probe.state);
+    const expire = ms => {
+      audioTimer = setTimeout(() => set('Обновляем…', 'Ждём свежую проверку'), Math.max(0, ms));
+    };
+    if (hasProbe && probe.state === 'silent') {
+      expire(150000 - age);
+      return set('Тишина', 'Локальная проба в ' + time(checked), 'warn');
+    }
+    if (flow) {
+      expire(75000 - flow.ageMs);
+      if (flow.audio === 'stalled') return set('Передача остановилась', 'Счётчик аудио не менялся ' + flow.interval + ' с', 'warn');
+      if (flow.level) {
+        const quiet = flow.level.dbfs < -48;
+        return set(quiet ? 'Очень тихо' : 'Звук обнаружен',
+          'Средний уровень за 4 с · ' + flow.level.dbfs.toLocaleString('ru-RU') + ' dBFS · ' + time(flow.level.at),
+          quiet ? 'warn' : 'good');
+      }
+    }
+    if (hasProbe) {
+      expire(150000 - age);
+      return set('Звук обнаружен', 'Локальная проба в ' + time(checked), 'good');
+    }
+    if (flow?.audio === 'moving') {
+      const warning = flow.transport === false || flow.connections === 0;
+      return set('Аудиоданные поступают', 'Проверено на VPS в ' + time(flow.at) +
+        (warning ? ' · Сбой передачи' : ' · Громкость не измерена'), warning ? 'warn' : '');
+    }
+    set('Проверяем…', flow ? 'Сравниваем замеры звука' : 'Ждём свежие данные VPS');
+  }
+
   function showReport(report, fresh) {
     byId('readings').hidden = !report;
     if (!report) return;
@@ -52,7 +97,8 @@
     text('state', label);
     byId('state').dataset.tone = fresh ? tone : '';
     const frame = Number.isFinite(report.frameAgeMs) ? ` · Кадр ${(report.frameAgeMs / 1000).toLocaleString('ru-RU', {maximumFractionDigits:1})} с назад` : '';
-    text('detail', detail + frame + (report.audioProbe?.state === 'audible' ? ' · Звук обнаружен' : report.audioProbe?.state === 'silent' ? ' · Проверка: тишина' : report.audioProbe?.state === 'not-configured' ? ' · Аудиопроверка не настроена' : '')); 
+    text('detail', detail + frame);
+    showAudio(report, fresh);
     text('sample', 'Последний замер · ' + date.format(report.sampledAt));
     text('current', report.current?.title || '—');
     const change = report.current && report.changedAt ? ' · с ' + date.format(report.changedAt) : '';

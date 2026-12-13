@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="robots" content="noindex,nofollow">
   <meta name="theme-color" content="#06101c">
-  <meta name="andrik-control-release" content="R1619">
+  <meta name="andrik-control-release" content="R1620">
   <title>AI Агенты · ANDRIK</title>
   <link rel="stylesheet" href="/assets/ai-agents-r1531.css?v=r1619">
   <script defer src="/assets/owner-session-r197.js?v=55.00-r197"></script>
-  <script defer src="/assets/ai-agents-r1531.js?v=r1619"></script>
-  <script defer src="/assets/ai-agents-watch-r1532.js"></script>
+  <script defer src="/assets/ai-agents-r1531.js?v=r1620"></script>
+  <script defer src="/assets/ai-agents-watch-r1532.js?v=r1620"></script>
   <script defer src="/assets/ai-agents-manager-r1547.js?v=20261121-albums"></script>
   <script defer src="/assets/ai-agents-music-social-r1538.js?v=r1619"></script>
 <style id="r1538-agent-cards">#music-results,#social-results{display:grid;gap:8px;margin:12px 0}.agent-check-item{background:#0c2030;border:1px solid #24445a;border-radius:12px;padding:10px 12px;overflow-wrap:anywhere}.agent-check-item strong{display:block;margin-bottom:4px}.agent-check-item small{color:#a5bacb}.agent-check-warning{border-color:#ad7c36}.agent-check-error{border-color:#b84c57}#music .actions a,#social .actions a{color:#b9e7ff;padding:8px}</style></head>
@@ -160,6 +160,9 @@ sudo bash INSTALL.sh --apply</pre>
           <div class="metric"><dt>Дальше</dt><dd id="watch-next"></dd><dd id="watch-next-detail" class="detail"></dd></div>
           <div class="metric"><dt>FFmpeg</dt><dd id="watch-ffmpeg"></dd><dd class="detail">Диагностических записей за запуск</dd></div>
         </dl>
+        <div class="metric" id="watch-audio-box" style="margin-top:10px">
+          <dt>Аудиопроверка</dt><dd id="watch-audio"></dd><dd id="watch-audio-detail" class="detail"></dd>
+        </div>
         <div class="metric" id="watch-clip-event-box" hidden style="margin-top:12px"><dt>🎬 Последний пропущенный клип</dt><dd id="watch-clip-event-title"></dd><dd class="detail" id="watch-clip-event-detail"></dd></div>
         <p id="watch-issue" role="status" class="connection watch-issue" hidden></p>
       </div>

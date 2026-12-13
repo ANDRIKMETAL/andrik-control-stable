@@ -9800,6 +9800,28 @@ async function rtmpsProgressWatchdogTickR1124(){
 }
 
 
+// Read the actual mixed stereo PCM sent to AAC. Retain only a four-second
+// RMS measurement, never audio. A new publisher starts with an empty meter.
+function observeMasterAudioR1620(master, chunk, now) {
+  if (!Buffer.isBuffer(chunk) || !chunk.length || chunk.length % 4) return;
+  const meter = master.levelMeter || (master.levelMeter = { sum:0, samples:0, lastAt:now });
+  if (now - meter.lastAt > 2000) {
+    meter.sum = meter.samples = 0;
+    master.audioLevel = null;
+  }
+  meter.lastAt = now;
+  const target = 4 * AUDIO_SAMPLE_RATE * 2;
+  for (let offset = 0; offset < chunk.length; offset += 2) {
+    const value = chunk.readInt16LE(offset);
+    meter.sum += value * value;
+    if (++meter.samples === target) {
+      const db = 10 * Math.log10(meter.sum / target / (32768 * 32768));
+      master.audioLevel = { at:now, dbfs:Math.max(-96, Math.round(db * 10) / 10) };
+      meter.sum = meter.samples = 0;
+    }
+  }
+}
+
 function startPublisher(){
   if(!STREAM_URL){
     state.lastError='YOUTUBE_STREAM_KEY is not configured';
@@ -10012,6 +10034,7 @@ function startPublisher(){
     // Length/timestamps do not change, so YouTube primary+backup keep the same publisher.
     const masterChunkR1396=Buffer.isBuffer(chunk)?mixHostMicIntoMasterR1396(chunk):chunk;
     const ok=r1085.originalAudioWrite(masterChunkR1396,...args);
+    observeMasterAudioR1620(r1085,masterChunkR1396,Date.now());
     if(bytes>0){
       r1085.audioBytes+=bytes;
       if(r1085.audioBytes >= AUDIO_SAMPLE_RATE*4*r1085.targetAudioLeadSec){
@@ -14977,6 +15000,7 @@ function publicStatus(){
       facebookBufferedBytesR1313:facebookBufferedBytesR1313(),
       facebookMaxBufferBytesR1313:FACEBOOK_MAX_BUFFER_BYTES_R1313,
       audioBytesSubmitted:Number(masterR1160K?.audioBytes||0),
+      audioLevelR1620:masterR1160K?.audioLevel || null,
       actualVideoFramesSubmitted:Number(masterR1160K?.actualVideoFramesR1160K||0),
       phaseVideoFrames:Number(masterR1160K?.videoFrames||0),
       phaseOffsetFrames:Number(masterR1160K?.videoFrames||0)-Number(masterR1160K?.actualVideoFramesR1160K||0),
