@@ -44,8 +44,11 @@
   const video = $('#homeHeroVideo');
   const motion = $('#heroMotionToggle');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  let animate = !reduced.matches && !navigator.connection?.saveData;
+  // Start muted inline, including on mobile data. An explicit pause always
+  // wins over readiness events, visibility changes and gesture retries.
+  let wantsMotion = !reduced.matches;
   let heroVisible = true;
+  let awaitingGesture = false;
 
   function motionState() {
     motion.hidden = false;
@@ -53,23 +56,42 @@
     motion.setAttribute('aria-label', video.paused ? motion.dataset.playLabel : motion.dataset.pauseLabel);
   }
   function syncMotion() {
-    video.muted = true;
-    if (document.hidden || !heroVisible || !animate) video.pause();
-    else video.play().catch(motionState);
-    motionState();
+    video.autoplay = wantsMotion && heroVisible && !document.hidden;
+    if (document.hidden || !heroVisible || !wantsMotion) {
+      video.pause();
+      motionState();
+      return;
+    }
+    if (!video.paused) { motionState(); return; }
+    video.defaultMuted = video.muted = video.playsInline = true;
+    video.play().catch(error => {
+      if (error.name === 'NotAllowedError') awaitingGesture = true;
+      motionState();
+    });
+  }
+  function retryOnInput(event) {
+    if (awaitingGesture && wantsMotion && !motion.contains(event.target)) syncMotion();
   }
   video.addEventListener('playing', () => {
+    awaitingGesture = false;
     video.classList.add('is-ready');
     motionState();
   });
   video.addEventListener('pause', motionState);
+  video.addEventListener('canplay', syncMotion);
   motion.addEventListener('click', () => {
-    animate = video.paused;
+    wantsMotion = video.paused;
+    awaitingGesture = false;
     syncMotion();
   });
+  document.addEventListener('touchend', retryOnInput, {capture: true, passive: true});
+  document.addEventListener('click', retryOnInput, true);
+  document.addEventListener('keydown', retryOnInput, true);
   reduced.addEventListener?.('change', () => {
-    if (reduced.matches) { animate = false; syncMotion(); }
+    if (reduced.matches) { wantsMotion = false; syncMotion(); }
   });
+  if (video.readyState >= 2 && !video.paused && wantsMotion) video.classList.add('is-ready');
+  syncMotion();
 
   // One audio element for the entire page, including native seeking and volume.
   const bar = $('#singleBar');
@@ -260,7 +282,18 @@
   }
 
   observe($('.h-hero'), visible => { heroVisible = visible; syncMotion(); });
-  observe($('#game'), visible => $('#game').classList.toggle('is-visible', visible));
+  // A static source avoids fetching the GIF in reduced-motion mode.
+  const gameStill = $('.h-game-art source');
+  const gameToggle = $('#gameMotionToggle');
+  function setGameMotion(active) {
+    gameStill.media = active ? 'not all' : 'all';
+    gameToggle.classList.toggle('playing', active);
+    gameToggle.setAttribute('aria-label', active ? gameToggle.dataset.pauseLabel : gameToggle.dataset.playLabel);
+    gameToggle.hidden = false;
+  }
+  setGameMotion(!reduced.matches);
+  gameToggle.addEventListener('click', () => setGameMotion(!gameToggle.classList.contains('playing')));
+  reduced.addEventListener?.('change', () => setGameMotion(!reduced.matches));
   document.addEventListener('visibilitychange', syncMotion);
   window.addEventListener('pageshow', syncMotion);
   window.addEventListener('pagehide', () => video.pause());
