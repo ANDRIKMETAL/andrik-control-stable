@@ -1829,7 +1829,7 @@ firstParty30d:{startDate,endDate,users:Number(firstParty?.month?.activeUsers||0)
 }
 async function collectCalendarDayCityActivityR530(db) {
 const day=getBratislavaClock().date;
-const cacheKey='d1-cache:calendar-city-r638';
+const cacheKey='d1-cache:calendar-city-people-r1621';
 const cached=await readD1JsonCacheR638(db,cacheKey,D1_CITY_DAY_CACHE_MS_R638);
 if(cached?.value?.day===day&&Array.isArray(cached.value.rows))return cached.value.rows;
 const startAt=bratislavaLocalDateTimeToIso(day,0,0);
@@ -1862,7 +1862,7 @@ await ensureSiteMetricsSchema(db);
 const safeStart = cleanPlainText(startAt || '', 80);
 const safeEnd = cleanPlainText(endAt || '', 80);
 const token=(`${safeStart}|${safeEnd||'open'}`).replace(/[^0-9A-Za-z]+/g,'-').replace(/^-+|-+$/g,'').slice(0,120);
-const cacheKey=`d1-cache:site-window-r1212:${token||'default'}`;
+const cacheKey=`d1-cache:site-people-r1621:${token||'default'}`;
 const endMs=Date.parse(safeEnd||'');
 const completed=Boolean(safeEnd)&&Number.isFinite(endMs)&&endMs<=Date.now();
 const ttl=completed?D1_COMPLETED_WINDOW_CACHE_MS_R1212:D1_WINDOW_METRICS_CACHE_MS_R1212;
@@ -1876,14 +1876,14 @@ const row = safeEnd
 ? await db.prepare(`
         SELECT COUNT(*) AS views, COUNT(DISTINCT visitor_hash) AS users
         FROM site_visit_events
-        WHERE event_type = 'visit'
+        WHERE event_type = 'visit' AND ${TECHNICAL_SQL_R932}=0
           AND datetime(created_at) >= datetime(?1)
           AND datetime(created_at) < datetime(?2)
       `).bind(safeStart, safeEnd).first()
 : await db.prepare(`
         SELECT COUNT(*) AS views, COUNT(DISTINCT visitor_hash) AS users
         FROM site_visit_events
-        WHERE event_type = 'visit'
+        WHERE event_type = 'visit' AND ${TECHNICAL_SQL_R932}=0
           AND datetime(created_at) >= datetime(?1)
       `).bind(safeStart).first();
 const result={
@@ -2095,7 +2095,7 @@ async function claimHealthWakeupR1501(db) {
 }
 async function youtubeDutyStateR1501(db) {
  const local=getBratislavaClock();
- const slot=local.hour>=17?'17':local.hour>=5?'05':'';
+ const slot=dailyOwnerSummarySlot(local);
  const summaryKey=slot?`daily-owner-summary-auto-slot:${local.date}:${slot}`:'daily-owner-summary-no-slot-r1501';
  const result=await db.prepare(`SELECT key,value,updated_at AS updatedAt FROM push_state WHERE key IN
   ('cron-task-switches-r1493','youtube-fast-engagement-last-at-r333','youtube-subscriber-poll-last-at-r653',?)`).bind(summaryKey).all();
@@ -2754,7 +2754,11 @@ async function recoverOneSignalRetriesR1505(env) {
       await db.prepare('DELETE FROM push_state WHERE key=?').bind(row.key).run().catch(()=>{});
       continue;
     }
-    if (now - Number(item.createdAt || 0) > 24 * 3600000 || Number(item.attempts || 0) >= 12) {
+    const autoSummary = item.history?.type === 'daily-summary' && item.history?.source === 'central-cron';
+    const local = autoSummary && getBratislavaClock(new Date(now));
+    const expiredSummary = autoSummary && (!dailyOwnerSummarySlot(local) ||
+      item.history.details?.summarySlot !== '06' || item.history.details?.localDate !== local.date);
+    if (expiredSummary || now - Number(item.createdAt || 0) > 24 * 3600000 || Number(item.attempts || 0) >= 12) {
       await db.prepare('DELETE FROM push_state WHERE key=?').bind(row.key).run().catch(()=>{});
       await recordSystemLog(env, {scope:'push',level:'warning',event:'onesignal-retry-expired-r1505',
         message:'Отложенный push исчерпал окно повторов',details:{type:item.history?.type||'',error:item.lastError||''}}).catch(()=>{});
@@ -2763,11 +2767,13 @@ async function recoverOneSignalRetriesR1505(env) {
     if (now < Number(item.nextAt || 0)) { pending++; continue; }
     // If a normal Cron cycle already succeeded while this retry was pending,
     // clear the queued copy instead of writing another successful history row.
-    const alreadySent = await db.prepare(`
+    const alreadySent = autoSummary
+      ? await hasDailyOwnerSummaryForBratislavaDate(db,local.date)
+      : await db.prepare(`
       SELECT 1 AS found FROM push_history
       WHERE type=? AND video_id=? AND message=? AND status='sent' LIMIT 1
     `).bind(item.history?.type||'system',item.history?.videoId||'',item.payload.contents?.en||'').first().catch(()=>null);
-    if (alreadySent?.found) {
+    if (autoSummary ? alreadySent : alreadySent?.found) {
       await db.prepare('DELETE FROM push_state WHERE key=?').bind(row.key).run().catch(()=>{});
       continue;
     }
@@ -5147,14 +5153,14 @@ const backupLabel = !getBackupBucket(env)
 : 'R2 подключено · копий пока нет';
 const dailySummaryReady = oneSignalConfigured && ownerDeviceCount > 0 && (schedulerAlive || automationHealth === 'active');
 const dailySummaryLabel = !oneSignalConfigured
-? 'Сводки 05:00 / 17:00 ожидают настройки OneSignal'
+? 'Сводка в 06:00 ожидает настройки OneSignal'
 : ownerDeviceCount < 1
-? 'Сводки 05:00 / 17:00 ожидают регистрацию устройства владельца'
+? 'Сводка в 06:00 ожидает регистрацию устройства владельца'
 : !(schedulerAlive || automationHealth === 'active')
-? 'Сводки 05:00 / 17:00 ожидают стабильный Cron'
+? 'Сводка в 06:00 ожидает стабильный Cron'
 : dailySummaryAt?.value
-? `Каждый день в 05:00 и 17:00 · последняя ${formatSystemDateLabel(dailySummaryAt.value)}`
-: 'Готово · следующая сводка по расписанию 05:00 / 17:00';
+? `Каждый день в 06:00 · последняя ${formatSystemDateLabel(dailySummaryAt.value)}`
+: 'Готово · следующая сводка по расписанию в 06:00';
 return json({
 ok: true,
 version: ANDRIK_CONTROL_RELEASE.full,
@@ -5206,7 +5212,7 @@ lastSentAt:dailySummaryAt?.value || '',
 lastAttemptAt:dailySummaryAttemptAt?.value || '',
 lastAttemptStatus:dailySummaryAttemptStatus?.value || '',
 lastAttemptError:dailySummaryAttemptError?.value || '',
-schedule:'05:00 / 17:00 Europe/Bratislava · быстрая проверка каждые 5 минут + догон',
+schedule:'06:00 Europe/Bratislava · за предыдущие 24 часа',
 label:dailySummaryAttemptStatus?.value === 'failed'
 ? `Последняя попытка не удалась: ${dailySummaryAttemptError?.value || 'ошибка отправки'}`
 : dailySummaryLabel
@@ -11621,19 +11627,23 @@ if (Math.abs(correction) < 1000) break;
 }
 return new Date(guess).toISOString();
 }
+// A late cron tick may retry within the morning hour only. Every lane shares the date key.
+function dailyOwnerSummarySlot(clock) {
+return clock.hour === 6 ? '06' : '';
+}
 function getBratislavaSummaryWindow(date = new Date()) {
 const clock = getBratislavaClock(date);
-const afterCutoff = clock.hour > 6 || (clock.hour === 6 && clock.minute >= 5);
+const afterCutoff = clock.hour >= 6;
 const windowDate = afterCutoff ? clock.date : shiftIsoCalendarDate(clock.date, -1);
 const nextDate = shiftIsoCalendarDate(windowDate, 1);
 return {
 key: windowDate,
-startAt: bratislavaLocalDateTimeToIso(windowDate, 6, 5),
-endAt: bratislavaLocalDateTimeToIso(nextDate, 6, 5),
+startAt: bratislavaLocalDateTimeToIso(windowDate, 6, 0),
+endAt: bratislavaLocalDateTimeToIso(nextDate, 6, 0),
 currentLocalDate: clock.date,
 crossesMidnight: clock.date !== windowDate,
 midnightAt: bratislavaLocalDateTimeToIso(clock.date, 0, 0),
-cutoffLabel: '06:05 Europe/Bratislava'
+cutoffLabel: '06:00 Europe/Bratislava'
 };
 }
 function latestYoutubeReleaseCountForWindow(stateRow, window) {
@@ -11646,26 +11656,23 @@ if (![publishedAt, startAt, endAt].every(Number.isFinite)) return 0;
 return publishedAt >= startAt && publishedAt < endAt ? 1 : 0;
 }
 function getBratislavaCompletedSummaryWindow(date = new Date()) {
-const clock = getBratislavaClock(date);
-const windowDate = shiftIsoCalendarDate(clock.date, -1);
-return {
-key: windowDate,
-startAt: bratislavaLocalDateTimeToIso(windowDate, 6, 5),
-endAt: bratislavaLocalDateTimeToIso(clock.date, 6, 5),
-currentLocalDate: clock.date,
-crossesMidnight: true,
-midnightAt: bratislavaLocalDateTimeToIso(clock.date, 0, 0),
-cutoffLabel: '06:05 Europe/Bratislava',
-completed: true
-};
+const active = getBratislavaSummaryWindow(date);
+return summaryDayEndingAt(active.key, date);
 }
-function googleSummaryWindowMetric(current, baseline, rollover, window, field) {
-if (!baseline?.__snapshotFound) return 0;
-const nowValue = Number(current?.today?.[field] || 0);
-const baselineValue = Number(baseline?.today?.[field] || 0);
-if (!window?.crossesMidnight) return Math.max(0, nowValue - baselineValue);
-const rolloverValue = Number(rollover?.today?.[field] || baselineValue);
-return Math.max(0, rolloverValue - baselineValue) + Math.max(0, nowValue);
+// Fix the end at local 06:00, even on a delayed retry. Subtract elapsed hours
+// so a daylight-saving change cannot turn the notification into a 23/25 hour report.
+function summaryDayEndingAt(endDate, date) {
+const endAt = bratislavaLocalDateTimeToIso(endDate, 6, 0);
+return {
+key:shiftIsoCalendarDate(endDate,-1),
+startAt:new Date(Date.parse(endAt) - 86400000).toISOString(),
+endAt,
+currentLocalDate:getBratislavaClock(date).date,
+crossesMidnight:true,
+midnightAt:bratislavaLocalDateTimeToIso(endDate,0,0),
+cutoffLabel:'06:00 Europe/Bratislava',
+completed:Date.parse(endAt)<=date.getTime()
+};
 }
 async function fetchGoogleAnalyticsYesterday(env) {
 if (!String(env.GOOGLE_ANALYTICS_CREDENTIALS || '').trim()) return { configured:false };
@@ -11922,7 +11929,7 @@ return {day:safeDay, likes:Math.max(0,likes), views:Math.max(0,views), source:'y
 } catch (_) { return null; }
 }
 function applyYoutubeExactDayMetricsR467(metrics = {}, exact = null) {
-if (!exact) return metrics || {};
+if (!exact || metrics?.periodHours===24) return metrics || {};
 return {
 ...(metrics || {}),
 youtubeLikes:Math.max(0, Number(exact.likes || 0)),
@@ -12006,7 +12013,7 @@ baseline=await persistYoutubeLiveBaselineR468(
 db,window,
 {views:nearest.views,likesTotal:nearest.likesTotal},
 nearest.at,
-'nearest-0605-snapshot-r468',
+'nearest-0600-snapshot-r468',
 {replace:true}
 );
 }
@@ -12020,7 +12027,7 @@ day:window.key,
 likes:Math.max(0, currentLikes - baseline.likesTotal),
 views:Math.max(0, currentViews - baseline.views),
 baselineAt:baseline.capturedAt,
-source:'youtube-cumulative-0605-r468'
+source:'youtube-cumulative-0600-r468'
 };
 }
 function applyYoutubeAuthoritativeWindowR468(summary = {}, metrics = {}, windowKey = '') {
@@ -12049,6 +12056,7 @@ if (!Number.isFinite(likes) || likes<0) return null;
 return {
 windowKey,
 likes:Math.max(0,likes),
+hours:parsed.hours && typeof parsed.hours==='object' ? parsed.hours : null,
 source:cleanPlainText(parsed.source || 'youtube-observed-likes-r469',100),
 updatedAt:cleanPlainText(parsed.updatedAt || row.updatedAt || '',80)
 };
@@ -12105,18 +12113,23 @@ let observedChanged=false;
 for (const video of videos) {
 const id=cleanPlainText(video?.videoId || '',50);
 const current=Number(video?.likes);
-if (!id || !Number.isFinite(current) || current<0) continue;
+if (!id || video?.likes==null || !Number.isFinite(current) || current<0) continue;
 const before=Number(previous[id]);
-if (Number.isFinite(before) && current>before) delta += current-before;
+if (Number.isFinite(before)) delta += current-before;
 if(!Number.isFinite(before)||current!==before)observedChanged=true;
 previous[id]=Math.max(0,current);
 }
 if(observedChanged)await setPushState(db,observedKey,JSON.stringify({counts:previous,updatedAt:at})).catch(()=>{});
-if (delta>0) {
+if (delta!==0) {
+// Keep signed hourly changes in the existing row. Restoring a removed like
+// must not count twice. Preserve the pre-upgrade total on the first write.
+const hour=Math.floor(Date.parse(at)/3600000);
+const hours=accumulator.hours || {[hour]:accumulator.likes};
+hours[hour]=(hours[hour] || 0)+delta;
 const next={
-windowKey:window.key,
-likes:Math.max(0,Number(accumulator.likes || 0)+delta),
-source:'observed-video-delta-r469',
+windowKey:window.key, hours,
+likes:Math.max(0,Object.values(hours).reduce((sum,n)=>sum+n,0)),
+source:'observed-video-net-r1621',
 updatedAt:at
 };
 await setPushState(db,`youtube-live-likes-r469:${window.key}`,JSON.stringify(next)).catch(()=>{});
@@ -12153,7 +12166,7 @@ distance:Number.isFinite(atMs)?Math.abs(atMs-startMs):Number.POSITIVE_INFINITY
 const nearest=candidates[0] || null;
 if (!nearest || nearest.distance>90*60*1000) return null;
 baseline=await persistYoutubeViewBaselineR410(
-db,window,nearest.views,nearest.at,'nearest-0605-view-only-r469',{replace:true}
+db,window,nearest.views,nearest.at,'nearest-0600-view-only-r469',{replace:true}
 );
 }
 const base=Math.max(0,Number(baseline?.views || 0));
@@ -12179,9 +12192,11 @@ aggregateComments+=Math.max(0,Number(video?.comments || 0));
 await Promise.all([
 persistYoutubeViewBaselineR410(db,window,Number(identity.views || 0),startedAt,'live-rollover-r410',{replace:true}),
 setPushState(db,'youtube-live-like-observed-r469',JSON.stringify({counts,updatedAt:startedAt})),
-setPushState(db,`youtube-live-likes-r469:${window.key}`,JSON.stringify({
-windowKey:window.key,likes:0,source:'exact-0605-rollover-r469',updatedAt:startedAt
-})),
+// Another lane can already have recorded changes in the new hour.
+db.prepare("INSERT OR IGNORE INTO push_state(key,value,updated_at) VALUES(?,?,datetime('now'))")
+.bind(`youtube-live-likes-r469:${window.key}`,JSON.stringify({
+windowKey:window.key,likes:0,hours:{},source:'exact-0600-rollover-r469',updatedAt:startedAt
+})).run(),
 setPushState(db,'youtube-counts-last-at',startedAt),
 setPushState(db,'youtube-counts-last-summary',JSON.stringify({
 subscribers:Number(identity.subscribers || 0),
@@ -12189,12 +12204,12 @@ views:Number(identity.views || 0),
 likesTotal:aggregateLikes,
 commentsTotal:aggregateComments,
 trackedVideos:videos.length,
-mode:'exact-0605-rollover-r469',
+mode:'exact-0600-rollover-r469',
 updatedAt:startedAt
 })),
 mergeYoutubeIdentityIntoLatestSnapshot(db,{
 ...identity,likesTotal:aggregateLikes,commentsTotal:aggregateComments,trackedVideos:videos.length
-},'youtube-0605-rollover-r469')
+},'youtube-0600-rollover-r469')
 ]);
 return {ok:true,windowKey:window.key,views:Number(identity.views || 0),likesTotal:aggregateLikes,trackedVideos:videos.length,checkedAt:startedAt};
 }
@@ -12417,11 +12432,41 @@ return { ok:true, source, windowKey:window.key, google, metrics, collectionError
 await releasePushOnceClaim(db, lockKey).catch(() => {});
 }
 }
+// Read only observations from the closed period. The daily Analytics figures
+// follow calendar dates and would include a different set of hours.
+async function completedYoutubeMetrics(db, window, first, last, likeRows) {
+const start=Date.parse(window.startAt), end=Date.parse(window.endAt);
+const days=new Set([window.key,getBratislavaSummaryWindow(new Date(start)).key]);
+const baselineKey=`youtube-view-baseline-r410:${window.key}`;
+const keys=[...days].map(day=>`youtube-live-likes-r469:${day}`);
+const state=await getPushStatesR1501(db,[baselineKey,...keys]);
+let likes=0, missing=false;
+for (const day of days) {
+const acc=parseYoutubeLiveLikeAccumulatorR469(state.get(`youtube-live-likes-r469:${day}`),day);
+if(!acc){missing=true;continue;}
+if(!acc.hours) { likes+=acc.likes; continue; }
+for (const [hour, delta] of Object.entries(acc.hours)) {
+const at=Number(hour)*3600000;
+if(at>=start && at<end && Number.isFinite(delta)) likes+=delta;
+}
+}
+if(missing) likes=sumYoutubeLikeHistoryDeltas(likeRows?.results || []);
+const baseline=parseYoutubeViewBaselineR410(state.get(baselineKey),window.key);
+const samples=[
+{at:d1UtcTimestampMsR638(first?.created_at), views:parseSnapshotMetrics(first)?.views},
+{at:d1UtcTimestampMsR638(baseline?.capturedAt), views:baseline?.views}
+].filter(p=>p.at>=start && p.at-start<=90*60000 && Number.isFinite(p.views) && p.views>=0);
+const before=samples.sort((a,b)=>a.at-b.at)[0];
+const finalAt=d1UtcTimestampMsR638(last?.created_at);
+const total=parseSnapshotMetrics(last)?.views;
+const valid=before && finalAt<=end && end-finalAt<=90*60000 && Number.isFinite(total);
+return {likes:Math.max(0,likes),views:valid ? Math.max(0,total-before.views) : 0,partial:missing || !valid};
+}
 async function collectDailyOwnerSummary(env, { liveExternal = true, windowOverride = null } = {}) {
 const db = requireDb(env);
 const window = windowOverride || getBratislavaSummaryWindow();
 await Promise.all([ensurePushAutomationSchema(db), ensureCommentsV4Schema(db), ensurePlatformAnalyticsSchema(db), ensureControlV1Schema(db), ensureSiteMetricsSchema(db)]);
-const [siteSubscribers, siteComments, pendingComments, youtubeEvents, youtubeLikeRows, youtubeSubscriberRows, releases, latestYoutubeState, ytLatest, ytBaselineBefore, ytBaselineAfter, gaLatest, gaBaselineBefore, gaBaselineAfter, gaRollover, siteLive, siteWindow] = await Promise.all([
+const [siteSubscribers, siteComments, pendingComments, youtubeEvents, youtubeLikeRows, youtubeSubscriberRows, releases, latestYoutubeState, ytLatest, ytBaselineBefore, ytBaselineAfter, siteWindow] = await Promise.all([
 db.prepare(`SELECT COUNT(*) AS total FROM push_history
       WHERE type='site-subscriber'
         AND datetime(created_at) >= datetime(?1)
@@ -12429,7 +12474,8 @@ db.prepare(`SELECT COUNT(*) AS total FROM push_history
 db.prepare(`SELECT COUNT(*) AS total FROM comments
       WHERE datetime(created_at) >= datetime(?1)
         AND datetime(created_at) < datetime(?2)`).bind(window.startAt, window.endAt).first(),
-db.prepare(`SELECT COUNT(*) AS total FROM comments WHERE status='pending'`).first(),
+db.prepare(`SELECT COUNT(*) AS total FROM comments WHERE status='pending'
+        AND datetime(created_at) >= datetime(?1) AND datetime(created_at) < datetime(?2)`).bind(window.startAt,window.endAt).first(),
 db.prepare(`SELECT
       SUM(CASE WHEN type IN ('youtube-comment','youtube-comment-count') THEN 1 ELSE 0 END) AS comments,
       SUM(CASE WHEN type IN ('youtube-subscriber','youtube-subscriber-count') THEN 1 ELSE 0 END) AS subscribers,
@@ -12459,66 +12505,41 @@ db.prepare(`SELECT COUNT(*) AS total FROM (
     )`).bind(window.startAt, window.endAt).first(),
 getPushState(db, 'youtube-latest-public'),
 db.prepare(`SELECT metrics_json, created_at FROM platform_snapshots
-      WHERE platform='youtube' AND datetime(created_at) <= datetime(?1)
+      WHERE platform='youtube' AND datetime(created_at) < datetime(?1)
       ORDER BY datetime(created_at) DESC LIMIT 1`).bind(window.endAt).first(),
 db.prepare(`SELECT metrics_json, created_at FROM platform_snapshots WHERE platform='youtube' AND datetime(created_at) <= datetime(?1) ORDER BY datetime(created_at) DESC LIMIT 1`).bind(window.startAt).first(),
 db.prepare(`SELECT metrics_json, created_at FROM platform_snapshots WHERE platform='youtube' AND datetime(created_at) >= datetime(?1) AND datetime(created_at) < datetime(?2) ORDER BY datetime(created_at) ASC LIMIT 1`).bind(window.startAt, window.endAt).first(),
-db.prepare(`SELECT metrics_json, created_at FROM platform_snapshots
-      WHERE platform='google-analytics' AND datetime(created_at) <= datetime(?1)
-      ORDER BY datetime(created_at) DESC LIMIT 1`).bind(window.endAt).first(),
-db.prepare(`SELECT metrics_json, created_at FROM platform_snapshots WHERE platform='google-analytics' AND datetime(created_at) <= datetime(?1) ORDER BY datetime(created_at) DESC LIMIT 1`).bind(window.startAt).first(),
-db.prepare(`SELECT metrics_json, created_at FROM platform_snapshots WHERE platform='google-analytics' AND datetime(created_at) >= datetime(?1) AND datetime(created_at) < datetime(?2) ORDER BY datetime(created_at) ASC LIMIT 1`).bind(window.startAt, window.endAt).first(),
-window.crossesMidnight
-? db.prepare(`SELECT metrics_json, created_at FROM platform_snapshots WHERE platform='google-analytics' AND datetime(created_at) <= datetime(?1) AND datetime(created_at) >= datetime(?2) ORDER BY datetime(created_at) DESC LIMIT 1`).bind(window.midnightAt, window.startAt).first()
-: Promise.resolve(null),
-getSiteLiveMetrics(db),
-getSiteWindowMetrics(db, window.startAt, window.endAt)
+getSiteWindowMetrics(db, window.startAt, window.endAt, {force:window.completed})
 ]);
-const ytBaseline = ytBaselineBefore || ytBaselineAfter;
-const gaBaseline = gaBaselineBefore || gaBaselineAfter;
+const ytBaseline = window.completed ? ytBaselineAfter : ytBaselineBefore || ytBaselineAfter;
 let ytNow = parseSnapshotMetrics(ytLatest);
 ytNow = await mergeYoutubeCurrentCountsR440(db, ytNow, ytLatest?.created_at || '', window);
 const ytStart = parseSnapshotMetrics(ytBaseline);
-const gaSnapshot = parseSnapshotMetrics(gaLatest);
-const gaStart = { ...parseSnapshotMetrics(gaBaseline), __snapshotFound:Boolean(gaBaseline) };
-const gaBeforeMidnight = parseSnapshotMetrics(gaRollover);
-const youtubeViewDeltaR410 = await resolveYoutubeViewDeltaR410(db, window, ytNow, ytBaselineBefore, ytBaselineAfter);
-const youtubeViewSnapshotDeltaR468 = ytBaseline && Number.isFinite(Number(ytNow.views)) && Number.isFinite(Number(ytStart.views))
-? Math.max(0, Number(ytNow.views || 0) - Number(ytStart.views || 0)) : youtubeViewDeltaR410;
-const youtubeSubscriberDelta = ytBaseline ? Math.max(0, Number(ytNow.subscribers || 0) - Number(ytStart.subscribers || 0)) : 0;
-const youtubeLikeSnapshotDelta = ytBaseline && Number.isFinite(Number(ytNow.likesTotal)) && Number.isFinite(Number(ytStart.likesTotal))
-? Math.max(0, Number(ytNow.likesTotal || 0) - Number(ytStart.likesTotal || 0)) : 0;
+const youtubeSubscriberDelta = ytBaseline && ytNow.subscribers != null && ytStart.subscribers != null ? Math.max(0, Number(ytNow.subscribers || 0) - Number(ytStart.subscribers || 0)) : 0;
 const youtubeCommentSnapshotDelta = ytBaseline && Number.isFinite(Number(ytNow.commentsTotal)) && Number.isFinite(Number(ytStart.commentsTotal))
 ? Math.max(0, Number(ytNow.commentsTotal || 0) - Number(ytStart.commentsTotal || 0)) : 0;
-const youtubeExactDayR467 = await resolveYoutubeExactDayMetricsR467(db, window.key, ytNow);
-const youtubeLiveR468 = await youtubeLiveWindowMetricsR468(db, window, ytNow, ytBaselineBefore, ytBaselineAfter);
+// Calendar-day Analytics and the new live window both cover different periods.
+const dailyYoutube = window.completed ? await completedYoutubeMetrics(db,window,ytBaseline,ytLatest,youtubeLikeRows) : null;
+const youtubeExactDayR467 = window.completed ? null : await resolveYoutubeExactDayMetricsR467(db, window.key, ytNow);
 const youtubeLiveLikesR469 = !youtubeExactDayR467 && !window.completed ? await getYoutubeLiveLikesR469(db,window) : null;
 const youtubeLiveViewsR469 = !youtubeExactDayR467 && !window.completed ? await getYoutubeLiveViewsR469(db,window,ytNow,ytBaselineBefore,ytBaselineAfter) : null;
 const youtubeCountries = normalizeDailyCountryRows(ytNow?.studio?.countries || []);
 const youtubeDailyCountries = normalizeDailyCountryRows(ytNow?.studio?.dailyCountries || [])
 .map(item => ({ ...item, delta:item.value }));
 let searchConsole = { connected:false, clicks:0, impressions:0 };
-let googleCurrent = window.completed
-? gaSnapshot
-: mergeGoogleWithSiteLive(gaSnapshot, siteLive);
 if (liveExternal) {
-const [searchResult, googleResult] = await Promise.allSettled([
-fetchGoogleSearchConsoleAnalytics(env),
-fetchGoogleSiteAnalytics(env)
-]);
-if (searchResult.status === 'fulfilled') searchConsole = searchResult.value || searchConsole;
-if (googleResult.status === 'fulfilled' && googleResult.value?.configured) {
-googleCurrent = mergeGoogleWithSiteLive(googleResult.value, siteLive);
-}
+searchConsole = await fetchGoogleSearchConsoleAnalytics(env).catch(()=>null) || searchConsole;
 }
 return {
 windowKey: window.key,
 windowStartAt: window.startAt,
 windowEndAt: window.endAt,
+siteTraffic:'people',
 youtubeSubscribers: Math.max(youtubeSubscriberDelta, sumYoutubeSubscriberHistoryDeltas(youtubeSubscriberRows?.results || [])),
-youtubeLikes: youtubeExactDayR467 ? youtubeExactDayR467.likes : Math.max(0,Number(youtubeLiveLikesR469 ?? 0)),
+youtubeLikes: dailyYoutube ? dailyYoutube.likes : youtubeExactDayR467 ? youtubeExactDayR467.likes : Math.max(0,Number(youtubeLiveLikesR469 ?? 0)),
 youtubeComments: Math.max(youtubeCommentSnapshotDelta, Number(youtubeEvents?.comments || 0)),
-youtubeViewDelta: youtubeExactDayR467 ? youtubeExactDayR467.views : Math.max(0,Number(youtubeLiveViewsR469 ?? 0)),
+youtubeViewDelta: dailyYoutube ? dailyYoutube.views : youtubeExactDayR467 ? youtubeExactDayR467.views : Math.max(0,Number(youtubeLiveViewsR469 ?? 0)),
+...(dailyYoutube ? {periodHours:24,partial:dailyYoutube.partial, youtubeSource:'observations-24h'} : {}),
 youtubeDailyExact:Boolean(youtubeExactDayR467),
 youtubeDailyDate:youtubeExactDayR467?.day || '',
 youtubeDailySource:youtubeExactDayR467?.source || '',
@@ -12526,8 +12547,8 @@ youtubeLiveWindowR468:Boolean(!youtubeExactDayR467 && !window.completed),
 youtubeLiveWindowDate:(!youtubeExactDayR467 && !window.completed) ? window.key : '',
 youtubeLiveWindowSource:(!youtubeExactDayR467 && !window.completed) ? 'observed-likes+view-only-baseline-r469' : '',
 youtubeLiveBaselineAt:(!youtubeExactDayR467 && !window.completed) ? cleanPlainText((parseYoutubeViewBaselineR410(await getPushState(db,`youtube-view-baseline-r410:${window.key}`).catch(()=>null),window.key)?.capturedAt) || '',80) : '',
-siteUsers: Math.max(Number(siteWindow?.users || 0), googleSummaryWindowMetric(googleCurrent, gaStart, gaBeforeMidnight, window, 'activeUsers')),
-siteViews: Math.max(Number(siteWindow?.views || 0), googleSummaryWindowMetric(googleCurrent, gaStart, gaBeforeMidnight, window, 'screenPageViews')),
+siteUsers: Number(siteWindow?.users || 0),
+siteViews: Number(siteWindow?.views || 0),
 siteSubscribers: Number(siteSubscribers?.total || 0),
 siteComments: Number(siteComments?.total || 0),
 pendingComments: Number(pendingComments?.total || 0),
@@ -12558,7 +12579,8 @@ safe(db.prepare(`SELECT COUNT(*) AS total FROM push_history
 safe(db.prepare(`SELECT COUNT(*) AS total FROM comments
       WHERE datetime(created_at) >= datetime(?1)
         AND datetime(created_at) < datetime(?2)`).bind(window.startAt, window.endAt).first(), {total:0}),
-safe(db.prepare(`SELECT COUNT(*) AS total FROM comments WHERE status='pending'`).first(), {total:0}),
+safe(db.prepare(`SELECT COUNT(*) AS total FROM comments WHERE status='pending'
+        AND datetime(created_at) >= datetime(?1) AND datetime(created_at) < datetime(?2)`).bind(window.startAt,window.endAt).first(), {total:0}),
 safe(db.prepare(`SELECT
       SUM(CASE WHEN type IN ('youtube-comment','youtube-comment-count') THEN 1 ELSE 0 END) AS comments
       FROM push_history
@@ -12585,14 +12607,16 @@ safe(db.prepare(`SELECT COUNT(*) AS total FROM (
         AND datetime(published_at) < datetime(?2)
     )`).bind(window.startAt, window.endAt).first(), {total:0}),
 safe(getPushState(db, 'youtube-latest-public'), null),
-safe(getSiteWindowMetrics(db, window.startAt, window.endAt), {views:0,users:0})
+safe(getSiteWindowMetrics(db, window.startAt, window.endAt, {force:window.completed}), {views:0,users:0})
 ]);
 return {
 windowKey:window.key,
 windowStartAt:window.startAt,
 windowEndAt:window.endAt,
+siteTraffic:'people',
 youtubeSubscribers:sumYoutubeSubscriberHistoryDeltas(youtubeSubscriberRows?.results || []),
-youtubeLikes:0,
+youtubeLikes:sumYoutubeLikeHistoryDeltas(youtubeLikeRows?.results || []),
+...(window.completed ? {periodHours:24} : {}),
 youtubeComments:Number(youtubeEvents?.comments || 0),
 youtubeViewDelta:0,
 siteUsers:Number(siteWindow?.users || 0),
@@ -12629,9 +12653,10 @@ const row = await db.prepare(`
 return row || null;
 }
 async function maybeSendDailyOwnerSummary(env) {
-const clock = getBratislavaClock();
-const slot = clock.hour >= 17 ? '17' : (clock.hour >= 5 ? '05' : '');
-if (!slot) return { ok:true, skipped:true, reason:'before-05-local', localDate:clock.date };
+const now = new Date();
+const clock = getBratislavaClock(now);
+const slot = dailyOwnerSummarySlot(clock);
+if (!slot) return { ok:true, skipped:true, reason:'outside-06-local', localDate:clock.date };
 const db = requireDb(env);
 await ensurePushAutomationSchema(db);
 const slotKey = `${clock.date}:${slot}`;
@@ -12641,16 +12666,18 @@ if (already?.value) {
 return { ok:true, skipped:true, reason:'slot-already-sent', localDate:clock.date, slot, sentAt:already.value };
 }
 const claimKey = `push-once:daily-summary-auto:${slotKey}`;
-const previousClaim = await db.prepare(`SELECT value, updated_at AS updatedAt FROM push_state WHERE key=? LIMIT 1`).bind(claimKey).first().catch(() => null);
-if (previousClaim) {
-const age = (Date.now() - Date.parse(previousClaim.updatedAt || '')) / 60000;
-if (Number.isFinite(age) && age < 20) return { ok:true, skipped:true, reason:'send-claimed', localDate:clock.date, slot };
-await releasePushOnceClaim(db, claimKey);
+// The send can have succeeded before the marker was written, or via a provider retry.
+const sent = await hasDailyOwnerSummaryForBratislavaDate(db, clock.date);
+if (sent) {
+await setPushState(db,sentStateKey,sent.createdAt);
+return {ok:true,skipped:true,reason:'slot-already-sent',localDate:clock.date,slot,sentAt:sent.createdAt};
 }
-if (!await claimPushOnce(db, claimKey, new Date().toISOString())) {
-return { ok:true, skipped:true, reason:'send-claimed', localDate:clock.date, slot };
-}
-const summaryWindow = getBratislavaSummaryWindow();
+const claim = await db.prepare(`INSERT INTO push_state (key,value,updated_at)
+  VALUES (?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET
+  value=excluded.value,updated_at=excluded.updated_at
+  WHERE push_state.updated_at <= datetime('now','-20 minutes')`).bind(claimKey,now.toISOString()).run();
+if (!claim?.meta?.changes) return {ok:true,skipped:true,reason:'send-claimed',localDate:clock.date,slot};
+const summaryWindow = getBratislavaCompletedSummaryWindow(now);
 await setPushState(db, 'daily-owner-summary-last-attempt-at', new Date().toISOString());
 await setPushState(db, 'daily-owner-summary-last-attempt-status', 'collecting');
 let metrics;
@@ -12673,12 +12700,12 @@ await persistControlHomeHighWaterFromMetricsR260(db, windowKey, metrics).catch((
 }
 await setPushState(db, `daily-owner-summary-push-snapshot:${snapshotId}`, preparedSnapshot).catch(() => {});
 const lines = buildDailyOwnerSummaryLines(metrics);
-const slotLabel = slot === '05' ? '05:00 · утро' : '17:00 · вечер';
+const slotLabel = '06:00 · за 24 часа';
 const summaryUrl = `https://control.andrikmetal.com/control-home.html?page=summary&source=push&summaryWindow=${encodeURIComponent(summaryWindow.key)}&summarySnapshot=${encodeURIComponent(snapshotId)}`;
 let result;
 try {
 result = await sendOwnerPush(env, {
-title:`📊 Общая сводка ANDRIK · ${slot === '05' ? 'утро' : 'вечер'}`,
+title:'📊 Общая сводка ANDRIK · за 24 часа',
 message:lines.join('\n'),
 url:summaryUrl,
 name:`ANDRIK daily summary ${clock.date} ${slot}`,
@@ -12726,7 +12753,7 @@ const db=requireDb(env);
 const window=getBratislavaSummaryWindow();
 const [times, highWaterRow, storedWindowRow, activityResult, cityActivity, cityMapActivity] = await Promise.all([
 getControlSummaryUpdateTimesR396(db,window.key).catch(()=>({autoUpdatedAt:'',manualUpdatedAt:''})),
-getPushState(db,`control-home-high-water-r213:${window.key}`).catch(()=>null),
+getPushState(db,`control-home-high-water-r1621:${window.key}`).catch(()=>null),
 getPushState(db,`daily-owner-summary-window:${window.key}`).catch(()=>null),
 db.prepare(`SELECT id, type, source, audience, title, message, url,
                          video_id AS videoId, video_title AS videoTitle,
@@ -12740,7 +12767,7 @@ collectMapCityActivity30dR395(db).catch(()=>[])
 ]);
 const highWater=parseControlHomeHighWaterEnvelopeR394(highWaterRow);
 const stored=parseStoredDailySummarySnapshotR271(storedWindowRow,window.key);
-const storedSummary=stored ? controlHomeSummaryFromDailyMetricsR271(stored.metrics) : normalizeControlHomeSummaryR213({});
+const storedSummary=stored?.metrics?.siteTraffic==='people' ? controlHomeSummaryFromDailyMetricsR271(stored.metrics) : normalizeControlHomeSummaryR213({});
 const resultSummary=result?.metrics && typeof result.metrics==='object'
 ? controlHomeSummaryFromDailyMetricsR271(result.metrics)
 : normalizeControlHomeSummaryR213({});
@@ -12755,7 +12782,7 @@ return json({
 ok:result?.ok!==false,
 version:ANDRIK_CONTROL_RELEASE.short,
 result,
-period:'06:05-auto-cycle',
+period:'06:00-auto-cycle',
 windowKey:window.key,
 windowStartAt:window.startAt,
 windowEndAt:window.endAt,
@@ -12908,6 +12935,16 @@ function cronAgeMinutesR394(value) {
 const ms=Date.parse(String(value || ''));
 return Number.isFinite(ms) ? Math.max(0,Math.round((Date.now()-ms)/60000)) : null;
 }
+async function queueSummaryAtSix(env, ctx, now) {
+const local=getBratislavaClock(now);
+if (!dailyOwnerSummarySlot(local) || local.minute!==0) return;
+const task=maybeSendDailyOwnerSummary(env).catch(error=>recordSystemLog(env,{
+scope:'daily-summary',level:'error',event:'scheduled-send-error',
+message:cleanPlainText(error?.message||error,300)
+}).catch(()=>{}));
+if (ctx?.waitUntil) ctx.waitUntil(task);
+else await task;
+}
 async function runLegacyExternalCronReserveR648(request, env) {
 const db=requireDb(env);
 const local=getBratislavaClock();
@@ -12916,8 +12953,8 @@ const ageMinutes=row=>{
 const ms=Date.parse(String(row?.value||row?.updatedAt||''));
 return Number.isFinite(ms)?Math.max(0,(now-ms)/60000):999;
 };
-if(local.hour===5 || local.hour===17){
-const slot=local.hour>=17?'17':'05';
+const slot=dailyOwnerSummarySlot(local);
+if(slot){
 const sent=await getPushState(db,`daily-owner-summary-auto-slot:${local.date}:${slot}`).catch(()=>null);
 if(!sent?.value){
 try{return {task:'daily-summary-rescue',value:await maybeSendDailyOwnerSummary(env)}}
@@ -13134,12 +13171,10 @@ return {ok:true,sent:true,videoId,title:rawTitle,oneSignalId:result.oneSignalId|
 async function runCronFiveMinuteSliceR434(request, env, clock) {
 const local=getBratislavaClock();
 const reserveWatchR474=await markYoutubeReserveFiveMinuteR474(env,{source:'gateway-5m-r474'}).catch(error=>({healthy:false,error:cleanPlainText(error?.message||error,300)}));
-if(local.hour===6 && local.minute===5){
-try{
-return {task:'youtube-0605-rollover',value:await captureYoutubeDailyRolloverR469(env)};
-}catch(error){
-return {task:'youtube-0605-rollover',value:{ok:false,error:cleanPlainText(error?.message||error,500),checkedAt:new Date().toISOString()}};
-}
+if(local.hour===6 && local.minute===0){
+const value=await maybeSendDailyOwnerSummary(env).catch(error=>({ok:false,error:cleanPlainText(error?.message||error,500)}));
+const rollover=await captureYoutubeDailyRolloverR469(env).catch(error=>({ok:false,error:cleanPlainText(error?.message||error,500)}));
+return {task:'daily-summary',value:{...value,rollover}};
 }
 try{
 const livePushR585=await maybeSendRadioLiveStartPushR585(env);
@@ -13153,7 +13188,7 @@ message:'Не удалось проверить LIVE-пуш радио.',
 details:{error:cleanPlainText(error?.message||error,400)}
 }).catch(()=>{});
 }
-if(local.hour===5 || local.hour===17){
+if(dailyOwnerSummarySlot(local)){
 try{
 const summaryAttempt=await maybeSendDailyOwnerSummary(env);
 if(!summaryAttempt?.skipped || summaryAttempt?.reason!=='slot-already-sent'){
@@ -13463,6 +13498,7 @@ async function handleSplitCronGatewayR1504(request,env,ctx,job){
  const switchKey={likes:'engagement',comments:'comments5',subscribers:'subscribers',releases:'releases',maintenance:'checkpoint15'}[job];
  if(switches[switchKey]===false)return json({ok:true,healthy:true,mode:'split-r1504',task:job,claimed:true,skipped:true,reason:'disabled-by-owner',schedulerHeartbeatAt:heartbeat,checkedAt:nowIso});
  // Cloudflare Pages receives the external Cron as HTTP, without a scheduled() event.
+ if(job==='likes' && switches.checkpoint15!==false)await queueSummaryAtSix(env,ctx,now);
  if(job==='maintenance')await queueBackgroundR1539(env,ctx);
  const statusKey=`cron-r1504-${job}`;
  // Mark attempts separately from successes. An interrupted waitUntil stays 'running'
@@ -13503,7 +13539,7 @@ async function handleSplitCronGatewayR1504(request,env,ctx,job){
    }else if(job==='releases'){
     // Preserve existing scheduled rollover and near-immediate radio LIVE push.
     const localR1504=getBratislavaClock();
-    if(localR1504.hour===6&&localR1504.minute===5)
+    if(localR1504.hour===6&&localR1504.minute===0)
       await captureYoutubeDailyRolloverR469(env).catch(error=>({ok:false,error:cleanPlainText(error?.message||error,300)}));
     await maybeSendRadioLiveStartPushR585(env).catch(error=>({ok:false,error:cleanPlainText(error?.message||error,300)}));
     const [releaseR1504,facebookR1504]=await Promise.allSettled([
@@ -13516,12 +13552,12 @@ async function handleSplitCronGatewayR1504(request,env,ctx,job){
     result={ok:release?.ok!==false&&release?.httpOk!==false&&facebook?.ok!==false,release,facebook,pushRecoveryR1505};
    }else if(job==='maintenance'){
     const tasks={};
+    if(dailyOwnerSummarySlot(getBratislavaClock(now)))
+      tasks.dailySummary=await maybeSendDailyOwnerSummary(env).catch(e=>({ok:false,error:cleanPlainText(e?.message||e,260)}));
     // Preserve original 15-minute rotating tasks: snapshots/countries,
     // native monitor, YouTube WebSub and daily backup (once per hour each).
     tasks.system=await runCronMaintenanceSliceR416(env,cronGatewayClockR394(now,'*/15 * * * *')).catch(e=>({ok:false,error:cleanPlainText(e?.message||e,260)}));
     tasks.checkpoint=await checkpointDailySummaryAutoR398(env,'split-r1504-maintenance').catch(e=>({ok:false,error:cleanPlainText(e?.message||e,260)}));
-    const local=getBratislavaClock();
-    if(local.hour===5||local.hour===17)tasks.dailySummary=await maybeSendDailyOwnerSummary(env).catch(e=>({ok:false,error:cleanPlainText(e?.message||e,260)}));
     if(switches.facebookMetrics&&env.META_USER_ACCESS_TOKEN_R1292)tasks.facebookMetrics=await fbMetaReadR1292(env,false).catch(e=>({ok:false,error:cleanPlainText(e?.message||e,260)}));
     // R1509: runCronMaintenanceSliceR416 returns ok:true even when degraded and status=partial.
     // Propagate actual degradation, otherwise system failures are marked green.
@@ -13579,6 +13615,7 @@ if(switchesR1493.facebookMetrics&&env.META_USER_ACCESS_TOKEN_R1292)ctx?.waitUnti
 const gatewayUrl=new URL(request.url);
 const cron=cleanPlainText(gatewayUrl.searchParams.get('cron') || request.headers.get('x-andrik-cron') || '',80);
 const clock=cronGatewayClockR394(new Date(),cron);
+if(clock.due2 && switchesR1493.checkpoint15!==false)await queueSummaryAtSix(env,ctx,new Date());
 // Legacy gateways may receive only */2 or */5. Check on a quarter-hour boundary
 // (including :16 and :46 for */2). The native handler already queued its check.
 if(!fromScheduled && switchesR1493.checkpoint15 && (clock.due15 || clock.minute%15<2))await queueBackgroundR1539(env,ctx);
@@ -13660,7 +13697,7 @@ value={...baseValue,commentSweepR953};
 claimed=await claimCronGatewaySlotR334(db,'checkpoint-15m-r416',clock.slot15);
 if(claimed){
 const local15=getBratislavaClock();
-if(local15.hour===5 || local15.hour===17){
+if(dailyOwnerSummarySlot(local15)){
 task='daily-summary-fallback';
 try{ value=await maybeSendDailyOwnerSummary(env); }
 catch(error){ value={ok:false,error:cleanPlainText(error?.message||error,500)}; }
@@ -13844,7 +13881,7 @@ source:cleanPlainText(source || 'r410',80),
 savedAt:new Date().toISOString()
 };
 await setPushState(db,key,JSON.stringify(payload)).catch(()=>{});
-const highWaterKey=`control-home-high-water-r213:${window.key}`;
+const highWaterKey=`control-home-high-water-r1621:${window.key}`;
 const highWaterRow=await getPushState(db,highWaterKey).catch(()=>null);
 if(highWaterRow?.value){
 try{
@@ -13948,7 +13985,7 @@ return storedKey === windowKey ? metrics : {};
 }
 async function persistControlHomeHighWaterFromMetricsR260(db, windowKey, metrics = {}) {
 if (!windowKey) return;
-const key = `control-home-high-water-r213:${windowKey}`;
+const key = `control-home-high-water-r1621:${windowKey}`;
 const previousRow = await getPushState(db, key).catch(() => null);
 const previous = parseControlHomeHighWaterR213(previousRow);
 const incoming = normalizeControlHomeSummaryR213({
@@ -14071,18 +14108,7 @@ const current = getBratislavaSummaryWindow(date);
 const currentDay = Date.parse(`${current.key}T00:00:00.000Z`);
 const ageDays = Math.round((currentDay - startDay) / 86400000);
 if (!Number.isFinite(ageDays) || ageDays < 0 || ageDays > 45) return null;
-const nextDate = shiftIsoCalendarDate(key, 1);
-const endAt = bratislavaLocalDateTimeToIso(nextDate, 6, 5);
-return {
-key,
-startAt:bratislavaLocalDateTimeToIso(key, 6, 5),
-endAt,
-currentLocalDate:getBratislavaClock(date).date,
-crossesMidnight:true,
-midnightAt:bratislavaLocalDateTimeToIso(nextDate, 0, 0),
-cutoffLabel:'06:05 Europe/Bratislava',
-completed:Date.parse(endAt) <= date.getTime()
-};
+return ageDays === 0 ? {...current,completed:false} : summaryDayEndingAt(shiftIsoCalendarDate(key,1), date);
 }
 function controlHomeSummaryFromDailyMetricsR271(metrics = {}) {
 return normalizeControlHomeSummaryR213({
@@ -14119,7 +14145,7 @@ const eventRows = await db.prepare(`
     FROM site_visit_events
     WHERE datetime(created_at) >= datetime(?1)
       AND datetime(created_at) < datetime(?2)
-      AND event_type IN (${placeholders})
+      AND event_type IN (${placeholders}) AND ${TECHNICAL_SQL_R932}=0
       AND (city<>'' OR region<>'')
     GROUP BY country, region, city
     ORDER BY opens DESC, visitors DESC, datetime(lastAt) DESC
@@ -14133,7 +14159,7 @@ const sourceRows = await db.prepare(`
     FROM site_visit_events
     WHERE datetime(created_at) >= datetime(?1)
       AND datetime(created_at) < datetime(?2)
-      AND event_type IN (${placeholders})
+      AND event_type IN (${placeholders}) AND ${TECHNICAL_SQL_R932}=0
       AND (city<>'' OR region<>'')
     GROUP BY country, region, city, acquisitionSource, acquisitionMedium
     ORDER BY events DESC
@@ -14241,7 +14267,7 @@ const windowStart = cleanPlainText(window?.startAt || '', 80);
 const windowEnd = cleanPlainText(window?.endAt || '', 80);
 if (!windowStart || !windowEnd) return [];
 const activeWindowKey=!cutoffAt&&window?.key ? cleanPlainText(window.key,50) : '';
-const activeCacheKey=activeWindowKey ? 'd1-cache:city-window-r638' : '';
+const activeCacheKey=activeWindowKey ? 'd1-cache:city-window-people-r1621' : '';
 if(activeCacheKey){
 const cached=await readD1JsonCacheR638(db,activeCacheKey,D1_CITY_DAY_CACHE_MS_R638);
 if(cached?.value?.windowKey===activeWindowKey&&Array.isArray(cached.value.rows))return cached.value.rows;
@@ -14260,7 +14286,7 @@ if(activeCacheKey)await writeD1JsonCacheR638(db,activeCacheKey,{windowKey:active
 return rows;
 }
 async function collectMapCityActivity30dR395(db, options={}) {
-const cacheKey='d1-cache:city-map-30d-r638';
+const cacheKey='d1-cache:city-map-30d-people-r1621';
 if(!options?.force){
 const cached=await readD1JsonCacheR638(db,cacheKey,D1_CITY_30D_CACHE_MS_R638);
 if(Array.isArray(cached?.value))return cached.value;
@@ -14311,6 +14337,7 @@ const rows = await db.prepare(`
   `).bind(window.startAt, searchEnd).all();
 for (const row of rows?.results || []) {
 const fromDetails = parseDailySummaryMetricsForWindow(row, window.key);
+if (Object.keys(fromDetails).length===0 && parseDailySummaryMetrics(row)?.windowKey) continue;
 const fromMessage = parseDailySummaryMessageMetrics(row);
 const metrics = mergeDailyMetrics(fromDetails, fromMessage);
 if (Object.keys(metrics).length) {
@@ -14362,7 +14389,7 @@ autoUpdateSource:autoWinnerR402?.source || cleanPlainText(checkpointSourceR398?.
 };
 }
 async function repairHistoricalYoutubeViewsR440(db, window, metrics={}) {
-if (!window?.completed) return metrics || {};
+if (!window?.completed || metrics?.periodHours===24) return metrics || {};
 const [beforeRow,endRow]=await Promise.all([
 db.prepare(`SELECT metrics_json, created_at FROM platform_snapshots WHERE platform='youtube' AND datetime(created_at) <= datetime(?1) ORDER BY datetime(created_at) DESC LIMIT 1`).bind(window.startAt).first().catch(()=>null),
 db.prepare(`SELECT metrics_json, created_at FROM platform_snapshots WHERE platform='youtube' AND datetime(created_at) <= datetime(?1) ORDER BY datetime(created_at) DESC LIMIT 1`).bind(window.endAt).first().catch(()=>null)
@@ -14397,14 +14424,15 @@ const activityResult = await db.prepare(`
     LIMIT 200
   `).bind(window.startAt, window.endAt).all();
 const repairedMetricsR440=await repairHistoricalYoutubeViewsR440(db,window,snapshot.metrics || {});
-const exactYoutubeR467=await resolveYoutubeExactDayMetricsR467(db,window.key);
+const exactYoutubeR467=snapshot.metrics?.periodHours===24 ? null : await resolveYoutubeExactDayMetricsR467(db,window.key);
 const exactMetricsR467=applyYoutubeExactDayMetricsR467(repairedMetricsR440,exactYoutubeR467);
 return json({
 ok:true,
-period:'06:05-auto-cycle',
+period:'06:00-auto-cycle',
 windowKey:window.key,
-windowStartAt:window.startAt,
-windowEndAt:window.endAt,
+windowStartAt:exactMetricsR467.windowStartAt || window.startAt,
+windowEndAt:exactMetricsR467.windowEndAt || window.endAt,
+periodHours:exactMetricsR467.periodHours,
 summary:controlHomeSummaryFromDailyMetricsR271(exactMetricsR467),
 cityActivity:(Array.isArray(snapshot.cities) && snapshot.cities.length)
 ? snapshot.cities
@@ -14442,7 +14470,7 @@ entries.sort((a,b)=>String(b.key).localeCompare(String(a.key)));
 return json({
 ok:true,
 currentWindowKey:current.key,
-cutoffLabel:'06:05 Europe/Bratislava',
+cutoffLabel:'06:00 Europe/Bratislava',
 maxDays:45,
 entries:entries.slice(0,45)
 });
@@ -14465,19 +14493,20 @@ if(!snapshot){
 return json({ok:false,error:'archive-summary-not-found',details:'Сохранённая сводка за этот день не найдена.'},404);
 }
 const rawMetrics=(snapshot.metrics && typeof snapshot.metrics==='object')?snapshot.metrics:{};
-const repairedMetrics=await Promise.race([
+const repairedMetrics=rawMetrics.periodHours===24 ? rawMetrics : await Promise.race([
 repairHistoricalYoutubeViewsR440(db,window,rawMetrics).catch(()=>rawMetrics),
 new Promise(resolve=>setTimeout(()=>resolve(rawMetrics),1200))
 ]);
-const exactYoutubeR467=await resolveYoutubeExactDayMetricsR467(db,window.key);
+const exactYoutubeR467=rawMetrics.periodHours===24 ? null : await resolveYoutubeExactDayMetricsR467(db,window.key);
 const exactArchiveMetricsR467=applyYoutubeExactDayMetricsR467(repairedMetrics,exactYoutubeR467);
 return json({
 ok:true,
 archive:true,
-period:'06:05-auto-cycle',
+period:'06:00-auto-cycle',
 windowKey:window.key,
-windowStartAt:window.startAt,
-windowEndAt:window.endAt,
+windowStartAt:exactArchiveMetricsR467.windowStartAt || window.startAt,
+windowEndAt:exactArchiveMetricsR467.windowEndAt || window.endAt,
+periodHours:exactArchiveMetricsR467.periodHours,
 summary:controlHomeSummaryFromDailyMetricsR271(exactArchiveMetricsR467),
 cityActivity:Array.isArray(snapshot.cities)?snapshot.cities.slice(0,50):[],
 cityMapActivity:[],
@@ -14549,7 +14578,7 @@ if (requestedPushWindow) {
 if (requestedPushSnapshotId) {
 const exact = await findExactDailySummarySnapshotR366(db, requestedPushWindow, requestedPushSnapshotId);
 if (exact) {
-const exactYoutubeR467 = await resolveYoutubeExactDayMetricsR467(db, requestedPushWindow.key);
+const exactYoutubeR467 = exact.metrics?.periodHours===24 ? null : await resolveYoutubeExactDayMetricsR467(db, requestedPushWindow.key);
 const exactPushMetricsR467 = applyYoutubeExactDayMetricsR467(exact.metrics, exactYoutubeR467);
 const activityResult = await db.prepare(`
           SELECT id, type, source, audience, title, message, url,
@@ -14564,10 +14593,11 @@ const activityResult = await db.prepare(`
         `).bind(requestedPushWindow.startAt, requestedPushWindow.endAt).all();
 return json({
 ok:true,
-period:'06:05-auto-cycle',
+period:'06:00-auto-cycle',
 windowKey:requestedPushWindow.key,
-windowStartAt:requestedPushWindow.startAt,
-windowEndAt:requestedPushWindow.endAt,
+windowStartAt:exactPushMetricsR467.windowStartAt || requestedPushWindow.startAt,
+windowEndAt:exactPushMetricsR467.windowEndAt || requestedPushWindow.endAt,
+periodHours:exactPushMetricsR467.periodHours,
 summary:controlHomeSummaryFromDailyMetricsR271(exactPushMetricsR467),
 cityActivity:(Array.isArray(exact.cities) && exact.cities.length)
 ? exact.cities
@@ -14586,7 +14616,7 @@ return await handleControlHomePushSnapshotR271(db, requestedPushWindow);
 if (!forceRefresh) {
 await refreshYoutubeIdentityIfStaleR530(env,db).catch(()=>null);
 const [highWaterRowR395, pushStateRowR395, activityResultR395, cityActivityR395, cityTodayActivityR530, cityMapActivityR395, youtubeTodayR509] = await Promise.all([
-getPushState(db, `control-home-high-water-r213:${window.key}`).catch(() => null),
+getPushState(db, `control-home-high-water-r1621:${window.key}`).catch(() => null),
 getPushState(db, `daily-owner-summary-window:${window.key}`).catch(() => null),
 db.prepare(`
         SELECT id, type, source, audience, title, message, url,
@@ -14605,7 +14635,7 @@ getYoutubeCalendarTodayR509(db).catch(() => ({day:getBratislavaClock().date,view
 ]);
 const highWaterR395 = parseControlHomeHighWaterEnvelopeR394(highWaterRowR395);
 const fastSnapshotR395 = parseStoredDailySummarySnapshotR271(pushStateRowR395, window.key);
-const pushSummaryR395 = fastSnapshotR395 ? controlHomeSummaryFromDailyMetricsR271(fastSnapshotR395.metrics) : normalizeControlHomeSummaryR213({});
+const pushSummaryR395 = fastSnapshotR395?.metrics?.siteTraffic==='people' ? controlHomeSummaryFromDailyMetricsR271(fastSnapshotR395.metrics) : normalizeControlHomeSummaryR213({});
 let mergedFastSummaryR395 = mergeControlHomeSummaryR213(pushSummaryR395, highWaterR395.summary);
 const highWaterMsR395 = Date.parse(highWaterR395.updatedAt || '');
 const pushMsR395 = Date.parse(fastSnapshotR395?.sentAt || '');
@@ -14626,7 +14656,7 @@ highWaterR395.updatedAt
 );
 return json({
 ok:true,
-period:'06:05-auto-cycle',
+period:'06:00-auto-cycle',
 windowKey:window.key,
 windowStartAt:window.startAt,
 windowEndAt:window.endAt,
@@ -14650,7 +14680,7 @@ updatedAt:updatedAtR395
 });
 }
 await refreshYoutubeIdentityIfStaleR530(env,db).catch(()=>null);
-const [siteSubscribers, siteComments, siteLikes, youtubeEvents, youtubeLikeRows, youtubeSubscriberRows, releases, latestYoutubeState, activityResult, ytLatest, ytBaselineBefore, ytBaselineAfter, gaLatest, gaBaselineBefore, gaBaselineAfter, gaRollover, automationAt, automationStatus, automationSummary, siteLive, siteWindow, latestDailySummaryState, latestDailySummaryPush, latestDailySummaryLog, cityActivity, cityTodayActivityR530] = await Promise.all([
+const [siteSubscribers, siteComments, siteLikes, youtubeEvents, youtubeLikeRows, youtubeSubscriberRows, releases, latestYoutubeState, activityResult, ytLatest, ytBaselineBefore, ytBaselineAfter, gaLatest, automationAt, automationStatus, automationSummary, siteWindow, latestDailySummaryState, latestDailySummaryPush, latestDailySummaryLog, cityActivity, cityTodayActivityR530] = await Promise.all([
 db.prepare(`SELECT COUNT(*) AS total FROM push_history WHERE type='site-subscriber' AND datetime(created_at) >= datetime(?1)`).bind(window.startAt).first(),
 db.prepare(`SELECT COUNT(*) AS total FROM comments WHERE datetime(created_at) >= datetime(?1)`).bind(window.startAt).first(),
 db.prepare(`SELECT COUNT(*) AS total FROM comment_likes WHERE datetime(created_at) >= datetime(?1)`).bind(window.startAt).first(),
@@ -14677,15 +14707,9 @@ db.prepare(`SELECT metrics_json, created_at FROM platform_snapshots WHERE platfo
 db.prepare(`SELECT metrics_json, created_at FROM platform_snapshots WHERE platform='youtube' AND datetime(created_at) <= datetime(?1) ORDER BY datetime(created_at) DESC LIMIT 1`).bind(window.startAt).first(),
 db.prepare(`SELECT metrics_json, created_at FROM platform_snapshots WHERE platform='youtube' AND datetime(created_at) >= datetime(?1) AND datetime(created_at) < datetime(?2) ORDER BY datetime(created_at) ASC LIMIT 1`).bind(window.startAt, window.endAt).first(),
 db.prepare(`SELECT metrics_json, created_at FROM platform_snapshots WHERE platform='google-analytics' ORDER BY datetime(created_at) DESC LIMIT 1`).first(),
-db.prepare(`SELECT metrics_json, created_at FROM platform_snapshots WHERE platform='google-analytics' AND datetime(created_at) <= datetime(?1) ORDER BY datetime(created_at) DESC LIMIT 1`).bind(window.startAt).first(),
-db.prepare(`SELECT metrics_json, created_at FROM platform_snapshots WHERE platform='google-analytics' AND datetime(created_at) >= datetime(?1) AND datetime(created_at) < datetime(?2) ORDER BY datetime(created_at) ASC LIMIT 1`).bind(window.startAt, window.endAt).first(),
-window.crossesMidnight
-? db.prepare(`SELECT metrics_json, created_at FROM platform_snapshots WHERE platform='google-analytics' AND datetime(created_at) <= datetime(?1) AND datetime(created_at) >= datetime(?2) ORDER BY datetime(created_at) DESC LIMIT 1`).bind(window.midnightAt, window.startAt).first()
-: Promise.resolve(null),
 getPushState(db, 'automation-last-check-at'),
 getPushState(db, 'automation-last-check-status'),
 getPushState(db, 'automation-last-check-summary'),
-getSiteLiveMetrics(db),
 getSiteWindowMetrics(db, window.startAt),
 getPushState(db, 'daily-owner-summary-last-metrics'),
 db.prepare(`
@@ -14709,13 +14733,9 @@ collectDailyCityActivityR370(db, window),
 collectCalendarDayCityActivityR530(db).catch(()=>[])
 ]);
 const ytBaseline = ytBaselineBefore || ytBaselineAfter;
-const gaBaseline = gaBaselineBefore || gaBaselineAfter;
 let ytNow = parseSnapshotMetrics(ytLatest);
 ytNow = await mergeYoutubeCurrentCountsR440(db, ytNow, ytLatest?.created_at || '', window);
 const ytStart = parseSnapshotMetrics(ytBaseline);
-const gaStart = { ...parseSnapshotMetrics(gaBaseline), __snapshotFound:Boolean(gaBaseline) };
-const gaBeforeMidnight = parseSnapshotMetrics(gaRollover);
-let gaNow = mergeGoogleWithSiteLive(parseSnapshotMetrics(gaLatest), siteLive);
 const youtubeCountries = normalizeDailyCountryRows(ytNow?.studio?.countries || []);
 const youtubeDailyCountries = normalizeDailyCountryRows(ytNow?.studio?.dailyCountries || [])
 .map(item => ({ ...item, delta:item.value }));
@@ -14744,8 +14764,8 @@ const liveCountryDeltas = youtubeDailyCountries.slice(0,4);
 const pushCountryDeltas = Array.isArray(pushMetrics?.countryDeltas) ? pushMetrics.countryDeltas.slice(0,4) : [];
 const summarySource = Object.keys(pushMetrics).length ? 'push-merged' : 'live';
 const liveSummaryR213 = normalizeControlHomeSummaryR213({
-websiteUsers:Math.max(Number(siteWindow?.users || 0),googleSummaryWindowMetric(gaNow, gaStart, gaBeforeMidnight, window, 'activeUsers'),dailyMetric(pushMetrics,'siteUsers')),
-websiteViews:Math.max(Number(siteWindow?.views || 0),googleSummaryWindowMetric(gaNow, gaStart, gaBeforeMidnight, window, 'screenPageViews'),dailyMetric(pushMetrics,'siteViews')),
+websiteUsers:Number(siteWindow?.users || 0),
+websiteViews:Number(siteWindow?.views || 0),
 siteSubscribers:Math.max(Number(siteSubscribers?.total || 0),dailyMetric(pushMetrics,'siteSubscribers')),
 siteComments:Math.max(Number(siteComments?.total || 0),dailyMetric(pushMetrics,'siteComments')),
 siteLikes:Math.max(Number(siteLikes?.total || 0),dailyMetric(pushMetrics,'siteLikes')),
@@ -14761,7 +14781,7 @@ countryDate:ytNow?.studio?.dailyDate || pushMetrics?.countryDate || ''
 });
 const cityMapActivityR395 = await collectMapCityActivity30dR395(db).catch(() => []);
 const updateTimesR396 = await getControlSummaryUpdateTimesR396(db, window.key);
-const highWaterKeyR213 = `control-home-high-water-r213:${window.key}`;
+const highWaterKeyR213 = `control-home-high-water-r1621:${window.key}`;
 const previousHighWaterRowR213 = await getPushState(db, highWaterKeyR213).catch(() => null);
 const previousHighWaterR213 = parseControlHomeHighWaterR213(previousHighWaterRowR213);
 let summaryR213 = mergeControlHomeSummaryR213(previousHighWaterR213, liveSummaryR213);
@@ -14787,7 +14807,7 @@ gaLatest?.created_at || ''
 const youtubeTodayR509=await getYoutubeCalendarTodayR509(db).catch(() => ({day:getBratislavaClock().date,views:null,subscribers:null,likes:null,comments:null,source:'error'}));
 return json({
 ok:true,
-period:'06:05-auto-cycle',
+period:'06:00-auto-cycle',
 windowKey:window.key,
 windowStartAt:window.startAt,
 windowEndAt:window.endAt,
