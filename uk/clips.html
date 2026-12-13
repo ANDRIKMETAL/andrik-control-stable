@@ -1,13 +1,73 @@
-<!DOCTYPE html>
-<html lang="uk"><head>
-<meta charset="utf-8"/><meta content="width=device-width,initial-scale=1,viewport-fit=cover" name="viewport"/><meta content="#03070b" name="theme-color"/>
-<title>Кліпи ANDRIK</title><meta name="description" content="Дивись прямо на сайті — незалежно від YouTube. Офіційні відео ANDRIK надходять із R2 та підтримують швидке перемотування."/><meta name="robots" content="index,follow"/>
-<link href="/favicon.ico" rel="icon"/><link rel="preconnect" href="https://music.andrikmetal.com" crossorigin/><link rel="dns-prefetch" href="//music.andrikmetal.com"/><link href="/assets/v50-26.css?v=52.03" rel="stylesheet"/><link href="/assets/albums-r447.css?v=55.00-r447" rel="stylesheet"/><link href="/assets/clips-r557.css?v=55.00-r557" rel="stylesheet"/>
-<link href="/assets/clips-r965.css?v=55.00-r970" rel="stylesheet"/>
-</head><body class="clips-page-r483">
-<header class="albums-page-top-r446"><div class="albums-page-top-inner-r446"><a class="albums-page-home-r446" href="/uk/">← Головна</a><strong class="albums-page-brand-r446">ANDRIK</strong><nav aria-label="Language" class="albums-page-langs-r446"><a class="albums-page-lang-r446" href="/clips.html">RU</a><a class="albums-page-lang-r446 is-active" href="/uk/clips.html">UA</a><a class="albums-page-lang-r446" href="/sk/clips.html">SK</a><a class="albums-page-lang-r446" href="/en/clips.html">EN</a></nav></div></header>
-<main><section class="clips-hero-r483"><div class="wrap"><span class="eyeline">ВІДЕОТЕКА ANDRIK · R2</span><h1>КЛІПИ</h1><p>Дивись прямо на сайті — незалежно від YouTube. Офіційні відео ANDRIK надходять із R2 та підтримують швидке перемотування.</p></div></section>
-<section class="clips-library-r483"><div class="wrap" data-clips-r965><div class="clips-r965-status">Завантажуємо всі повні кліпи з R2…</div></div></section></main>
-<script defer src="/assets/app-links-v50.js?v=55.00-r610"></script>
-<script defer src="/assets/clips-r965.js?v=55.00-r970"></script>
-</body></html>
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#090a0d">
+  <title>Кліпи ANDRIK — дивитися й завантажити</title>
+  <meta name="description" content="Дивись офіційні кліпи ANDRIK, обирай за короткими прев’ю та завантажуй повні відео у форматі MP4.">
+  <link rel="icon" href="/favicon.ico">
+  <link rel="stylesheet" href="/assets/clips-r1625.css">
+  <script defer src="/assets/clips-r1625.js"></script>
+</head>
+<body>
+  <a class="skip" href="#library">До списку кліпів</a>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="/uk/" aria-label="ANDRIK — Головна">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+        <svg aria-hidden="true" viewBox="0 0 48 32" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1 16Q24 -7 47 16Q24 39 1 16Z"/><circle cx="24" cy="16" r="9"/><path d="M24 10L27 16L24 22L21 16Z" fill="currentColor"/><path d="M24 0v5m0 22v5M14 2l2 4m16 0 2-4M14 30l2-4m16 0 2 4"/></svg>ANDRIK
+      </a>
+      <nav aria-label="Мова">
+        <a href="/clips.html" lang="ru" hreflang="ru">RU</a>
+        <a href="/uk/clips.html" lang="uk" hreflang="uk" aria-current="page">UA</a>
+        <a href="/sk/clips.html" lang="sk" hreflang="sk">SK</a>
+        <a href="/en/clips.html" lang="en" hreflang="en">EN</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap" id="library">
+    <div class="tools">
+      <h1>Кліпи</h1>
+      <span id="count"></span>
+      <label class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+        <input type="search" id="filter" aria-label="Знайти кліп" placeholder="Знайти кліп" autocomplete="off">
+      </label>
+    </div>
+    <noscript>Для перегляду кліпів увімкни JavaScript.</noscript>
+    <div id="status" role="status">Завантажуємо кліпи…</div>
+    <div id="clips"></div>
+  </main>
+  <template id="card">
+    <article>
+      <button class="watch" type="button">
+        <span class="poster"><span class="duration"></span></span>
+        <span class="title"></span>
+      </button>
+      <div class="actions">
+        <button class="preview" type="button" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path class="play" fill="currentColor" stroke="none" d="M9.5 8v8l6.5-4Z"/><path class="stop" d="M10 9v6m4-6v6"/></svg>
+          <span></span>
+        </button>
+        <a class="download">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+        </a>
+      </div>
+    </article>
+  </template>
+  <dialog aria-labelledby="playing">
+    <div class="player">
+      <div class="caption">
+        <h2 id="playing"></h2>
+        <button id="close" type="button" aria-label="Закрити" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button>
+      </div>
+      <video controls playsinline preload="none"></video>
+      <div class="options">
+        <span role="status" id="message"></span>
+        <a id="save">Завантажити MP4</a>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>
