@@ -24,6 +24,10 @@
   let current = null;
   let pairTimer;
   let staleTimer;
+  let mediaTimer;
+  let youtubeTimer;
+  let youtubeRequest;
+  const clock = time => new Date(time).toLocaleTimeString('ru-RU');
 
   function size(bytes) {
     if (bytes >= 1024 ** 3) return `${formatNumber.format(bytes / 1024 ** 3)} ГБ`;
@@ -66,19 +70,76 @@
     setText('pair-message', message);
   }
 
+  function showMedia(media) {
+    clearTimeout(mediaTimer);
+    for (const [id, label] of [['audio', 'Аудиоданные'], ['video', 'Кадры']]) {
+      if (media?.[id] === 'moving') metric(id, 'Идёт', label + ' поступают', 'good');
+      else if (media?.[id] === 'stalled') metric(id, 'Пауза', `Без изменений за ${media.interval} с`, 'warn');
+      else metric(id, 'Нет данных', media ? 'Нужны два замера' : 'Нет свежего замера');
+    }
+    const transport = byId('transport');
+    const lanes = media?.connections != null && media.expected > 0;
+    const warning = media?.transport === false || (lanes && media.connections < media.expected);
+    transport.dataset.tone = warning ? 'warn' : '';
+    transport.textContent = !media ? 'Передача с VPS пока не подтверждена' : [
+      'VPS · ' + clock(media.at),
+      lanes ? `соединений ${media.connections} из ${media.expected}` : '',
+      media.transport === false ? 'сбой передачи' : ''
+    ].filter(Boolean).join(' · ');
+    if (media) mediaTimer = setTimeout(() => {
+      if (current) current.media = null;
+      showMedia(null);
+      if (current && !document.hidden) refresh();
+    }, Math.max(0, 75000 - media.ageMs));
+  }
+
   function showRadio(report, fresh) {
     const state = report.services['andrik-radio.service'];
-    if (state === 'active') {
-      const signal = {
-      ok:['Сигнал есть', 'Локальный выход радио активен', 'good'],
-        'not-ready':['Нет сигнала', 'Служба запущена. Локальный выход не готов.', 'warn'],
-        unavailable:['Нет статуса', 'Локальная проверка сигнала недоступна', 'warn']
-      }[report.radioSignal] || ['Служба запущена', 'Нет данных о сигнале', 'warn'];
-      metric('radio', signal[0], signal[1], fresh ? signal[2] : '');
-    } else {
-      const status = { inactive:'Выключено', failed:'Сбой', missing:'Служба отсутствует' };
-      metric('radio', status[state] || unitState[state] || '—', 'Состояние службы',
-        fresh && state === 'failed' ? 'bad' : '');
+    const local = {
+      ok:'Локальный выход готов',
+      'not-ready':'Готовность локального выхода не подтверждена',
+      unavailable:'Нет ответа от локальной проверки'
+    }[report.radioSignal];
+    const active = state === 'active';
+    metric('radio', unitState[state] || 'Нет данных', active ? local || 'Проверяем выход' : 'Состояние на VPS',
+      !fresh ? '' : state === 'failed' ? 'bad' : active && report.radioSignal === 'ok' ? 'good' : '');
+    showMedia(report.media);
+  }
+
+  // This check is independent of the local /status flag and the VPS counters.
+  function showYoutube(value, detail, tone = '') {
+    setText('broadcast-state', value);
+    byId('broadcast-state').dataset.tone = tone;
+    setText('broadcast-detail', detail);
+  }
+
+  async function checkYoutube(report) {
+    const controller = new AbortController();
+    youtubeRequest = controller;
+    const timeout = setTimeout(() => controller.abort(), 12000);
+    showYoutube('Проверяем…', 'Уточняем статус трансляции');
+    try {
+      const response = await fetch('/api/public/youtube-live-target', {
+        headers:{accept:'application/json'}, cache:'no-store', signal:controller.signal
+      });
+      const result = await response.json();
+      if (report !== current) return;
+      if (!response.ok || !result?.ok) throw Error('unavailable');
+      const ended = Boolean(result.actualEndTime) || result.lifeCycleStatus === 'complete';
+      const live = !ended && result.videoId && result.broadcastLive === true && result.lifeCycleStatus === 'live';
+      const state = ended ? 'Завершён' : live ? 'В эфире' : result.lifeCycleStatus === 'upcoming' ? 'Ожидается' : 'Нет подтверждения';
+      report.youtube = { status:state, checkedAt:Date.now() };
+      showYoutube(state, live ? 'YouTube подтвердил эфир в ' + clock(report.youtube.checkedAt) :
+        ended ? 'YouTube сообщил о завершении трансляции' : 'Площадка пока не подтвердила эфир', live ? 'good' : 'warn');
+      youtubeTimer = setTimeout(() => {
+        if (report !== current) return;
+        report.youtube = null;
+        showYoutube('Нет данных', 'Статус YouTube устарел');
+      }, 90000);
+    } catch {
+      if (report === current) showYoutube('Нет данных', 'YouTube не ответил. Данные VPS показаны отдельно.');
+    } finally {
+      clearTimeout(timeout);
     }
   }
 
@@ -104,8 +165,15 @@
     for (const [unit, state] of Object.entries(report.services)) {
       if (state === 'failed') issues.push(`Сбой службы «${units[unit]}». Посмотри журнал командой sudo journalctl -u ${unit} -n 30 --no-pager`);
     }
-    if (report.services['andrik-radio.service'] === 'active' && report.radioSignal !== 'ok') {
-      issues.push('Служба радио активна, но локальный статус не подтвердил сигнал. Если эфир должен идти, проверь журнал радио и выход на площадке.');
+    const media = report.media;
+    const sending = media?.audio === 'moving' && media.video === 'moving' && media.transport === true;
+    if (media?.transport === false || (media?.expected > 0 && media.connections === 0)) {
+      issues.push('VPS сообщил о сбое передачи. Проверь соединение и статус трансляции на YouTube.');
+    } else if (media?.audio === 'stalled' || media?.video === 'stalled') {
+      issues.push('Один из счётчиков передачи не меняется. Проверь звук и изображение в плеере.');
+    } else if (report.services['andrik-radio.service'] === 'active' && report.radioSignal !== 'ok' &&
+               !(sending && media.at >= report.sampledAt)) {
+      issues.push('Локальная проверка не подтвердила готовность радио. Сверь время замера с показателями звука, видео и YouTube.');
     }
     if (report.ffmpeg?.zombies) issues.push('Найдены завершившиеся процессы FFmpeg в состоянии zombie. Проверь родительский процесс.');
     if (report.temporary?.files) issues.push('Найдены старые временные файлы. Проверь, используются ли они, перед ручной очисткой.');
@@ -115,8 +183,15 @@
     return issues.length ? issues : ['В проверенных показателях отклонений нет.'];
   }
 
-  function render(data) {
+  function clearTimers() {
     clearTimeout(staleTimer);
+    clearTimeout(mediaTimer);
+    clearTimeout(youtubeTimer);
+    youtubeRequest?.abort();
+  }
+
+  function render(data) {
+    clearTimers();
     const report = data.report;
     const fresh = data.state === 'fresh';
     const statuses = {
@@ -131,7 +206,7 @@
     current = report ? { ...report, state:data.state } : null;
     if (!report) return;
     if (fresh) {
-      staleTimer = setTimeout(() => render({ state:'stale', report }), Math.max(0, 300000 - (data.ageMs ?? 0)));
+      staleTimer = setTimeout(() => render({ state:'stale', report:{ ...report, media:null } }), Math.max(0, 300000 - (data.ageMs ?? 0)));
     }
     setText('last-sample', `Последний замер · ${formatDate.format(report.sampledAt)}`);
     const diskDetail = report.radioDisk ? `${capacity(report.disk)} · Диск радио ${percent(report.radioDisk.usedPct)}` : capacity(report.disk);
@@ -141,6 +216,7 @@
     metric('cpu', percent(report.cpuPercent), report.cpuPercent === null ? 'Нет данных' : ('5/15/60 мин: ' + ['5m','15m','60m'].map(k => report.cpuHistory?.[k] ? percent(report.cpuHistory[k].average) : '—').join(' / ')),
       fresh && (cpuWarning(report) || report.cpuPercent >= 90) ? 'warn' : '');
     showRadio(report, fresh);
+    checkYoutube(current);
     const ffmpeg = report.ffmpeg;
     metric('ffmpeg', ffmpeg ? String(ffmpeg.running) : '—', ffmpeg
       ? `Живых процессов${ffmpeg.radio === null ? '' : ` · В службе радио ${ffmpeg.radio}`}${ffmpeg.zombies ? ` · Zombie ${ffmpeg.zombies}` : ''}`
@@ -180,7 +256,7 @@
       render(data);
     } catch (error) {
       if (error.status === 401) {
-        clearTimeout(staleTimer);
+        clearTimers();
         byId('login').hidden = false;
         byId('setup').hidden = true;
         byId('measurements').hidden = true;
@@ -190,7 +266,7 @@
         connection('Для просмотра отчёта войди как владелец.', 'warn');
       } else {
         if (current) {
-          render({ state:'stale', report:current });
+          render({ state:'stale', report:{ ...current, media:null, youtube:null } });
         }
         const message = error.status === 404 ? 'API GUARD появится после публикации R1531.'
           : 'Не удалось получить данные из контрольки. Попробуй обновить.';

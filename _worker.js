@@ -21388,6 +21388,7 @@ const versionChanged=incomingVersion!==String(agent.version||'');
 if(heartbeatDue||statusChanged||versionChanged){
 agent.lastSeen=nowIso;
 agent.version=incomingVersion;
+agent.guardSample = nextGuardSample(agent.guardSample, incomingStatus, nowMs);
 if(incomingStatus)agent.status=incomingStatus;
 await setPushState(db,RADIO_REMOTE_R627.agentKey,JSON.stringify(agent));
 }
@@ -21914,20 +21915,49 @@ const BACKGROUND_INTERVAL_R1539=6*3600000, BACKGROUND_RETRY_R1539=15*60000;
 function backgroundDueR1539(row,now){
  return !row || now-row.checkedAt >= (['error','running'].includes(row.status)?BACKGROUND_RETRY_R1539:BACKGROUND_INTERVAL_R1539);
 }
-async function socialSnapshotReport(db,now){
-   // Read-only SOCIAL scan: do not run DDL on every background check.
-   const platforms=[['youtube','youtube'],['instagram','instagram'],['tiktok','tiktok'],['site','google-analytics']];
-   const records=[];const issues=[];
-   for(const [label,key] of platforms){
-     let row=null;
-     try { row=await db.prepare(`SELECT created_at FROM platform_snapshots WHERE platform=? ORDER BY created_at DESC LIMIT 1`).bind(key).first(); }
-     catch(error) { if(!/no such table|no such column/i.test(String(error?.message||'')))throw error; }
-     const timestamp=Date.parse(row?.created_at||'');
-     const ageHours=Number.isFinite(timestamp)?Math.max(0,(now-timestamp)/3600000):null;
-     records.push({platform:label,updatedAt:row?.created_at||null,ageHours});
-     if(ageHours===null||ageHours>48)issues.push({id:'social-stale-'+label,title:'Проверить аналитику '+label,detail:ageHours===null?'Сохранённых данных нет':'Последний снимок старше 48 часов'});
-   }
-   return {platforms:records,issues};
+async function socialSnapshotReport(db, now) {
+  // Read only indexed timestamps. An unreadable provider must not hide the other three.
+  const sources = [
+    ['youtube', 'YouTube', ['youtube']],
+    ['instagram', 'Instagram', ['instagram']],
+    ['tiktok', 'TikTok', ['tiktok-production', 'tiktok-sandbox', 'tiktok']],
+    ['site', 'Сайт', ['google-analytics']]
+  ];
+  const platforms = await Promise.all(sources.map(async ([platform, , keys]) => {
+    const item = { platform, updatedAt:null, ageHours:null };
+    let latest = null;
+    let failed = false;
+    for (const key of keys) {
+      try {
+        const row = await db.prepare(`SELECT created_at FROM platform_snapshots WHERE platform=? ORDER BY created_at DESC LIMIT 1`).bind(key).first();
+        if (!row) continue;
+        // SQLite datetime('now') returns UTC without an explicit time zone.
+        const date = String(row.created_at || '').replace(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)$/, '$1T$2Z');
+        const timestamp = Date.parse(date);
+        if (!Number.isFinite(timestamp)) { failed = true; continue; }
+        if (!latest || timestamp > latest.timestamp) latest = { timestamp, key };
+      } catch {
+        failed = true;
+      }
+    }
+    if (!latest) {
+      if (failed) return { ...item, unavailable:true, problem:'Не удалось прочитать дату записи' };
+      return { ...item, problem:'Сохранённых данных нет' };
+    }
+    item.updatedAt = new Date(latest.timestamp).toISOString();
+    item.ageHours = Math.max(0, (now - latest.timestamp) / 3600000);
+    if (platform === 'tiktok') item.mode = latest.key.split('-')[1] || '';
+    if (item.ageHours > 48) item.problem = 'Последняя запись старше 48 часов';
+    else if (failed) item.problem = 'Проверены не все источники TikTok';
+    return item;
+  }));
+  const issues = platforms.flatMap((item, index) => item.problem ? [{
+    id:'social-stale-' + item.platform, title:'Проверить аналитику ' + sources[index][1], detail:item.problem
+  }] : []);
+  if (platforms.every(item => item.unavailable)) {
+    return { platforms, issues, error:'Не удалось прочитать сохранённую аналитику' };
+  }
+  return { platforms, issues };
 }
 async function runBackgroundR1539(env,force=false){
  if(!env.COMMENTS_DB)return;
@@ -22120,7 +22150,9 @@ function managerTasksR1533(sources) {
   const urgent = (fromWatch && !healthy && !(newerGuard && guard.radioSignal === 'ok' && watchCanBeVerifiedByGuard)) ||
     (useGuard && guardRadio === 'failed');
   const agents = useGuard && useWatch ? ['guard', 'watch'] : [fromWatch ? 'watch' : 'guard'];
-  let evidence = WATCH_ISSUES_R1532[issue] + '.';
+  let evidence = !fromWatch && guardRadio === 'active'
+    ? 'GUARD не подтвердил готовность локального выхода. Сверь передачу звука и видео со статусом YouTube.'
+    : WATCH_ISSUES_R1532[issue] + '.';
   if (fromWatch && watch.current) evidence += ` Текущий материал по WATCH — «${watch.current.title}».`;
   if (healthy) evidence += ' По WATCH локальный сигнал сейчас есть.';
   if (useGuard && useWatch) evidence += guardRadio === 'failed' ? ' GUARD также видит сбой службы.'
@@ -22351,6 +22383,47 @@ async function handleAgentReportRouteR1532(request, env, ctx, agent, action) {
   return enrollAgentR1532(request, env, agent);
 }
 
+// Compare two actual reports from the same encoder. A running process alone says
+// nothing about progress, and a reset or short transition is not evidence of a stall.
+const GUARD_MEDIA_TTL = 75000;
+function nextGuardSample(previous, status, now) {
+  if (!status) return null;
+  const runtime = status.runtimeMetricsR1160K || {};
+  const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  const sample = {
+    at:now, pid:count(runtime.publisherPid), bytes:count(runtime.audioBytesSubmitted),
+    frames:count(runtime.actualVideoFramesSubmitted)
+  };
+  const elapsed = now - previous?.at;
+  if (sample.pid && sample.pid === previous?.pid && elapsed >= 0 && elapsed < GUARD_MEDIA_TTL) {
+    // Rapid metadata changes may trigger several writes within a second.
+    if (elapsed < 5000) return previous;
+    const progress = key => {
+      if (sample[key] == null || previous[key] == null || sample[key] < previous[key]) return 'unknown';
+      if (sample[key] > previous[key]) return 'moving';
+      return elapsed >= 15000 ? 'stalled' : 'unknown';
+    };
+    sample.audio = progress('bytes');
+    sample.video = progress('frames');
+    sample.interval = Math.round(elapsed / 1000);
+  }
+  return sample;
+}
+
+async function guardMediaStatus(db, now) {
+  const agent = parseStateValueR627(await getPushState(db, RADIO_REMOTE_R627.agentKey));
+  const sample = agent?.guardSample;
+  const status = agent?.status;
+  if (!sample || !status || now < sample.at || now - sample.at >= GUARD_MEDIA_TTL) return null;
+  return {
+    at:sample.at, ageMs:now - sample.at, interval:sample.interval,
+    audio:sample.audio || 'unknown', video:sample.video || 'unknown',
+    transport:typeof status.transportHealthy === 'boolean' ? status.transportHealthy : null,
+    connections:Number.isInteger(status.rtmpsEstablishedConnectionsR792) ? status.rtmpsEstablishedConnectionsR792 : null,
+    expected:Number.isInteger(status.rtmpsExpectedConnectionsR792) ? status.rtmpsExpectedConnectionsR792 : null
+  };
+}
+
 async function handleAgentControlR1532(request, env, agent, action) {
   if (!adminAuthorized(request, env)) return json({ ok:false, error:'unauthorized' }, 401);
   if ((action === 'pair' || action === 'test') && request.method === 'POST') {
@@ -22365,7 +22438,11 @@ async function handleAgentControlR1532(request, env, agent, action) {
   const version = agent === 'watch' ? 'R1532' : 'R1531';
   const row = await readAgentRowR1532(requireDb(env).prepare(`SELECT token_hash IS NOT NULL AS paired,
     report_json, sampled_at, received_at FROM ${table} WHERE id = 1`));
-  return json({ ok:true, version, ...agentSnapshotR1533(row, agent, Date.now()) });
+  const snapshot = agentSnapshotR1533(row, agent, Date.now());
+  if (agent === 'guard' && snapshot.report) {
+    snapshot.report.media = await guardMediaStatus(env.COMMENTS_DB, Date.now()).catch(() => null);
+  }
+  return json({ ok:true, version, ...snapshot });
 }
 
 async function routeApi(request, env, ctx) {
@@ -22620,7 +22697,8 @@ if (path === '/api/control/google-analytics' && request.method === 'GET') return
 if (path === '/api/control/google-devices' && request.method === 'GET') return await handleControlGoogleDevicesR544(request, env);
 if (path === '/api/control/social-snapshots' && request.method === 'GET') {
   if (!adminAuthorized(request, env)) return json({ok:false,error:'unauthorized'},401);
-  return json({ok:true,...await socialSnapshotReport(requireDb(env),Date.now())});
+  const checkedAt = Date.now();
+  return json({ok:true,checkedAt,...await socialSnapshotReport(requireDb(env),checkedAt)});
 }
 if (path === '/api/control/social-overview' && request.method === 'GET') return await handleControlSocialOverviewR487(request, env);
 if (path === '/api/control/ecosystem-map' && request.method === 'GET') return await handleControlEcosystemMap(request, env);
