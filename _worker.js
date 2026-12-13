@@ -18927,9 +18927,8 @@ musicListCoverObjectsR1162(bucket)
 ]);
 return {objects:[...singles.objects,...covers.objects],rounds:Number(singles.rounds||0)+Number(covers.rounds||0)};
 }
-// Withdraw only these single editions from the public catalogue. Keep the
-// source objects available in R2 for album production and the owner's library.
-const ALBUM_RESERVED_SINGLES_R1623 = new Set([
+// Hide only these releases in the public singles catalogue. Keep R2 files, albums and covers intact.
+const hiddenSingleKeysR1623 = new Set([
   'singles/nothing_to_prove.mp3',
   'singles/still_the_same.mp3',
   'singles/beneath_the_skin.mp3',
@@ -18940,8 +18939,7 @@ async function handleMusicSinglesListR316(request, env) {
 const bucket=getMusicBucketR314(env); if(!bucket) return json({ok:false,error:'music-bucket-not-configured'},503);
 const listed=await musicListPublicReleaseObjectsR1162(bucket);
 const tracks0=listed.objects.map(musicSingleTrackR1028);
-const publicCandidates=tracks0.filter(track=>!ALBUM_RESERVED_SINGLES_R1623.has(track.key));
-const {kept,duplicates}=musicDedupeSingleTracksR1028(publicCandidates);
+const {kept,duplicates}=musicDedupeSingleTracksR1028(tracks0.filter(track=>!hiddenSingleKeysR1623.has(track.key)));
 const silentAlbumDuplicates=kept.filter(track=>track.releaseType!=='cover'&&silentCanonicalNumberR1159(track?.title||track?.name)>0);
 const beyondAlbumDuplicates=kept.filter(track=>track.releaseType!=='cover'&&beyondSingleRemovalNumberR1159D(track?.title||track?.name)>0);
 const publicReleases=kept.filter(track=>
@@ -18953,7 +18951,7 @@ beyondSingleRemovalNumberR1159D(track?.title||track?.name)===0
 const tracks=publicReleases.map(({normalizedTitleR1028,...track})=>track);
 return json({
 ok:true,
-version:'R1623-PUBLIC-SINGLES',
+version:'R1162-SINGLES+COVERS-SEPARATE-R2',
 generatedAt:new Date().toISOString(),
 scannedObjects:tracks0.length,
 scanPages:listed.rounds,

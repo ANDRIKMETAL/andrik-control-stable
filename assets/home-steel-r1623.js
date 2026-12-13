@@ -43,54 +43,62 @@
 
   const video = $('#homeHeroVideo');
   const motion = $('#heroMotionToggle');
+  const portrait = $('.h-hero-media img');
+  const still = portrait.src;
+  const animated = '/assets/lyra-loop-r1623.webp';
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  // Start muted inline, including on mobile data. An explicit pause always
-  // wins over readiness events, visibility changes and gesture retries.
-  let wantsMotion = !reduced.matches;
+  let animate = !reduced.matches;
   let heroVisible = true;
-  let awaitingGesture = false;
+  let useImage = false;
 
   function motionState() {
+    const playing = useImage ? portrait.src !== still : !video.paused;
     motion.hidden = false;
-    motion.classList.toggle('playing', !video.paused);
-    motion.setAttribute('aria-label', video.paused ? motion.dataset.playLabel : motion.dataset.pauseLabel);
+    motion.classList.toggle('playing', playing);
+    motion.setAttribute('aria-label', playing ? motion.dataset.pauseLabel : motion.dataset.playLabel);
+  }
+  function shouldPlay() {
+    return animate && heroVisible && !document.hidden;
+  }
+  // Some mobile browsers block even muted autoplay in low-power mode.
+  function fallback() {
+    if (!shouldPlay() || useImage) return;
+    useImage = true;
+    video.autoplay = false;
+    video.pause();
+    video.hidden = true;
+    portrait.src = animated;
+    motionState();
   }
   function syncMotion() {
-    video.autoplay = wantsMotion && heroVisible && !document.hidden;
-    if (document.hidden || !heroVisible || !wantsMotion) {
+    video.autoplay = shouldPlay() && !useImage;
+    if (useImage) {
+      portrait.src = shouldPlay() ? animated : still;
+    } else if (!shouldPlay()) {
       video.pause();
-      motionState();
-      return;
+    } else {
+      video.muted = true;
+      video.play().catch(fallback);
     }
-    if (!video.paused) { motionState(); return; }
-    video.defaultMuted = video.muted = video.playsInline = true;
-    video.play().catch(error => {
-      if (error.name === 'NotAllowedError') awaitingGesture = true;
-      motionState();
-    });
-  }
-  function retryOnInput(event) {
-    if (awaitingGesture && wantsMotion && !motion.contains(event.target)) syncMotion();
+    motionState();
   }
   video.addEventListener('playing', () => {
-    awaitingGesture = false;
     video.classList.add('is-ready');
     motionState();
   });
-  video.addEventListener('pause', motionState);
-  video.addEventListener('canplay', syncMotion);
+  video.addEventListener('pause', () => {
+    if (shouldPlay() && video.paused) fallback();
+    motionState();
+  });
+  video.addEventListener('error', fallback);
   motion.addEventListener('click', () => {
-    wantsMotion = video.paused;
-    awaitingGesture = false;
+    animate = !animate;
     syncMotion();
   });
-  document.addEventListener('touchend', retryOnInput, {capture: true, passive: true});
-  document.addEventListener('click', retryOnInput, true);
-  document.addEventListener('keydown', retryOnInput, true);
+
   reduced.addEventListener?.('change', () => {
-    if (reduced.matches) { wantsMotion = false; syncMotion(); }
+    if (reduced.matches) { animate = false; syncMotion(); }
   });
-  if (video.readyState >= 2 && !video.paused && wantsMotion) video.classList.add('is-ready');
   syncMotion();
 
   // One audio element for the entire page, including native seeking and volume.
@@ -295,8 +303,8 @@
   gameToggle.addEventListener('click', () => setGameMotion(!gameToggle.classList.contains('playing')));
   reduced.addEventListener?.('change', () => setGameMotion(!reduced.matches));
   document.addEventListener('visibilitychange', syncMotion);
-  window.addEventListener('pageshow', syncMotion);
-  window.addEventListener('pagehide', () => video.pause());
+  window.addEventListener('pageshow', () => { heroVisible = $('.h-hero').getBoundingClientRect().bottom > 0; syncMotion(); });
+  window.addEventListener('pagehide', () => { heroVisible = false; video.pause(); });
   loadPremiere();
   loadArt();
   watch(radio, loadRadio, 30000);
