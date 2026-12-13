@@ -99,7 +99,7 @@ async function launch3DChapter(id,fresh=false){
  game.hold();game.clearInput();game.sound(false);
  portraitActive=true;activeBonus=false;document.body.classList.remove('menu-open');
  try{
-  const url=[2,3,4,5].includes(id)?'./worlds-3d-r1308.js?v=qa-r1615-1':id===1?'./city-3d-r1308.js?v=qa-r1615-1':'./portrait-r1308.js?v=qa-r1615-1';
+  const url=[2,3,4,5].includes(id)?'./worlds-3d-r1308.js?v=blocks-1':id===1?'./city-3d-r1308.js?v=qa-r1615-1':'./portrait-r1308.js?v=qa-r1615-1';
   const {launchPortrait}=await import(url);
   activeChapter=launchPortrait({world:id,fresh,ruins:id===6,onWin:()=>completeCampaign(id),
     onExit(){returnToChapters();},
@@ -157,7 +157,7 @@ function primaryAction(){
  selectCampaign(next,false);
 }
 const names={1:'STREETS · ГОРОД СНА',portrait:'PORTRAIT · ПОРТРЕТ',6:'RUINS · РУИНЫ ЭПОХ',2:'OCEAN · ОКЕАН',3:'SPACE · КОСМОС',4:'TOWER · БАШНЯ',5:'BLOCKS · БЛОКИ'};
-const descriptions={1:'Улицы · враги, босс, мотоциклетная погоня',portrait:'Зеркала · тайны памяти и живые картины',6:'Руины · двойной прыжок и Хранитель эпох',2:'Океан · 3D-причалы, маяки и прилив',3:'Космос · 3D-станции, реакторы и низкая гравитация',4:'Башня · винтовой 3D-подъём и уступы',5:'Блоки · 3D-арена, код плит и падающие фигуры'};
+const descriptions={1:'Улицы · враги, босс, мотоциклетная погоня',portrait:'Зеркала · тайны памяти и живые картины',6:'Руины · двойной прыжок и Хранитель эпох',2:'Океан · 3D-причалы, маяки и прилив',3:'Космос · 3D-станции, реакторы и низкая гравитация',4:'Башня · винтовой 3D-подъём и уступы',5:'Блоки · музыкальные мосты, развилка и Архитектор'};
 const cinematicArt={fight:'/assets/lira-fight.webp',jump:'/assets/lira-jump.webp',guitar:'/assets/lira-guitar.webp',chain:'/assets/lira-chain.webp'};
 const el=id=>document.getElementById(id);
 // R1445: the HTML cover hands off directly to the title menu; no timed second popup.
