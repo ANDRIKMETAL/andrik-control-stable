@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="robots" content="noindex,nofollow">
   <meta name="theme-color" content="#06101c">
-  <meta name="andrik-control-release" content="R1540">
+  <meta name="andrik-control-release" content="R1619">
   <title>AI Агенты · ANDRIK</title>
-  <link rel="stylesheet" href="/assets/ai-agents-r1531.css?v=r1534">
+  <link rel="stylesheet" href="/assets/ai-agents-r1531.css?v=r1619">
   <script defer src="/assets/owner-session-r197.js?v=55.00-r197"></script>
-  <script defer src="/assets/ai-agents-r1531.js?v=r1554"></script>
+  <script defer src="/assets/ai-agents-r1531.js?v=r1619"></script>
   <script defer src="/assets/ai-agents-watch-r1532.js"></script>
   <script defer src="/assets/ai-agents-manager-r1547.js?v=20261121-albums"></script>
-  <script defer src="/assets/ai-agents-music-social-r1538.js?v=20261121-fallback"></script>
+  <script defer src="/assets/ai-agents-music-social-r1538.js?v=r1619"></script>
 <style id="r1538-agent-cards">#music-results,#social-results{display:grid;gap:8px;margin:12px 0}.agent-check-item{background:#0c2030;border:1px solid #24445a;border-radius:12px;padding:10px 12px;overflow-wrap:anywhere}.agent-check-item strong{display:block;margin-bottom:4px}.agent-check-item small{color:#a5bacb}.agent-check-warning{border-color:#ad7c36}.agent-check-error{border-color:#b84c57}#music .actions a,#social .actions a{color:#b9e7ff;padding:8px}</style></head>
 <body>
   <main class="control">
@@ -85,6 +85,18 @@
       </form>
       <div id="measurements" hidden>
         <p id="last-sample" class="muted timestamp"></p>
+        <section class="broadcast" aria-labelledby="broadcast-title">
+          <div class="broadcast-head">
+            <h3 id="broadcast-title">Эфир на YouTube</h3>
+            <strong id="broadcast-state" role="status">Проверяем…</strong>
+          </div>
+          <p id="broadcast-detail" class="detail"></p>
+          <dl class="broadcast-streams">
+            <div><dt>Звук</dt><dd id="audio-value"></dd><dd id="audio-detail" class="detail"></dd></div>
+            <div><dt>Видео</dt><dd id="video-value"></dd><dd id="video-detail" class="detail"></dd></div>
+          </dl>
+          <p id="transport" class="detail"></p>
+        </section>
         <dl class="metrics">
           <div class="metric" id="disk-card">
             <dt>Диск VPS</dt><dd id="disk-value"></dd><dd id="disk-detail" class="detail"></dd>
@@ -96,7 +108,7 @@
             <dt>CPU</dt><dd id="cpu-value"></dd><dd id="cpu-detail" class="detail"></dd>
           </div>
           <div class="metric" id="radio-card">
-            <dt>Радио</dt><dd id="radio-value"></dd><dd id="radio-detail" class="detail"></dd>
+            <dt>Служба радио</dt><dd id="radio-value"></dd><dd id="radio-detail" class="detail"></dd>
           </div>
           <div class="metric" id="ffmpeg-card">
             <dt>FFmpeg</dt><dd id="ffmpeg-value"></dd><dd id="ffmpeg-detail" class="detail"></dd>
@@ -180,7 +192,7 @@ sudo bash INSTALL.sh --apply</pre>
     <section class="panel guard" id="social" aria-labelledby="social-title">
       <div class="guard-head"><div class="guard-identity"><span class="guard-icon" aria-hidden="true">📣</span><div><h2 id="social-title">ANDRIK SOCIAL</h2><div class="muted">Агент №5 · YouTube, TikTok, Instagram, сайт</div></div></div><button type="button" id="social-refresh">Проверить</button></div>
       <p id="social-background" class="muted">Фоновый SOCIAL: ожидает первого запуска</p><p id="social-state" class="connection" role="status">Ожидает проверки</p><div id="social-results"></div>
-      <p class="muted">Использует уже сохранённые данные аналитики, не выполняет платных API-запросов и не публикует посты.</p>
+      <p class="muted">Проверяет сохранённые данные каждой площадки. Записи старше 48 часов отмечены предупреждением.</p>
       <div class="actions"><button type="button" id="social-copy">Скопировать отчёт</button><a href="/social-center-admin.html">Соцсети</a><a href="/youtube-admin.html">YouTube</a></div>
     </section>
     <section class="panel guard" id="background-control" aria-labelledby="background-control-title">

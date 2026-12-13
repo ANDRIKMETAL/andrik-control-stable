@@ -21388,6 +21388,7 @@ const versionChanged=incomingVersion!==String(agent.version||'');
 if(heartbeatDue||statusChanged||versionChanged){
 agent.lastSeen=nowIso;
 agent.version=incomingVersion;
+agent.guardSample = nextGuardSample(agent.guardSample, incomingStatus, nowMs);
 if(incomingStatus)agent.status=incomingStatus;
 await setPushState(db,RADIO_REMOTE_R627.agentKey,JSON.stringify(agent));
 }
@@ -21891,6 +21892,53 @@ async function testWatchPushR1532(env) {
 }
 
 
+// Keep the agent independent of the full 28-day social dashboard and external refreshes.
+// Read just the latest snapshot per source. Never pass raw provider errors or tokens to reports.
+const SOCIAL_SOURCES = [
+  ['youtube', 'YouTube', ['youtube']],
+  ['tiktok', 'TikTok', ['tiktok-production', 'tiktok-sandbox', 'tiktok']],
+  ['instagram', 'Instagram', ['instagram']],
+  ['site', 'Сайт', ['google-analytics']]
+];
+
+async function socialAgentReport(db, now) {
+  const platforms = await Promise.all(SOCIAL_SOURCES.map(async ([platform, , keys]) => {
+    const record = { platform, updatedAt:null, ageHours:null };
+    try {
+      const row = await db.prepare(`SELECT platform, created_at, metrics_json FROM platform_snapshots
+        WHERE platform IN (${keys.map(() => '?').join(',')})
+        ORDER BY created_at DESC LIMIT 1`).bind(...keys).first();
+      if (!row) return { ...record, problem:'Сохранённых данных нет' };
+      const date = String(row.created_at || '').replace(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)$/, '$1T$2Z');
+      const timestamp = Date.parse(date);
+      if (!Number.isFinite(timestamp)) return { ...record, problem:'Не удалось определить время записи' };
+      record.updatedAt = new Date(timestamp).toISOString();
+      record.ageHours = Math.max(0, (now - timestamp) / 3600000);
+      if (platform === 'tiktok' && keys.includes(row.platform)) record.mode = row.platform.split('-')[1] || '';
+      const metrics = JSON.parse(row.metrics_json);
+      if (!metrics || typeof metrics !== 'object' || Array.isArray(metrics)) throw new SyntaxError('invalid snapshot');
+      const account = platform === 'youtube' ? metrics.studio || metrics : metrics;
+      const error = account.error || account.trendError || metrics.error;
+      if (error && /invalid_grant|expired|revoked|invalid oauth access token|error validating access token/i.test(String(error))) {
+        record.problem = 'Нужно заново подключить аккаунт';
+      } else if (error) record.problem = 'В последней записи есть ошибка обновления';
+      else if (account.connected === false || account.configured === false) record.problem = 'Нет подключения по данным последней записи';
+      else if (record.ageHours > 48) record.problem = 'Последняя запись старше 48 часов';
+    } catch (error) {
+      record.problem = error instanceof SyntaxError ? 'Повреждена последняя запись' : 'Не удалось прочитать данные';
+      record.unavailable = true;
+    }
+    return record;
+  }));
+  const issues = platforms.flatMap((item, index) => item.problem ? [{
+    id:'social-stale-' + item.platform, title:'Проверить аналитику ' + SOCIAL_SOURCES[index][1], detail:item.problem
+  }] : []);
+  if (platforms.every(item => item.unavailable)) {
+    return { platforms, issues, error:'Не удалось прочитать сохранённую аналитику' };
+  }
+  return { platforms, issues };
+}
+
 // R1539: background MUSIC/SOCIAL monitoring, read-only, throttled and D1-persistent.
 const AGENT_BG_TABLE_R1539='andrik_background_agents_r1539';
 async function ensureBackgroundR1539(db){
@@ -21943,21 +21991,7 @@ async function runBackgroundR1539(env,force=false){
    // Missing ZIP is informational unless tracks exist; ZIP creation remains manual.
    issues.push(...albums.filter(a=>a.trackCount>0&&!a.zipExists).map(a=>({id:'music-zip-'+a.slug,title:'Проверить ZIP: '+a.label,detail:'Треки есть, ZIP не найден в R2'})));
    return {albums,issues};
- }],['social',async()=>{
-   // Read-only SOCIAL scan: do not run DDL on every background check.
-   const platforms=[['youtube','youtube'],['instagram','instagram'],['tiktok','tiktok'],['site','google-analytics']];
-   const records=[];const issues=[];
-   for(const [label,key] of platforms){
-     let row=null;
-     try { row=await db.prepare(`SELECT created_at FROM platform_snapshots WHERE platform=? ORDER BY created_at DESC LIMIT 1`).bind(key).first(); }
-     catch(error) { if(!/no such table|no such column/i.test(String(error?.message||'')))throw error; }
-     const timestamp=Date.parse(row?.created_at||'');
-     const ageHours=Number.isFinite(timestamp)?Math.max(0,(now-timestamp)/3600000):null;
-     records.push({platform:label,updatedAt:row?.created_at||null,ageHours});
-     if(ageHours===null||ageHours>48)issues.push({id:'social-stale-'+label,title:'Проверить аналитику '+label,detail:ageHours===null?'Сохранённых данных нет':'Последний снимок старше 48 часов'});
-   }
-   return {platforms:records,issues};
- }]];
+ }],['social', () => socialAgentReport(db, now)]];
  for(const [agent,job] of jobs){
    if(!force&&!backgroundDueR1539(existing[agent],now))continue;
    // Compare the current row atomically, even when two Cron sources race.
@@ -22119,7 +22153,9 @@ function managerTasksR1533(sources) {
   const urgent = (fromWatch && !healthy && !(newerGuard && guard.radioSignal === 'ok' && watchCanBeVerifiedByGuard)) ||
     (useGuard && guardRadio === 'failed');
   const agents = useGuard && useWatch ? ['guard', 'watch'] : [fromWatch ? 'watch' : 'guard'];
-  let evidence = WATCH_ISSUES_R1532[issue] + '.';
+  let evidence = !fromWatch && guardRadio === 'active'
+    ? 'GUARD не подтвердил готовность локального выхода. Сверь передачу звука и видео со статусом YouTube.'
+    : WATCH_ISSUES_R1532[issue] + '.';
   if (fromWatch && watch.current) evidence += ` Текущий материал по WATCH — «${watch.current.title}».`;
   if (healthy) evidence += ' По WATCH локальный сигнал сейчас есть.';
   if (useGuard && useWatch) evidence += guardRadio === 'failed' ? ' GUARD также видит сбой службы.'
@@ -22350,6 +22386,47 @@ async function handleAgentReportRouteR1532(request, env, ctx, agent, action) {
   return enrollAgentR1532(request, env, agent);
 }
 
+// Compare two actual reports from the same encoder. A running process alone says
+// nothing about progress, and a reset or short transition is not evidence of a stall.
+const GUARD_MEDIA_TTL = 75000;
+function nextGuardSample(previous, status, now) {
+  if (!status) return null;
+  const runtime = status.runtimeMetricsR1160K || {};
+  const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  const sample = {
+    at:now, pid:count(runtime.publisherPid), bytes:count(runtime.audioBytesSubmitted),
+    frames:count(runtime.actualVideoFramesSubmitted)
+  };
+  const elapsed = now - previous?.at;
+  if (sample.pid && sample.pid === previous?.pid && elapsed >= 0 && elapsed < GUARD_MEDIA_TTL) {
+    // Rapid metadata changes may trigger several writes within a second.
+    if (elapsed < 5000) return previous;
+    const progress = key => {
+      if (sample[key] == null || previous[key] == null || sample[key] < previous[key]) return 'unknown';
+      if (sample[key] > previous[key]) return 'moving';
+      return elapsed >= 15000 ? 'stalled' : 'unknown';
+    };
+    sample.audio = progress('bytes');
+    sample.video = progress('frames');
+    sample.interval = Math.round(elapsed / 1000);
+  }
+  return sample;
+}
+
+async function guardMediaStatus(db, now) {
+  const agent = parseStateValueR627(await getPushState(db, RADIO_REMOTE_R627.agentKey));
+  const sample = agent?.guardSample;
+  const status = agent?.status;
+  if (!sample || !status || now < sample.at || now - sample.at >= GUARD_MEDIA_TTL) return null;
+  return {
+    at:sample.at, ageMs:now - sample.at, interval:sample.interval,
+    audio:sample.audio || 'unknown', video:sample.video || 'unknown',
+    transport:typeof status.transportHealthy === 'boolean' ? status.transportHealthy : null,
+    connections:Number.isInteger(status.rtmpsEstablishedConnectionsR792) ? status.rtmpsEstablishedConnectionsR792 : null,
+    expected:Number.isInteger(status.rtmpsExpectedConnectionsR792) ? status.rtmpsExpectedConnectionsR792 : null
+  };
+}
+
 async function handleAgentControlR1532(request, env, agent, action) {
   if (!adminAuthorized(request, env)) return json({ ok:false, error:'unauthorized' }, 401);
   if ((action === 'pair' || action === 'test') && request.method === 'POST') {
@@ -22364,7 +22441,11 @@ async function handleAgentControlR1532(request, env, agent, action) {
   const version = agent === 'watch' ? 'R1532' : 'R1531';
   const row = await readAgentRowR1532(requireDb(env).prepare(`SELECT token_hash IS NOT NULL AS paired,
     report_json, sampled_at, received_at FROM ${table} WHERE id = 1`));
-  return json({ ok:true, version, ...agentSnapshotR1533(row, agent, Date.now()) });
+  const snapshot = agentSnapshotR1533(row, agent, Date.now());
+  if (agent === 'guard' && snapshot.report) {
+    snapshot.report.media = await guardMediaStatus(env.COMMENTS_DB, Date.now()).catch(() => null);
+  }
+  return json({ ok:true, version, ...snapshot });
 }
 
 async function routeApi(request, env, ctx) {
@@ -22395,6 +22476,11 @@ const agentControl = /^\/api\/control\/agents\/(guard|watch)\/(status|pair|test)
 if (agentControl) return await handleAgentControlR1532(request, env, agentControl[1], agentControl[2]);
 const managerAction = /^\/api\/control\/agents\/manager\/(status|task)$/.exec(path);
 if (managerAction) return await handleManagerR1533(request, env, managerAction[1]);
+if(path==='/api/control/agents/social/status' && request.method==='GET'){
+ if(!adminAuthorized(request,env))return json({ok:false,error:'unauthorized'},401);
+ const checkedAt=Date.now();
+ return json({ok:true,checkedAt,...await socialAgentReport(requireDb(env),checkedAt)});
+}
 if(path==='/api/control/agents/background/status' && request.method==='GET'){
  if(!adminAuthorized(request,env))return json({ok:false,error:'unauthorized'},401);
  return json({ok:true,agents:await backgroundSnapshotR1539(requireDb(env))});

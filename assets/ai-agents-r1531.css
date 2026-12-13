@@ -66,6 +66,22 @@ h2, h3, dl, dd { margin: 0; }
 }
 .metric dt, .detail { color: var(--muted); font-size: 12px; line-height: 1.4; }
 .metric dd:first-of-type { margin: 3px 0; font-size: clamp(17px, 4.5vw, 24px); font-weight: 750; overflow-wrap: anywhere; }
+.broadcast {
+  margin-bottom: 10px;
+  padding: 13px;
+  border-radius: 12px;
+  background: #0c2231;
+  border: 1px solid #2d5063;
+}
+.broadcast-head { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+.broadcast h3, .broadcast strong { font-size: 15px; }
+.broadcast strong::before { content: ''; display: inline-block; vertical-align: 2px; margin-right: 6px; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.broadcast p { margin: 6px 0 0; }
+.broadcast-streams { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 10px 0; padding-block: 10px; border-block: 1px solid var(--line); }
+.broadcast-streams div + div { padding-left: 12px; border-left: 1px solid var(--line); }
+.broadcast-streams dt { font-size: 13px; color: var(--muted); }
+.broadcast-streams dd:first-of-type { margin: 3px 0; font-weight: 700; font-size: 16px; }
+.broadcast-streams dd { overflow-wrap: anywhere; }
 .findings { margin-top: 18px; }
 .findings h3 { font-size: 15px; }
 .findings ul { margin: 8px 0 0; padding-left: 20px; color: var(--muted); font-size: 14px; line-height: 1.5; }
