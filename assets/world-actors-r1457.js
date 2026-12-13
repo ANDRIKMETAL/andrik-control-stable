@@ -40,7 +40,25 @@ export function worldActors(geometries,materials){
   }
   root.userData={body,head:body,limbs:[],arms:[],tentacles,worldShape:'octopus'};return root;
  }
- function architect(){const root=new T.Group(),body=new T.Group();root.add(body);put(body,'core',0x6a418d,0,2.0,0,1.35,1.6,1.35);put(body,'ball',0xb6ffff,0,2,.9,.45,.45,.3,1);const orbit=[];for(let i=0;i<6;i++){const g=new T.Group();g.position.y=2;g.rotation.z=i*Math.PI/3;body.add(g);put(g,'core',0x9a7ac0,2.0,0,0,.4,.6,.4);orbit.push(g);}root.userData={body,head:body,limbs:[],arms:[],orbit,worldShape:'architect'};return root;}
+ function architect(){
+  const root=new T.Group(),body=new T.Group(),orbit=[];
+  root.add(body);
+  put(body,'core',0x342553,0,2,0,1.35,1.6,1.35);
+  for(const angle of [-.68,.68]){
+   const band=put(body,'ring',0xf3a04c,0,2,0,1.54,1.54,.6,.75);
+   band.rotation.set(Math.PI/2,angle,0);
+  }
+  for(let i=0;i<6;i++){
+   const a=i*Math.PI/3,g=new T.Group();
+   put(body,'core',0x6bfdff,Math.sin(a)*1.24,2,Math.cos(a)*1.24,.19,.52,.19,1);
+   g.position.y=2;g.rotation.z=a;body.add(g);
+   put(g,'core',0x8c54c3,2.15,0,0,.42,.64,.42);
+   put(g,'ring',0x62dae7,2.15,0,0,.46,.46,.46,.65).rotation.x=Math.PI/2;
+   orbit.push(g);
+  }
+  root.userData={body,head:body,limbs:[],arms:[],orbit,worldShape:'architect'};
+  return root;
+ }
  return {create(e,world){const root=e.bossType==='octopus'?octopus():e.bossType==='architect'?architect():e.kind==='drone'?drone():humanoid(e,world);root.name='World-foe-'+e.id;return root;}};
 }
 export function poseWorldActor(root,e,state){

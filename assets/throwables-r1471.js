@@ -17,6 +17,10 @@ export function attachThrowables(s,{saved=null}={}){
    for(const q of (record.ground||[]).slice(0,24))if(finite(q))spawnGround(q.type,q,typeof q.id==='string'?q.id.slice(0,80):undefined);
    held=types.includes(record.held)?record.held:null;serial=Math.max(24,Number(record.serial)||0);return;
   }
+  if(s.geo.pickupSpots){
+   s.geo.pickupSpots.forEach((p,i)=>spawnGround(types[i%3],p,'placed-'+i));
+   return;
+  }
   const platforms=s.geo.platforms.filter(f=>!f.gone&&!f.objectTop&&!f.weaponCrate&&!f.stair&&f.w>2.5&&f.d>2.5);
   for(let i=0;i<6&&platforms.length;i++){
    const f=platforms[Math.min(platforms.length-1,Math.floor(platforms.length*(i+.5)/6))],single=platforms.length<3;

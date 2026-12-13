@@ -1,6 +1,6 @@
 import {attachAirMobility} from './air-mobility-r1472.js?v=r1472';
 import {attachLedgeGrab} from './ledge-grab-r1471.js?v=r1472';
-import {attachThrowables} from './throwables-r1471.js?v=r1472';
+import {attachThrowables} from './throwables-r1471.js?v=blocks-1';
 import {attachBossStyles} from './boss-styles-r1468.js?v=r1472';
 import {attachBattleRating} from './battle-rating-r1468.js?v=r1472';
 import {attachCombatFeel} from './combat-feel-r1467.js?v=r1472';
