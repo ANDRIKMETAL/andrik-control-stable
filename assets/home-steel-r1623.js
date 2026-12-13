@@ -46,7 +46,8 @@
   const portrait = $('.h-hero-media img');
   const still = portrait.src;
   const animated = '/assets/lyra-loop-r1623.webp';
-  let animate = true;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let animate = !reduced.matches;
   let heroVisible = true;
   let useImage = false;
 
@@ -63,12 +64,14 @@
   function fallback() {
     if (!shouldPlay() || useImage) return;
     useImage = true;
+    video.autoplay = false;
     video.pause();
     video.hidden = true;
     portrait.src = animated;
     motionState();
   }
   function syncMotion() {
+    video.autoplay = shouldPlay() && !useImage;
     if (useImage) {
       portrait.src = shouldPlay() ? animated : still;
     } else if (!shouldPlay()) {
@@ -92,6 +95,11 @@
     animate = !animate;
     syncMotion();
   });
+
+  reduced.addEventListener?.('change', () => {
+    if (reduced.matches) { animate = false; syncMotion(); }
+  });
+  syncMotion();
 
   // One audio element for the entire page, including native seeking and volume.
   const bar = $('#singleBar');
@@ -282,6 +290,18 @@
   }
 
   observe($('.h-hero'), visible => { heroVisible = visible; syncMotion(); });
+  // A static source avoids fetching the GIF in reduced-motion mode.
+  const gameStill = $('.h-game-art source');
+  const gameToggle = $('#gameMotionToggle');
+  function setGameMotion(active) {
+    gameStill.media = active ? 'not all' : 'all';
+    gameToggle.classList.toggle('playing', active);
+    gameToggle.setAttribute('aria-label', active ? gameToggle.dataset.pauseLabel : gameToggle.dataset.playLabel);
+    gameToggle.hidden = false;
+  }
+  setGameMotion(!reduced.matches);
+  gameToggle.addEventListener('click', () => setGameMotion(!gameToggle.classList.contains('playing')));
+  reduced.addEventListener?.('change', () => setGameMotion(!reduced.matches));
   document.addEventListener('visibilitychange', syncMotion);
   window.addEventListener('pageshow', () => { heroVisible = $('.h-hero').getBoundingClientRect().bottom > 0; syncMotion(); });
   window.addEventListener('pagehide', () => { heroVisible = false; video.pause(); });
