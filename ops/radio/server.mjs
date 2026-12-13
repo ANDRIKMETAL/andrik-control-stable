@@ -5612,7 +5612,7 @@ function compactCtaChainR783(trackDuration,{subscribeInputIndex=2,likeInputIndex
     const subset=windows.map((w,i)=>({...w,i})).filter(w=>w.kind===kind);
     if(!subset.length)return;
     const labels=subset.map(w=>`[cta${w.i}]`).join('');
-    pre+=`[${inputIndex}:v]fps=${VIDEO_FPS},setpts=PTS-STARTPTS,format=yuva420p[${prefix}src];`;
+    pre+=`[${inputIndex}:v]format=yuva420p,fps=${VIDEO_FPS},setpts=PTS-STARTPTS[${prefix}src];`;
     if(subset.length===1)pre+=`[${prefix}src]null${labels};`;
     else pre+=`[${prefix}src]split=${subset.length}${labels};`;
   };
@@ -5623,10 +5623,12 @@ function compactCtaChainR783(trackDuration,{subscribeInputIndex=2,likeInputIndex
   windows.forEach((w,i)=>{
     const st=w.st;
     const fadeOutAt=st+CTA_SHOW_SECONDS_R722-CTA_FADE_SECONDS_R748;
-    chain+=`[cta${i}]fade=t=in:st=${st.toFixed(3)}:d=${CTA_FADE_SECONDS_R748.toFixed(2)}:alpha=1,fade=t=out:st=${fadeOutAt.toFixed(3)}:d=${CTA_FADE_SECONDS_R748.toFixed(2)}:alpha=1[ctaf${i}];`;
+    // Keep absolute timestamps, but only run the alpha filters during this window.
+    const end=st+CTA_SHOW_SECONDS_R722;
+    chain+=`[cta${i}]trim=start=${st}:end=${end},fade=t=in:st=${st.toFixed(3)}:d=${CTA_FADE_SECONDS_R748.toFixed(2)}:alpha=1,fade=t=out:st=${fadeOutAt.toFixed(3)}:d=${CTA_FADE_SECONDS_R748.toFixed(2)}:alpha=1[ctaf${i}];`;
     const out=`ctaout${i}`;
     const enA=Math.max(0,st-0.04).toFixed(3),enB=(st+CTA_SHOW_SECONDS_R722+0.04).toFixed(3);
-    chain+=`[${base}][ctaf${i}]overlay=x=W-w-${CTA_RIGHT_GAP_R767}:y=H-h-${CTA_BOTTOM_GAP_R748}:shortest=0:eval=init:format=yuv420:enable='between(t\,${enA}\,${enB})'[${out}];`;
+    chain+=`[${base}][ctaf${i}]overlay=eof_action=pass:x=W-w-${CTA_RIGHT_GAP_R767}:y=H-h-${CTA_BOTTOM_GAP_R748}:shortest=0:eval=init:format=yuv420:enable='between(t\,${enA}\,${enB})'[${out}];`;
     base=out;
   });
   return {pre,chain,final:base,windows};
@@ -10422,7 +10424,7 @@ function normalVideoFeederArgsR721(visualPath,eqPath,{fadeIn=false,fadeInSeconds
   let studioUiReadyR1386=false;
   try{studioUiReadyR1386=Boolean(studioAlbumBedR1321&&existsSync(LIVE_STUDIO_UI_FILE_R1386)&&statSync(LIVE_STUDIO_UI_FILE_R1386).size>5000)}catch(_){studioUiReadyR1386=false}
   const studioUiInputIndexR1386=studioUiReadyR1386?1:-1;
-  const studioUiInputR1386=studioUiReadyR1386?['-thread_queue_size','4','-loop','1','-framerate','1','-i',LIVE_STUDIO_UI_FILE_R1386]:[];
+  const studioUiInputR1386=studioUiReadyR1386?['-thread_queue_size','4','-framerate','1','-i',LIVE_STUDIO_UI_FILE_R1386]:[];
   const studioUiShiftR1386=studioUiReadyR1386?1:0;
   if(visualControlsR1442.tickerEnabled && visualControlsR1442.albumStyle==='pages' && fullWidthTickerR1213 && !preparedAlbumBedR1277 && !studioAlbumBedR1321 && !MP3_TICKER_DISABLED_R1269)prepareTickerPagesR1246();
 
