@@ -21892,53 +21892,6 @@ async function testWatchPushR1532(env) {
 }
 
 
-// Keep the agent independent of the full 28-day social dashboard and external refreshes.
-// Read just the latest snapshot per source. Never pass raw provider errors or tokens to reports.
-const SOCIAL_SOURCES = [
-  ['youtube', 'YouTube', ['youtube']],
-  ['tiktok', 'TikTok', ['tiktok-production', 'tiktok-sandbox', 'tiktok']],
-  ['instagram', 'Instagram', ['instagram']],
-  ['site', 'Сайт', ['google-analytics']]
-];
-
-async function socialAgentReport(db, now) {
-  const platforms = await Promise.all(SOCIAL_SOURCES.map(async ([platform, , keys]) => {
-    const record = { platform, updatedAt:null, ageHours:null };
-    try {
-      const row = await db.prepare(`SELECT platform, created_at, metrics_json FROM platform_snapshots
-        WHERE platform IN (${keys.map(() => '?').join(',')})
-        ORDER BY created_at DESC LIMIT 1`).bind(...keys).first();
-      if (!row) return { ...record, problem:'Сохранённых данных нет' };
-      const date = String(row.created_at || '').replace(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)$/, '$1T$2Z');
-      const timestamp = Date.parse(date);
-      if (!Number.isFinite(timestamp)) return { ...record, problem:'Не удалось определить время записи' };
-      record.updatedAt = new Date(timestamp).toISOString();
-      record.ageHours = Math.max(0, (now - timestamp) / 3600000);
-      if (platform === 'tiktok' && keys.includes(row.platform)) record.mode = row.platform.split('-')[1] || '';
-      const metrics = JSON.parse(row.metrics_json);
-      if (!metrics || typeof metrics !== 'object' || Array.isArray(metrics)) throw new SyntaxError('invalid snapshot');
-      const account = platform === 'youtube' ? metrics.studio || metrics : metrics;
-      const error = account.error || account.trendError || metrics.error;
-      if (error && /invalid_grant|expired|revoked|invalid oauth access token|error validating access token/i.test(String(error))) {
-        record.problem = 'Нужно заново подключить аккаунт';
-      } else if (error) record.problem = 'В последней записи есть ошибка обновления';
-      else if (account.connected === false || account.configured === false) record.problem = 'Нет подключения по данным последней записи';
-      else if (record.ageHours > 48) record.problem = 'Последняя запись старше 48 часов';
-    } catch (error) {
-      record.problem = error instanceof SyntaxError ? 'Повреждена последняя запись' : 'Не удалось прочитать данные';
-      record.unavailable = true;
-    }
-    return record;
-  }));
-  const issues = platforms.flatMap((item, index) => item.problem ? [{
-    id:'social-stale-' + item.platform, title:'Проверить аналитику ' + SOCIAL_SOURCES[index][1], detail:item.problem
-  }] : []);
-  if (platforms.every(item => item.unavailable)) {
-    return { platforms, issues, error:'Не удалось прочитать сохранённую аналитику' };
-  }
-  return { platforms, issues };
-}
-
 // R1539: background MUSIC/SOCIAL monitoring, read-only, throttled and D1-persistent.
 const AGENT_BG_TABLE_R1539='andrik_background_agents_r1539';
 async function ensureBackgroundR1539(db){
@@ -21961,6 +21914,50 @@ async function queueBackgroundR1539(env,ctx){
 const BACKGROUND_INTERVAL_R1539=6*3600000, BACKGROUND_RETRY_R1539=15*60000;
 function backgroundDueR1539(row,now){
  return !row || now-row.checkedAt >= (['error','running'].includes(row.status)?BACKGROUND_RETRY_R1539:BACKGROUND_INTERVAL_R1539);
+}
+async function socialSnapshotReport(db, now) {
+  // Read only indexed timestamps. An unreadable provider must not hide the other three.
+  const sources = [
+    ['youtube', 'YouTube', ['youtube']],
+    ['instagram', 'Instagram', ['instagram']],
+    ['tiktok', 'TikTok', ['tiktok-production', 'tiktok-sandbox', 'tiktok']],
+    ['site', 'Сайт', ['google-analytics']]
+  ];
+  const platforms = await Promise.all(sources.map(async ([platform, , keys]) => {
+    const item = { platform, updatedAt:null, ageHours:null };
+    let latest = null;
+    let failed = false;
+    for (const key of keys) {
+      try {
+        const row = await db.prepare(`SELECT created_at FROM platform_snapshots WHERE platform=? ORDER BY created_at DESC LIMIT 1`).bind(key).first();
+        if (!row) continue;
+        // SQLite datetime('now') returns UTC without an explicit time zone.
+        const date = String(row.created_at || '').replace(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)$/, '$1T$2Z');
+        const timestamp = Date.parse(date);
+        if (!Number.isFinite(timestamp)) { failed = true; continue; }
+        if (!latest || timestamp > latest.timestamp) latest = { timestamp, key };
+      } catch {
+        failed = true;
+      }
+    }
+    if (!latest) {
+      if (failed) return { ...item, unavailable:true, problem:'Не удалось прочитать дату записи' };
+      return { ...item, problem:'Сохранённых данных нет' };
+    }
+    item.updatedAt = new Date(latest.timestamp).toISOString();
+    item.ageHours = Math.max(0, (now - latest.timestamp) / 3600000);
+    if (platform === 'tiktok') item.mode = latest.key.split('-')[1] || '';
+    if (item.ageHours > 48) item.problem = 'Последняя запись старше 48 часов';
+    else if (failed) item.problem = 'Проверены не все источники TikTok';
+    return item;
+  }));
+  const issues = platforms.flatMap((item, index) => item.problem ? [{
+    id:'social-stale-' + item.platform, title:'Проверить аналитику ' + sources[index][1], detail:item.problem
+  }] : []);
+  if (platforms.every(item => item.unavailable)) {
+    return { platforms, issues, error:'Не удалось прочитать сохранённую аналитику' };
+  }
+  return { platforms, issues };
 }
 async function runBackgroundR1539(env,force=false){
  if(!env.COMMENTS_DB)return;
@@ -21991,7 +21988,7 @@ async function runBackgroundR1539(env,force=false){
    // Missing ZIP is informational unless tracks exist; ZIP creation remains manual.
    issues.push(...albums.filter(a=>a.trackCount>0&&!a.zipExists).map(a=>({id:'music-zip-'+a.slug,title:'Проверить ZIP: '+a.label,detail:'Треки есть, ZIP не найден в R2'})));
    return {albums,issues};
- }],['social', () => socialAgentReport(db, now)]];
+ }],['social',()=>socialSnapshotReport(db,now)]];
  for(const [agent,job] of jobs){
    if(!force&&!backgroundDueR1539(existing[agent],now))continue;
    // Compare the current row atomically, even when two Cron sources race.
@@ -22476,11 +22473,6 @@ const agentControl = /^\/api\/control\/agents\/(guard|watch)\/(status|pair|test)
 if (agentControl) return await handleAgentControlR1532(request, env, agentControl[1], agentControl[2]);
 const managerAction = /^\/api\/control\/agents\/manager\/(status|task)$/.exec(path);
 if (managerAction) return await handleManagerR1533(request, env, managerAction[1]);
-if(path==='/api/control/agents/social/status' && request.method==='GET'){
- if(!adminAuthorized(request,env))return json({ok:false,error:'unauthorized'},401);
- const checkedAt=Date.now();
- return json({ok:true,checkedAt,...await socialAgentReport(requireDb(env),checkedAt)});
-}
 if(path==='/api/control/agents/background/status' && request.method==='GET'){
  if(!adminAuthorized(request,env))return json({ok:false,error:'unauthorized'},401);
  return json({ok:true,agents:await backgroundSnapshotR1539(requireDb(env))});
@@ -22703,6 +22695,11 @@ if (path === '/api/control/dashboard' && request.method === 'GET') return await 
 if (path === '/api/control/system' && request.method === 'GET') return await handleControlSystem(request, env);
 if (path === '/api/control/google-analytics' && request.method === 'GET') return await handleControlGoogleAnalytics(request, env);
 if (path === '/api/control/google-devices' && request.method === 'GET') return await handleControlGoogleDevicesR544(request, env);
+if (path === '/api/control/social-snapshots' && request.method === 'GET') {
+  if (!adminAuthorized(request, env)) return json({ok:false,error:'unauthorized'},401);
+  const checkedAt = Date.now();
+  return json({ok:true,checkedAt,...await socialSnapshotReport(requireDb(env),checkedAt)});
+}
 if (path === '/api/control/social-overview' && request.method === 'GET') return await handleControlSocialOverviewR487(request, env);
 if (path === '/api/control/ecosystem-map' && request.method === 'GET') return await handleControlEcosystemMap(request, env);
 if ((path === '/api/control/radio-audience-r1157' || path === '/api/control/radio-audience-r1156') && request.method === 'GET') return await handleControlRadioAudienceR1156(request, env);

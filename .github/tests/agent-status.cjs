@@ -7,11 +7,11 @@ const { DatabaseSync } = require('node:sqlite');
 
 const source = readFileSync(join(__dirname, '../../_worker.js'), 'utf8');
 const worker = new Function('fetch', source.replace('export default {', 'const worker = {') + `
-  return { ...worker, nextGuardSample, sha256HexR627, key:RADIO_REMOTE_R627.agentKey, socialAgentReport };
+  return { ...worker, nextGuardSample, sha256HexR627, key:RADIO_REMOTE_R627.agentKey, socialSnapshotReport };
 `)(async () => { throw Error('Offline test'); });
 
 const root = 'https://control.andrikmetal.com/api/';
-const social = 'control/agents/social/status';
+const social = 'control/social-snapshots';
 const guard = 'control/agents/guard/status';
 function fixture(failSource) {
   const db = new DatabaseSync(':memory:');
@@ -46,10 +46,10 @@ test('Both agent reports require owner access', async () => {
   }
 });
 
-test('Social handles a failed source, corrupted JSON and stale data independently', async () => {
+test('Social handles a failed source, an invalid timestamp and stale data independently', async () => {
   const { get, insert } = fixture('instagram');
   insert('youtube', new Date().toISOString(), '{"studio":{"connected":true}}');
-  insert('tiktok-production', new Date().toISOString(), '{broken');
+  insert('tiktok-production', 'not-a-date');
   insert('google-analytics', '2020-03-01 10:11:12');
   const response = await get(social);
   assert.equal(response.status, 200);
@@ -71,15 +71,26 @@ test('TikTok uses the newest saved snapshot and the same 48-hour rule for both c
     insert(key, new Date().toISOString());
     insert('instagram', new Date().toISOString(), '{"error":"invalid_grant private-info"}');
     const data = await (await get(social)).json();
-    const background = await worker.socialAgentReport(env.COMMENTS_DB, data.checkedAt);
+    const background = await worker.socialSnapshotReport(env.COMMENTS_DB, data.checkedAt);
     assert.deepEqual(data.platforms, background.platforms);
     assert.deepEqual(data.issues, background.issues);
     assert.equal(data.platforms.find(p=>p.platform === 'tiktok').problem, undefined);
     assert.equal(data.issues.some(i=>i.id==='social-stale-tiktok'), false);
     assert.equal(JSON.stringify(data).includes('private-info'),false);
-    assert.match(data.platforms.find(p=>p.platform==='instagram').problem, /подключить/);
+    assert.equal(data.platforms.find(p=>p.platform==='instagram').problem, undefined);
     assert.match(data.platforms.find(p=>p.platform==='site').problem, /Сохранённых данных нет/);
   }
+});
+
+test('A failed TikTok lookup keeps the available fallback and warns only on that platform', async () => {
+  const { get, insert } = fixture('tiktok-production');
+  for (const key of ['youtube', 'instagram', 'tiktok-sandbox', 'google-analytics']) {
+    insert(key, new Date().toISOString(), '{broken');
+  }
+  const data = await (await get(social)).json();
+  assert.equal(data.platforms.find(p=>p.platform==='tiktok').mode,'sandbox');
+  assert.deepEqual(data.issues.map(i=>i.id),['social-stale-tiktok']);
+  assert.ok(data.platforms.every(p=>p.updatedAt));
 });
 
 const runtime = (pid, bytes, frames) => ({

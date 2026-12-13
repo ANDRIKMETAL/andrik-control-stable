@@ -29,7 +29,7 @@ function socialCards(root, report, saved) {
     card(root, label + mode, detail, warning ? 'warning' : '');
     lines.push(label + mode + ' · ' + detail);
   }
-  const time = new Date(report.checkedAt).toLocaleString('ru-RU');
+  const time = new Date(report.checkedAt || Date.now()).toLocaleString('ru-RU');
   const summary = saved ? 'Показан фоновый отчёт от ' + time + '. Повторите проверку позже.' :
     'Проверено ' + time + ' · ' + (warnings ? 'Предупреждений — ' + warnings : 'Все записи свежие');
   $('social-state').textContent = summary;
@@ -48,7 +48,7 @@ async function social() {
     let report;
     let saved = false;
     try {
-      report = await socialRequest('/api/control/agents/social/status');
+      report = await socialRequest('/api/control/social-snapshots');
       if (!Array.isArray(report.platforms) || !report.platforms.length || report.platforms.every(item => item.unavailable)) {
         throw Error('Нет данных');
       }
