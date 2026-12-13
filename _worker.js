@@ -22407,17 +22407,45 @@ function nextGuardSample(previous, status, now) {
     sample.video = progress('frames');
     sample.interval = Math.round(elapsed / 1000);
   }
+  // The first heartbeat can already include recent, timestamped samples from
+  // the same encoder. Compare the counters, never just the process or socket state.
+  if (sample.pid && status.publisher === true && !sample.interval) {
+    const history = status.diagnosticsR803 || status.diagnosticsR802;
+    const profile = status.streamProfileR814 || status.streamProfileR813;
+    const hz = profile?.audio?.sampleRate;
+    const fps = profile?.video?.fps;
+    const records = Array.isArray(history?.events) ? history.events.slice(-80) : [];
+    for (const point of records) {
+      const ms = now - Date.parse(point?.at);
+      if (point?.publisherPid !== sample.pid || !(ms >= 4000 && ms <= 45000)) continue;
+      // A timestamped observation is rounded to milliseconds. Require at least
+      // one second of progress before inferring movement. Never infer a stall here.
+      if (Number.isFinite(point.audioSubmittedSeconds) && point.audioSubmittedSeconds >= 0 &&
+          [44100,48000].includes(hz) && sample.bytes / (4 * hz) - point.audioSubmittedSeconds >= 1) sample.audio = 'moving';
+      if (Number.isFinite(point.videoSubmittedSeconds) && point.videoSubmittedSeconds >= 0 &&
+          fps === 25 && sample.frames / fps - point.videoSubmittedSeconds >= 1) sample.video = 'moving';
+      if (sample.audio && sample.video) break;
+    }
+  }
   return sample;
 }
 
 async function guardMediaStatus(db, now) {
   const agent = parseStateValueR627(await getPushState(db, RADIO_REMOTE_R627.agentKey));
-  const sample = agent?.guardSample;
   const status = agent?.status;
+  const sample = agent?.guardSample;
   if (!sample || !status || now < sample.at || now - sample.at >= GUARD_MEDIA_TTL) return null;
+  const runtime = status.runtimeMetricsR1160K;
+  const level = runtime?.audioLevelR1620;
+  const measured = sample.pid && runtime?.publisherPid === sample.pid && status.publisher === true &&
+    Number.isFinite(level?.dbfs) && level.dbfs >= -96 && level.dbfs <= 0 &&
+    Number.isSafeInteger(level.at) && Math.abs(sample.at - level.at) <= 10000 &&
+    now - level.at < GUARD_MEDIA_TTL;
+
   return {
     at:sample.at, ageMs:now - sample.at, interval:sample.interval,
     audio:sample.audio || 'unknown', video:sample.video || 'unknown',
+    level:measured ? { at:level.at, dbfs:level.dbfs } : null,
     transport:typeof status.transportHealthy === 'boolean' ? status.transportHealthy : null,
     connections:Number.isInteger(status.rtmpsEstablishedConnectionsR792) ? status.rtmpsEstablishedConnectionsR792 : null,
     expected:Number.isInteger(status.rtmpsExpectedConnectionsR792) ? status.rtmpsExpectedConnectionsR792 : null
@@ -22439,7 +22467,7 @@ async function handleAgentControlR1532(request, env, agent, action) {
   const row = await readAgentRowR1532(requireDb(env).prepare(`SELECT token_hash IS NOT NULL AS paired,
     report_json, sampled_at, received_at FROM ${table} WHERE id = 1`));
   const snapshot = agentSnapshotR1533(row, agent, Date.now());
-  if (agent === 'guard' && snapshot.report) {
+  if (snapshot.report) {
     snapshot.report.media = await guardMediaStatus(env.COMMENTS_DB, Date.now()).catch(() => null);
   }
   return json({ ok:true, version, ...snapshot });
@@ -22468,6 +22496,14 @@ headers.set('x-andrik-owner-session', '1');
 request = new Request(request, { headers });
 }
 }
+}
+if (path === '/api/control/agents/guard/broadcast' && request.method === 'GET') {
+  if (!adminAuthorized(request, env)) return json({ok:false,error:'unauthorized'},401);
+  // Only a verified active public broadcast on our channel qualifies.
+  const owner = await radioActiveBroadcastR1521(env);
+  const live = Boolean(owner.id);
+  return json({ok:true, videoId:owner.id, broadcastLive:live, lifeCycleStatus:live ? 'live' : '',
+    updatedAt:new Date(live ? radioActiveProbeR1521.expiresAt - 30000 : Date.now()).toISOString()});
 }
 const agentControl = /^\/api\/control\/agents\/(guard|watch)\/(status|pair|test)$/.exec(path);
 if (agentControl) return await handleAgentControlR1532(request, env, agentControl[1], agentControl[2]);

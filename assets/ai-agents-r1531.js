@@ -25,6 +25,8 @@
   let pairTimer;
   let staleTimer;
   let mediaTimer;
+  let measureRetry;
+  let lastLiveAt = 0;
   let youtubeTimer;
   let youtubeRequest;
   const clock = time => new Date(time).toLocaleTimeString('ru-RU');
@@ -73,9 +75,13 @@
   function showMedia(media) {
     clearTimeout(mediaTimer);
     for (const [id, label] of [['audio', 'Аудиоданные'], ['video', 'Кадры']]) {
-      if (media?.[id] === 'moving') metric(id, 'Идёт', label + ' поступают', 'good');
+      if (id === 'audio' && media?.level && media.audio !== 'stalled') {
+        const quiet = media.level.dbfs < -48;
+        metric(id, quiet ? 'Очень тихо' : 'Идёт', media.level.dbfs.toLocaleString('ru-RU') + ' dBFS · 4 с', quiet ? 'warn' : 'good');
+      } else if (media?.[id] === 'moving') metric(id, 'Идёт', label + ' поступают', 'good');
       else if (media?.[id] === 'stalled') metric(id, 'Пауза', `Без изменений за ${media.interval} с`, 'warn');
-      else metric(id, 'Нет данных', media ? 'Нужны два замера' : 'Нет свежего замера');
+      else metric(id, media ? 'Проверяем…' : 'Нет данных',
+        media ? 'Ждём следующий замер VPS' : 'Нет свежего замера');
     }
     const transport = byId('transport');
     const lanes = media?.connections != null && media.expected > 0;
@@ -104,6 +110,19 @@
     metric('radio', unitState[state] || 'Нет данных', active ? local || 'Проверяем выход' : 'Состояние на VPS',
       !fresh ? '' : state === 'failed' ? 'bad' : active && report.radioSignal === 'ok' ? 'good' : '');
     showMedia(report.media);
+    const media = report.media;
+    if (fresh && active && media && (media.audio === 'unknown' || media.video === 'unknown')) {
+      // Only re-read the counters. Do not interrupt an ongoing YouTube request.
+      measureRetry = setTimeout(async () => {
+        if (document.hidden || current?.media !== media) return;
+        try {
+          const next = await api('/status');
+          if (current?.media !== media || !next.report?.media || next.report.media.at <= media.at) return;
+          current.media = next.report.media;
+          showMedia(current.media);
+        } catch { /* The regular poll will retry. */ }
+      }, Math.max(4000, 34000 - media.ageMs));
+    }
   }
 
   // This check is independent of the local /status flag and the VPS counters.
@@ -113,34 +132,62 @@
     setText('broadcast-detail', detail);
   }
 
+  function showPreviousLive(report) {
+    const age = Date.now() - lastLiveAt;
+    if (age < 0 || age >= 300000 || !lastLiveAt) {
+      report.youtube = null;
+      showYoutube('Статус не подтверждён', 'Повторим проверку YouTube автоматически.', 'warn');
+      return;
+    }
+    const status = 'Был в эфире';
+    report.youtube = { status, checkedAt:lastLiveAt, cached:true };
+    showYoutube(status, 'Последнее подтверждение в ' + clock(lastLiveAt) + '. Обновляем статус.', 'warn');
+    youtubeTimer = setTimeout(() => {
+      if (current === report) showPreviousLive(report);
+    }, 300000 - age);
+  }
+
   async function checkYoutube(report) {
     const controller = new AbortController();
     youtubeRequest = controller;
-    const timeout = setTimeout(() => controller.abort(), 12000);
-    showYoutube('Проверяем…', 'Уточняем статус трансляции');
-    try {
-      const response = await fetch('/api/public/youtube-live-target', {
-        headers:{accept:'application/json'}, cache:'no-store', signal:controller.signal
-      });
-      const result = await response.json();
-      if (report !== current) return;
-      if (!response.ok || !result?.ok) throw Error('unavailable');
-      const ended = Boolean(result.actualEndTime) || result.lifeCycleStatus === 'complete';
-      const live = !ended && result.videoId && result.broadcastLive === true && result.lifeCycleStatus === 'live';
-      const state = ended ? 'Завершён' : live ? 'В эфире' : result.lifeCycleStatus === 'upcoming' ? 'Ожидается' : 'Нет подтверждения';
-      report.youtube = { status:state, checkedAt:Date.now() };
-      showYoutube(state, live ? 'YouTube подтвердил эфир в ' + clock(report.youtube.checkedAt) :
-        ended ? 'YouTube сообщил о завершении трансляции' : 'Площадка пока не подтвердила эфир', live ? 'good' : 'warn');
-      youtubeTimer = setTimeout(() => {
-        if (report !== current) return;
-        report.youtube = null;
-        showYoutube('Нет данных', 'Статус YouTube устарел');
-      }, 90000);
-    } catch {
-      if (report === current) showYoutube('Нет данных', 'YouTube не ответил. Данные VPS показаны отдельно.');
-    } finally {
-      clearTimeout(timeout);
+    if (!lastLiveAt) showYoutube('Проверяем…', 'Уточняем статус трансляции');
+    // Keep the owner check independent of the public statistics request.
+    for (const path of ['/api/public/youtube-live-target', apiRoot + '/broadcast']) {
+      const probe = new AbortController();
+      const cancel = () => probe.abort();
+      controller.signal.addEventListener('abort', cancel, {once:true});
+      const timeout = setTimeout(cancel, 12000);
+      try {
+        const response = await fetch(path, {
+          headers:{accept:'application/json'}, cache:'no-store', credentials:'same-origin', signal:probe.signal
+        });
+        if (!response.ok) continue;
+        const result = await response.json();
+        if (controller.signal.aborted || report !== current) return;
+        if (!result?.ok) continue;
+        const ended = Boolean(result.actualEndTime) || result.lifeCycleStatus === 'complete';
+        const live = !ended && result.videoId && result.broadcastLive === true && result.lifeCycleStatus === 'live';
+        const upcoming = result.lifeCycleStatus === 'upcoming';
+        if (!ended && !live && !upcoming) continue;
+        const checkedAt = Date.parse(result.updatedAt) || Date.now();
+        if (Date.now() - checkedAt > 90000) continue;
+        lastLiveAt = live ? checkedAt : 0;
+        const state = ended ? 'Завершён' : live ? 'В эфире' : 'Ожидается';
+        report.youtube = { status:state, checkedAt };
+        showYoutube(state, live ? 'YouTube подтвердил эфир в ' + clock(checkedAt) :
+          ended ? 'YouTube сообщил о завершении трансляции' : 'Трансляция запланирована', live ? 'good' : '');
+        youtubeTimer = setTimeout(() => {
+          if (report === current) showPreviousLive(report);
+        }, Math.max(0, 90000 - (Date.now() - checkedAt)));
+        return;
+      } catch {
+        if (controller.signal.aborted || report !== current) return;
+      } finally {
+        clearTimeout(timeout);
+        controller.signal.removeEventListener('abort', cancel);
+      }
     }
+    if (report === current && !controller.signal.aborted) showPreviousLive(report);
   }
 
   function cpuWarning(report) {
@@ -185,6 +232,7 @@
 
   function clearTimers() {
     clearTimeout(staleTimer);
+    clearTimeout(measureRetry);
     clearTimeout(mediaTimer);
     clearTimeout(youtubeTimer);
     youtubeRequest?.abort();
@@ -262,6 +310,7 @@
         byId('measurements').hidden = true;
         byId('fill').disabled = true;
         current = null;
+        lastLiveAt = 0;
         clearPair();
         connection('Для просмотра отчёта войди как владелец.', 'warn');
       } else {

@@ -40,7 +40,7 @@ function fixture(failSource) {
 
 test('Both agent reports require owner access', async () => {
   const { env } = fixture();
-  for (const path of [social,guard]) {
+  for (const path of [social,guard,guard.replace('status','broadcast'),'control/agents/watch/status']) {
     const response = await worker.fetch(new Request(root + path), env, {});
     assert.equal(response.status, 401);
   }
@@ -135,4 +135,63 @@ test('Normal radio heartbeat populates GUARD without changing commands, exposing
   agent.guardSample.at = now - 76000;
   db.prepare('UPDATE push_state SET value=? WHERE key=?').run(JSON.stringify(agent),worker.key);
   assert.equal((await (await get(guard)).json()).report.media,null);
+});
+
+test('First heartbeat uses only recent observations from the same encoder', () => {
+  const now = Date.now();
+  const status = {
+    ...runtime(42, 44100 * 4 * 30, 25 * 30), publisher:true,
+    streamProfileR814:{audio:{sampleRate:44100},video:{fps:25}}
+  };
+  const point = {publisherPid:42,at:new Date(now - 10000).toISOString(),
+    audioSubmittedSeconds:20,videoSubmittedSeconds:20};
+  const first = overrides => worker.nextGuardSample(null,{
+    ...status,diagnosticsR803:{events:[{...point,...overrides}]}
+  },now);
+  assert.equal(first({}).audio,'moving');
+  assert.equal(first({}).video,'moving');
+  assert.equal(first({publisherPid:41}).audio,undefined);
+  assert.equal(first({at:new Date(now-60000).toISOString()}).video,undefined);
+  assert.equal(first({audioSubmittedSeconds:30}).audio,undefined);
+  assert.equal(first({videoSubmittedSeconds:31}).video,undefined);
+  const old = first({});
+  assert.equal(worker.nextGuardSample(old,status,now+30000).audio,'stalled');
+});
+
+test('WATCH reports progress separately from actual level, and discards stale readings', async () => {
+  const {db,get} = fixture();
+  const now = Date.now();
+  const watch = 'control/agents/watch/status';
+  db.exec('CREATE TABLE andrik_watch_r1532 AS SELECT * FROM andrik_guard_r1531');
+  db.prepare('INSERT INTO andrik_watch_r1532 VALUES (1,?,?,?,?)').run('secret',
+    JSON.stringify({sampledAt:now,state:'on-air',audioProbe:{state:'not-configured'}}),now,now);
+  const status = {...runtime(9,441000,600),publisher:true};
+  const guardSample = worker.nextGuardSample(worker.nextGuardSample(null,runtime(9,500,20),now-30000),status,now);
+  const read = async level => {
+    status.runtimeMetricsR1160K.audioLevelR1620 = level;
+    db.prepare('INSERT OR REPLACE INTO push_state VALUES (?,?,?)').run(worker.key,JSON.stringify({status,guardSample}),'');
+    return (await (await get(watch)).json()).report.media;
+  };
+  assert.equal((await read(null)).audio,'moving');
+  assert.equal((await read(null)).level,null);
+  assert.equal((await read({at:now,dbfs:-96})).level.dbfs,-96);
+  assert.equal((await read({at:now-60000,dbfs:-18})).level,null);
+});
+
+test('Level meter measures four seconds of actual stereo PCM without changing the mix', () => {
+  const radio = readFileSync(join(__dirname,'../../ops/radio/server.mjs'),'utf8');
+  const meter = new Function('AUDIO_SAMPLE_RATE',radio.slice(radio.indexOf('function observeMasterAudioR1620'),radio.indexOf('function startPublisher()')) + '\nreturn observeMasterAudioR1620;')(44100);
+  const master = {};
+  const frame = Buffer.alloc(44100*4);
+  for (let t=0;t<3;t++) meter(master,frame,t*1000);
+  assert.equal(master.audioLevel,undefined);
+  meter(master,frame,3000);
+  assert.deepEqual(master.audioLevel,{at:3000,dbfs:-96});
+  for (let i=0;i<44100;i++) frame.writeInt16LE(Math.round(16384*Math.sin(i*2*Math.PI*440/44100)),4*i+2);
+  const copy = Buffer.from(frame);
+  for(let t=4;t<8;t++) meter(master,frame,t*1000);
+  assert.deepEqual(frame,copy);
+  assert.equal(master.audioLevel.dbfs,-12);
+  meter(master,frame,15000);
+  assert.equal(master.audioLevel,null);
 });
