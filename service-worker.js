@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '55.00-r1523-radio-native';
+const VERSION = '55.00-r1622-steel';
 const IS_CONTROL_HOST = self.location.hostname.toLowerCase() === 'control.andrikmetal.com';
 async function deleteControlCaches(){
 if(!self.caches) return;
@@ -33,12 +33,9 @@ const CORE = [
 "/assets/v50-26.css?v=52.03",
 "/assets/pwa-install.css",
 "/assets/pwa-install.js",
-"/assets/home-r1194.css?v=55.00-r1205v2",
-"/assets/home-compact-r1308.css",
-"/assets/home-hero-r1474.css",
-"/assets/home-scroll-r1475.css",
-"/assets/home-r1482.js?v=r1482",
-"/assets/andrik-home-r1453.css?v=1453",
+"/assets/home-steel-r1622.css",
+"/assets/home-steel-r1622.js",
+"/assets/fonts/RussoOne-Regular-r1459.ttf",
 "/assets/home-links-r1453.js?v=r1523",
 "/assets/andrik-radio-mini-r1199.webp",
 "/assets/lyra-hero-r1474.mp4",
