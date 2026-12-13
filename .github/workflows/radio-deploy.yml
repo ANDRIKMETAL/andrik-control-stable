@@ -1,13 +1,9 @@
-name: ANDRIK Radio - deploy approved release
+name: ANDRIK Radio - R1626 guarded queue upgrade
 on:
-  push:
-    branches: [main]
-    paths:
-      - ops/radio/release.env
   workflow_dispatch:
     inputs:
       connection_only:
-        description: 'Test SSH only, do not deploy or restart radio'
+        description: 'Read-only compatibility check. Turn off to install R1626 and restart once.'
         type: boolean
         default: true
 
@@ -20,6 +16,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/codex/r1626-once-rotation' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -41,22 +38,31 @@ jobs:
           printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/known_hosts"
           ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
-      - name: Test SSH connection (no radio changes)
-        if: github.event_name == 'workflow_dispatch' && inputs.connection_only
-        env:
-          HOST: ${{ secrets.RADIO_SSH_HOST }}
-          USER: ${{ secrets.RADIO_SSH_USER }}
+
+      - name: Prepare reviewed queue patch and verify its integrity
         run: |
-          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "$USER@$HOST" 'echo ANDRIK_SSH_CONNECTION_OK && sudo -n /usr/bin/systemctl is-active --quiet andrik-radio.service'
-      - name: Apply approved release on VPS
-        if: github.event_name != 'workflow_dispatch' || !inputs.connection_only
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          base='https://raw.githubusercontent.com/ANDRIKMETAL/andrik-control-stable'
+          version='b5054825b5cb5b78749a39cce97056b2dfdf9fec'
+          curl -fsSL --retry 2 --max-time 40 "$base/190f3a35b8957dbc73cb4716f0b67ae91906807a/ops/radio/server.mjs" -o base.mjs
+          curl -fsSL --retry 2 --max-time 40 "$base/$version/ops/radio/server.mjs" -o candidate.mjs
+          curl -fsSL --retry 2 --max-time 30 "$base/$version/ops/radio/install-rotation-r1626.py" -o rotation.py
+          echo '29f153665614f7039fce38a440bfba112fdefff8517929f96a4e974f19e97359  rotation.py' | sha256sum --check -
+          python3 -I rotation.py --bundle base.mjs candidate.mjs > install.py
+          echo '679c9b9b6d0c80805f5570f4e67f327ce60e88f20148be056477fcac676f2294  install.py' | sha256sum --check -
+      - name: Verify local queue compatibility and healthy radio before any change
         env:
           HOST: ${{ secrets.RADIO_SSH_HOST }}
           USER: ${{ secrets.RADIO_SSH_USER }}
         run: |
           set -euo pipefail
-          ssh -i "$HOME/.ssh/id_ed25519" \
-            -o BatchMode=yes -o StrictHostKeyChecking=yes \
-            -o ConnectTimeout=15 -o ServerAliveInterval=10 \
-            "$USER@$HOST" \
-            'sudo -n /usr/bin/systemctl start andrik-radio-git-deploy.service && sudo -n /usr/bin/systemctl is-active --quiet andrik-radio.service && sudo -n /usr/bin/systemctl show -p Result --value andrik-radio-git-deploy.service | grep -qx success'
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "$USER@$HOST" 'python3 -I - --check' < "$RUNNER_TEMP/install.py"
+      - name: Install only the authorised queue edits with backup and health checks
+        if: inputs.connection_only == false
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' < "$RUNNER_TEMP/install.py"
