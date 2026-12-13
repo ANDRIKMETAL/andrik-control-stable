@@ -43,32 +43,54 @@
 
   const video = $('#homeHeroVideo');
   const motion = $('#heroMotionToggle');
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  let animate = !reduced.matches && !navigator.connection?.saveData;
+  const portrait = $('.h-hero-media img');
+  const still = portrait.src;
+  const animated = '/assets/lyra-loop-r1623.webp';
+  let animate = true;
   let heroVisible = true;
+  let useImage = false;
 
   function motionState() {
+    const playing = useImage ? portrait.src !== still : !video.paused;
     motion.hidden = false;
-    motion.classList.toggle('playing', !video.paused);
-    motion.setAttribute('aria-label', video.paused ? motion.dataset.playLabel : motion.dataset.pauseLabel);
+    motion.classList.toggle('playing', playing);
+    motion.setAttribute('aria-label', playing ? motion.dataset.pauseLabel : motion.dataset.playLabel);
+  }
+  function shouldPlay() {
+    return animate && heroVisible && !document.hidden;
+  }
+  // Some mobile browsers block even muted autoplay in low-power mode.
+  function fallback() {
+    if (!shouldPlay() || useImage) return;
+    useImage = true;
+    video.pause();
+    video.hidden = true;
+    portrait.src = animated;
+    motionState();
   }
   function syncMotion() {
-    video.muted = true;
-    if (document.hidden || !heroVisible || !animate) video.pause();
-    else video.play().catch(motionState);
+    if (useImage) {
+      portrait.src = shouldPlay() ? animated : still;
+    } else if (!shouldPlay()) {
+      video.pause();
+    } else {
+      video.muted = true;
+      video.play().catch(fallback);
+    }
     motionState();
   }
   video.addEventListener('playing', () => {
     video.classList.add('is-ready');
     motionState();
   });
-  video.addEventListener('pause', motionState);
-  motion.addEventListener('click', () => {
-    animate = video.paused;
-    syncMotion();
+  video.addEventListener('pause', () => {
+    if (shouldPlay() && video.paused) fallback();
+    motionState();
   });
-  reduced.addEventListener?.('change', () => {
-    if (reduced.matches) { animate = false; syncMotion(); }
+  video.addEventListener('error', fallback);
+  motion.addEventListener('click', () => {
+    animate = !animate;
+    syncMotion();
   });
 
   // One audio element for the entire page, including native seeking and volume.
@@ -260,10 +282,9 @@
   }
 
   observe($('.h-hero'), visible => { heroVisible = visible; syncMotion(); });
-  observe($('#game'), visible => $('#game').classList.toggle('is-visible', visible));
   document.addEventListener('visibilitychange', syncMotion);
-  window.addEventListener('pageshow', syncMotion);
-  window.addEventListener('pagehide', () => video.pause());
+  window.addEventListener('pageshow', () => { heroVisible = $('.h-hero').getBoundingClientRect().bottom > 0; syncMotion(); });
+  window.addEventListener('pagehide', () => { heroVisible = false; video.pause(); });
   loadPremiere();
   loadArt();
   watch(radio, loadRadio, 30000);
