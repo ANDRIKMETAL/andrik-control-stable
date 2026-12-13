@@ -10,6 +10,7 @@
   --line: #ffffff21;
   --edge: max(6vw, (100% - 1216px) / 2);
   --nav: 76px;
+  --radio-height: 104px;
   --gap: clamp(32px, 4vw, 64px);
   scroll-padding-top: calc(var(--nav) + 12px);
   scroll-padding-bottom: 90px;
@@ -147,7 +148,9 @@ h2 + p { margin-top: 12px }
   position: relative;
   display: grid;
   align-items: center;
-  min-height: clamp(456px, 61svh, 620px);
+  /* Keep the album grid below the first viewport, even with a short title. */
+  min-height: max(456px, calc(100vh - var(--nav) - var(--radio-height)));
+  min-height: max(456px, calc(100svh - var(--nav) - var(--radio-height)));
   padding-block: 52px;
   background: radial-gradient(ellipse at 38% 70%,#291615,transparent 58%),#0a0809;
 }
@@ -213,7 +216,7 @@ h2 + p { margin-top: 12px }
 #playerError { font-size: 14px; color: var(--gold); margin-top: 12px }
 /* Broadcast */
 #radio { background: linear-gradient(95deg,#1d1615,#101115 70%); border-block: 1px solid #f6d2ac38 }
-.radio-bar { display: flex; align-items: center; min-height: 104px; padding-block: 15px; gap: 19px }
+.radio-bar { display: flex; align-items: center; min-height: var(--radio-height); padding-block: 15px; gap: 19px }
 .h-radio-cover { aspect-ratio: 1; border-radius: 4px; flex: none }
 .h-radio-copy { min-width: 0; max-width: 48% }
 #radio-title { letter-spacing: .13em; gap: 8px; font-size: 11px }
@@ -245,7 +248,7 @@ h2 + p { margin-top: 12px }
   background: #101115;
 }
 .h-youtube { grid-row: span 2; display: flex; align-items: flex-end; min-height: 370px }
-.h-youtube img,.h-game-art,.h-youtube::after,.h-game::after {
+.h-youtube img,.h-youtube::after {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -262,11 +265,10 @@ h2 + p { margin-top: 12px }
 .h-feature-copy h2 { font-size: clamp(20px, 1.6vw, 25px) }
 .h-feature-copy p { margin-top: 6px; font-size: 14px }
 .h-feature-copy .h-text-link { font-size: 14px }
-.h-game { display: flex; align-items: center; min-height: clamp(390px,35vw,510px); padding: 4%; background: #0e1014 }
-.h-game-art { left: auto; width: 73% }
-.h-game-art img { width: 100%; height: 100%; object-position: center }
-.h-game::after { content: ""; background: linear-gradient(90deg,#0e1014 27%,#0e1014ed 34%,transparent 67%) }
-.h-game-copy { max-width: 42% }
+.h-game { display: grid; grid-template-columns: 42% 58%; align-items: center; background: #0e1014 }
+.h-game-art { grid-column: 2; grid-row: 1 }
+.h-game-art img { width: 100%; aspect-ratio: 410 / 229 }
+.h-game-copy { grid-column: 1; grid-row: 1; padding: 9% }
 .h-game h2 { font-size: clamp(36px,4vw,62px); line-height: 1 }
 .h-game p { max-width: 40ch; color: #ece9e6; margin-bottom: 22px }
 /* Artist, community and services */
@@ -323,12 +325,10 @@ h2 + p { margin-top: 12px }
   .h-motion:hover { background: #0b0c0f }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .h-art img,.h-features img,.h-game img { transition: transform .6s ease }
+  .h-art img,.h-features img { transition: transform .6s ease }
   @media (hover: hover) {
-    .h-album:hover img,.h-features a:hover img,.h-game:hover img { transform: scale(1.045) }
+    .h-album:hover img,.h-features a:hover img { transform: scale(1.045) }
   }
-  .h-game.is-visible img { animation: lira-pan 16s ease-in-out infinite alternate }
-  @keyframes lira-pan { to { transform: scale(1.06) } }
 }
 @media (min-width: 1860px) {
   .h-hero-media { mask-image: linear-gradient(90deg, transparent, #000 29% 78%,transparent) }
@@ -340,7 +340,7 @@ h2 + p { margin-top: 12px }
   .h-features { grid-template-columns: 1.4fr 1fr }
   .h-feature { grid-template-columns: 38% 1fr }
   .h-albums { gap: 14px }
-  .h-game-copy { max-width: 49% }
+  .h-game-copy { padding: 7% }
   .footer-grid { align-items: flex-start; flex-direction: column; gap: 10px }
 }
 @media (max-width: 960px) {
@@ -367,16 +367,17 @@ h2 + p { margin-top: 12px }
   .h-about p { font-size: 15px }
 }
 @media (max-width: 760px) {
-  :root { --nav: 60px; --edge: 5vw }
+  :root { --nav: 60px; --edge: 5vw; --radio-height: 88px }
   .brand { font-size: 18px; gap: 8px }
   .brand svg { width: 32px }
   .nav-shell { gap: 13px }
   .game-link { font-size: 13px; gap: 7px }
   .game-link svg { width: 21px }
-  .h-hero { align-items: end; min-height: clamp(435px,62svh,575px); padding: 200px 0 27px }
-  .h-hero-media { width: 100%; mask-image: none }
-  .h-hero-media :is(img,video) { object-position: 50% 37% }
-  .h-hero-media::after { background: linear-gradient(0deg,#0c080a 0%,#0c080aed 22%,#0c080a75 46%,transparent 66%) }
+  /* Keep the full-width face above the copy, independent of title wrapping. */
+  .h-hero { align-items: end; padding: 104vw 0 27px; background: #0c080a }
+  .h-hero-media { width: 100%; max-height: 145vw; mask-image: none }
+  .h-hero-media :is(img,video) { object-position: 50% 42% }
+  .h-hero-media::after { background: linear-gradient(0deg,#0c080a 0%,#0c080ad9 16%,transparent 43%) }
   .h-hero-copy { max-width: 100% }
   .h-motion { bottom: auto; top: 14px }
   .h-eyebrow { font-size: 10px; letter-spacing: .14em }
@@ -391,7 +392,7 @@ h2 + p { margin-top: 12px }
   #latestSinglePlayer button::before { border-block-width: 6px; border-left-width: 10px }
   #latestSinglePlayer button.playing::before { border-width: 0 4px }
   .h-text-link { gap: 6px; font-size: clamp(13px,3.35vw,15px) }
-  .radio-bar { min-height: 88px; padding-block: 14px; gap: 12px }
+  .radio-bar { padding-block: 14px; gap: 12px }
   .h-radio-cover { width: 49px }
   .h-radio-copy { max-width: none }
   #radio-title { font-size: 10px; letter-spacing: .08em; gap: 6px }
@@ -414,10 +415,7 @@ h2 + p { margin-top: 12px }
   .h-feature-copy .h-text-link { font-size: 12px; justify-content: start; margin-top: auto; gap: 4px }
   .h-feature-copy p { font-size: 13px; line-height: 1.45 }
   .h-game { padding: 0; display: block }
-  .h-game-art { width: 100%; height: auto; position: relative; aspect-ratio: 16/9 }
-  .h-game-art::after { content: ""; position: absolute; inset: 45% 0 0; background: linear-gradient(transparent,#0e1014) }
-  .h-game::after { display: none }
-  .h-game-copy { padding: 0 5% 22px; max-width: none; margin-top: -20px }
+  .h-game-copy { padding: 22px 5% }
   .h-game h2 { font-size: clamp(27px, 7.6vw, 44px) }
   .h-game p { max-width: none; font-size: 14px }
   .h-about,.h-community { grid-template-columns: 1fr; gap: 15px }
@@ -440,7 +438,6 @@ h2 + p { margin-top: 12px }
   .h-actions .h-button { padding-inline: 12px }
   .h-actions .h-text-link { font-size: 12px; gap: 4px }
   .h-hero p { font-size: 13px }
-  .h-hero { min-height: 402px; padding-top: 170px }
   .youtube-link .arrow,.h-platforms .arrow { display: none }
   .radio-bar { gap: 9px }
   .h-feature-copy h2 { font-size: 17px }
