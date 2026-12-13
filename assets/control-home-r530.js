@@ -48,8 +48,8 @@ let latestSocialDataR509=null;
 let socialFetchPromiseR509=null;
 let socialFetchAtR509=0;
 const SOCIAL_CACHE_KEY_R509='andrik-social-center-data-r506';
-const HOME_CACHE_KEY_LIVE='andrik-control-home-last-good-r136';
-const HOME_CACHE_KEY_PUSH_BASE='andrik-control-home-push-r305';
+const HOME_CACHE_KEY_LIVE='andrik-control-home-last-good-r1621';
+const HOME_CACHE_KEY_PUSH_BASE='andrik-control-home-push-r1621';
 function activeViewWindowKey(){return IS_PUSH_SUMMARY_VIEW?PUSH_SUMMARY_WINDOW_KEY:currentSummaryWindowKey()}
 function homeCacheKey(){return IS_PUSH_SUMMARY_VIEW?`${HOME_CACHE_KEY_PUSH_BASE}:${activeViewWindowKey()}:${PUSH_SUMMARY_SNAPSHOT_ID||'legacy-r366'}`:HOME_CACHE_KEY_LIVE}
 function saveHomeCache(data){try{localStorage.setItem(homeCacheKey(),JSON.stringify({savedAt:new Date().toISOString(),data}))}catch(_){}}
@@ -98,16 +98,16 @@ for(const part of new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Bratislava',
 if(part.type!=='literal')values[part.type]=part.value;
 }
 const date=`${values.year}-${values.month}-${values.day}`;
-const hour=Number(values.hour||0),minute=Number(values.minute||0);
-return hour>6||(hour===6&&minute>=5)?date:shiftSummaryDate(date,-1);
+const hour=Number(values.hour||0);
+return hour>=6?date:shiftSummaryDate(date,-1);
 }catch(_){
 const now=new Date();
 const date=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
-return now.getHours()>6||(now.getHours()===6&&now.getMinutes()>=5)?date:shiftSummaryDate(date,-1);
+return now.getHours()>=6?date:shiftSummaryDate(date,-1);
 }
 }
 function emptySummaryPayload(){
-return {ok:true,period:'06:05-auto-cycle',windowKey:activeViewWindowKey(),updatedAt:new Date().toISOString(),summary:{websiteUsers:0,websiteViews:0,siteSubscribers:0,siteComments:0,siteLikes:0,youtubeComments:0,youtubeSubscribers:0,youtubeLikes:0,youtubeViews:0,youtubeViewDelta:0,releases:0,countryDeltas:[],totalCountries:0,countryDate:''},activity:[]};
+return {ok:true,period:'06:00-auto-cycle',windowKey:activeViewWindowKey(),updatedAt:new Date().toISOString(),summary:{websiteUsers:0,websiteViews:0,siteSubscribers:0,siteComments:0,siteLikes:0,youtubeComments:0,youtubeSubscribers:0,youtubeLikes:0,youtubeViews:0,youtubeViewDelta:0,releases:0,countryDeltas:[],totalCountries:0,countryDate:''},activity:[]};
 }
 function cachedForCurrentWindow(cached){return Boolean(cached?.data&&cached.data.windowKey===activeViewWindowKey())}
 function summaryHasSignalR375(data={}){
@@ -251,13 +251,13 @@ const ytComments=nullableNumberR510(ytToday?.comments,s.youtubeComments||0);
 const citySource=Array.isArray(data?.cityTodayActivity)?data.cityTodayActivity:(Array.isArray(data?.cityActivity)?data.cityActivity:[]);
 const cityCount=citySource.filter(row=>Number(row?.visitors||row?.opens||0)>0).length;
 const cards=[
-platformCardR509({key:'site',title:'Сайт',icon:'⌂',scope:archive?'24 часа':'сегодня',href:'/analytics-admin.html?page=google&source=direct-ga-r539&v=55.00-r539&source=direct-ga-r539&v=55.00-r539',metrics:[
+platformCardR509({key:'site',title:'Сайт',icon:'⌂',scope:archive?(data.periodHours===24?'24 часа':'сохранённый период'):'с 06:00',href:'/analytics-admin.html?page=google&source=direct-ga-r539&v=55.00-r539&source=direct-ga-r539&v=55.00-r539',metrics:[
 platformMetricR509(s.websiteUsers,'посетители'),
 platformMetricR509(s.websiteViews,'просмотры'),
 platformMetricR509(cityCount,'города'),
 platformMetricR509(s.siteSubscribers,'новые подписчики','+')
 ]}),
-platformCardR509({key:'youtube',title:'YouTube',icon:'▶',scope:archive?'точный день':'с 00:00',href:'/youtube-admin.html?refresh=1&v=55.00-r536',metrics:[
+platformCardR509({key:'youtube',title:'YouTube',icon:'▶',scope:archive?(data.periodHours===24?'24 часа':'сохранённый период'):'с 00:00',href:'/youtube-admin.html?refresh=1&v=55.00-r536',metrics:[
 platformMetricR509(ytViews,'просмотры'),
 platformMetricR509(ytSubs,'подписчики','+'),
 platformMetricR509(ytLikes,'лайки'),
@@ -314,7 +314,7 @@ return String.fromCodePoint(...[...iso].map(ch=>127397+ch.charCodeAt(0)));
 }
 function cityCacheKeyR374(data={}){
 const key=String(data?.windowKey||activeViewWindowKey()||'').trim();
-return key?`andrik-control-city-highwater-r374:${key}`:'';
+return key?`andrik-control-city-highwater-r1621:${key}`:'';
 }
 function mergeCityRowsR374(previous=[],incoming=[]){
 const merged=new Map();
@@ -422,7 +422,7 @@ const sourceRows=currentToday
 ? (Array.isArray(data.cityTodayActivity)?data.cityTodayActivity:[])
 : (Array.isArray(data.cityActivity)?data.cityActivity:[]);
 const incoming=Array.isArray(sourceRows)?sourceRows.filter(item=>Number(item?.opens||0)>0):[];
-const cached=currentToday?[]:readCityCacheR374(data);
+const cached=currentToday||data.periodHours===24?[]:readCityCacheR374(data);
 const rows=mergeCityRowsR374(cached,incoming);
 if(!currentToday&&incoming.length)writeCityCacheR374(data,rows);
 dailyCityRowsR375=rows.slice(0,50);
@@ -452,7 +452,11 @@ document.body.classList.toggle('control-push-summary-view',pushSnapshot);
 const sourceBox=$('controlSummarySource');
 if(sourceBox){
 sourceBox.hidden=!pushSnapshot;
-sourceBox.textContent=pushSnapshot?(archiveView?'Архив сводок · завершённый период 06:05 → 06:05':'Сводка из push · данные этого уведомления'):'';
+const period=[data.windowStartAt,data.windowEndAt].map(value=>Date.parse(value));
+if(pushSnapshot && data.periodHours===24 && period.every(Number.isFinite)){
+const fmt=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Bratislava',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+sourceBox.textContent=period.map(ms=>fmt.format(ms)).join(' — ')+' · Братислава · 24 часа';
+}else sourceBox.textContent=pushSnapshot?(archiveView?'Архив сводок · сохранённый период':'Данные этого уведомления'):'';
 }
 const s=data.summary||{};
 latestHomeDataR509=data;
@@ -709,7 +713,7 @@ if(data?.metrics&&typeof data.metrics==='object'){
 const m=data.metrics;
 const payload={
 ok:true,
-period:'06:05-auto-cycle',
+period:'06:00-auto-cycle',
 windowKey:m.windowKey||data.windowKey||activeSummaryWindowKey,
 updatedAt:data.sentAt||new Date().toISOString(),
 summarySource:data.sent?'push-direct':'prepared-live',
