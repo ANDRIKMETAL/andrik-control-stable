@@ -21914,6 +21914,21 @@ const BACKGROUND_INTERVAL_R1539=6*3600000, BACKGROUND_RETRY_R1539=15*60000;
 function backgroundDueR1539(row,now){
  return !row || now-row.checkedAt >= (['error','running'].includes(row.status)?BACKGROUND_RETRY_R1539:BACKGROUND_INTERVAL_R1539);
 }
+async function socialSnapshotReport(db,now){
+   // Read-only SOCIAL scan: do not run DDL on every background check.
+   const platforms=[['youtube','youtube'],['instagram','instagram'],['tiktok','tiktok'],['site','google-analytics']];
+   const records=[];const issues=[];
+   for(const [label,key] of platforms){
+     let row=null;
+     try { row=await db.prepare(`SELECT created_at FROM platform_snapshots WHERE platform=? ORDER BY created_at DESC LIMIT 1`).bind(key).first(); }
+     catch(error) { if(!/no such table|no such column/i.test(String(error?.message||'')))throw error; }
+     const timestamp=Date.parse(row?.created_at||'');
+     const ageHours=Number.isFinite(timestamp)?Math.max(0,(now-timestamp)/3600000):null;
+     records.push({platform:label,updatedAt:row?.created_at||null,ageHours});
+     if(ageHours===null||ageHours>48)issues.push({id:'social-stale-'+label,title:'Проверить аналитику '+label,detail:ageHours===null?'Сохранённых данных нет':'Последний снимок старше 48 часов'});
+   }
+   return {platforms:records,issues};
+}
 async function runBackgroundR1539(env,force=false){
  if(!env.COMMENTS_DB)return;
  const db=env.COMMENTS_DB,now=Date.now();
@@ -21943,21 +21958,7 @@ async function runBackgroundR1539(env,force=false){
    // Missing ZIP is informational unless tracks exist; ZIP creation remains manual.
    issues.push(...albums.filter(a=>a.trackCount>0&&!a.zipExists).map(a=>({id:'music-zip-'+a.slug,title:'Проверить ZIP: '+a.label,detail:'Треки есть, ZIP не найден в R2'})));
    return {albums,issues};
- }],['social',async()=>{
-   // Read-only SOCIAL scan: do not run DDL on every background check.
-   const platforms=[['youtube','youtube'],['instagram','instagram'],['tiktok','tiktok'],['site','google-analytics']];
-   const records=[];const issues=[];
-   for(const [label,key] of platforms){
-     let row=null;
-     try { row=await db.prepare(`SELECT created_at FROM platform_snapshots WHERE platform=? ORDER BY created_at DESC LIMIT 1`).bind(key).first(); }
-     catch(error) { if(!/no such table|no such column/i.test(String(error?.message||'')))throw error; }
-     const timestamp=Date.parse(row?.created_at||'');
-     const ageHours=Number.isFinite(timestamp)?Math.max(0,(now-timestamp)/3600000):null;
-     records.push({platform:label,updatedAt:row?.created_at||null,ageHours});
-     if(ageHours===null||ageHours>48)issues.push({id:'social-stale-'+label,title:'Проверить аналитику '+label,detail:ageHours===null?'Сохранённых данных нет':'Последний снимок старше 48 часов'});
-   }
-   return {platforms:records,issues};
- }]];
+ }],['social',()=>socialSnapshotReport(db,now)]];
  for(const [agent,job] of jobs){
    if(!force&&!backgroundDueR1539(existing[agent],now))continue;
    // Compare the current row atomically, even when two Cron sources race.
@@ -22617,6 +22618,10 @@ if (path === '/api/control/dashboard' && request.method === 'GET') return await 
 if (path === '/api/control/system' && request.method === 'GET') return await handleControlSystem(request, env);
 if (path === '/api/control/google-analytics' && request.method === 'GET') return await handleControlGoogleAnalytics(request, env);
 if (path === '/api/control/google-devices' && request.method === 'GET') return await handleControlGoogleDevicesR544(request, env);
+if (path === '/api/control/social-snapshots' && request.method === 'GET') {
+  if (!adminAuthorized(request, env)) return json({ok:false,error:'unauthorized'},401);
+  return json({ok:true,...await socialSnapshotReport(requireDb(env),Date.now())});
+}
 if (path === '/api/control/social-overview' && request.method === 'GET') return await handleControlSocialOverviewR487(request, env);
 if (path === '/api/control/ecosystem-map' && request.method === 'GET') return await handleControlEcosystemMap(request, env);
 if ((path === '/api/control/radio-audience-r1157' || path === '/api/control/radio-audience-r1156') && request.method === 'GET') return await handleControlRadioAudienceR1156(request, env);
