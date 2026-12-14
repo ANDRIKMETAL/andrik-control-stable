@@ -1,4 +1,4 @@
-name: ANDRIK Radio - apply R1635 clip preparation
+name: ANDRIK Radio - inspect R1635 preparation without restart
 on:
   push:
     branches: [main]
@@ -48,13 +48,6 @@ jobs:
           node --check assets/radio-observability-r1236.js
           node --test .github/tests/awakening.cjs .github/tests/r1633.cjs
           node ops/radio/test-rotation.mjs
-      - name: Install targeted R1635 patch and check real preparation progress
-        env:
-          HOST: ${{ secrets.RADIO_SSH_HOST }}
-          USER: ${{ secrets.RADIO_SSH_USER }}
-        run: |
-          set -euo pipefail
-          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' < ops/radio/apply-r1635.py
       - name: Inspect live status without restarting
         env:
           HOST: ${{ secrets.RADIO_SSH_HOST }}
@@ -62,15 +55,16 @@ jobs:
         run: |
           set -euo pipefail
           ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "$USER@$HOST" 'python3 -' <<'PY'
-          import json, urllib.request
-          with urllib.request.urlopen('http://127.0.0.1:8080/status',timeout=10) as response:
-              s=json.load(response)
-          a=s['runtimeMetricsR1160K']['rotationAudit']
-          print('radio',s['publisherRunning'],s['transportHealthy'],'policy',a['policy'],'film disabled',a['film'].get('disabled'))
-          for c in a['clips']:
-              print('READY' if c['ready'] else 'WAIT',c['title'])
-          print('bulk',s['clipCpuGuardR1528'])
-          assert a['film'].get('disabled') and a['policy']=='shuffle-3-tracks-1-clip'
+          import json, urllib.request, time
+          for i in range(5):
+              with urllib.request.urlopen('http://127.0.0.1:8080/status',timeout=10) as response:
+                  s=json.load(response)
+              a=s['runtimeMetricsR1160K']['rotationAudit']
+              p=s['clipCpuGuardR1528']
+              print('radio',s['publisherRunning'],s['transportHealthy'],'policy',a['policy'],'film disabled',a['film'].get('disabled'),'version',s.get('version'),flush=True)
+              print('current',s.get('current',{}).get('title'),'clipActive',s.get('clipActive'),'preparation',p,flush=True)
+              assert a['film'].get('disabled') and a['policy']=='shuffle-3-tracks-1-clip'
+              if i<4:time.sleep(5)
           PY
       - name: Check retired export receipt
         run: |
