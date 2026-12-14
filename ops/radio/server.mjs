@@ -753,7 +753,7 @@ const DISABLED_ALBUM_PREFIXES = Object.freeze([]);
 
 const state = {
   service: 'ANDRIK Metal Radio 24/7',
-  version: 'R1634-BULK-PROGRESS+3T1C+R1479-ALBUM',
+  version: 'R1635-FASTER-CLIPS+3T1C+R1479-ALBUM',
   cpuHeadroomProfileR794:'R796-LIVE-FAST-SCALE-COMPACT-EQ-FINITE-FADE-PRESCALED-STATIC',
   cpuHeadroomProfileR1129:CPU_HEADROOM_PROFILE_R1129,
   liveClipPrepThrottleR1277:'READRATE-0.35+NICE19+THREAD1',
@@ -2348,13 +2348,16 @@ function buildQueue(){
   return out;
 }
 
-function runCapture(command,args,{timeoutMs=20000,onStdout=null}={}){
+function runCapture(command,args,{timeoutMs=20000,onStdout=null,onGuard=null}={}){
   return new Promise((resolve,reject)=>{
     const child=spawn(command,args,{stdio:['ignore','pipe','pipe']});
     // nice execs FFmpeg in the same PID. Long-running clip builds have their own deadline.
     captureChildren.add(child);
     let out='',err='';
+    const guardTimer=onGuard?setInterval(()=>{if(child.exitCode===null&&!child.signalCode)onGuard(child);},3000):null;
+    guardTimer?.unref?.();
     const timer=setTimeout(()=>{
+      if(guardTimer)clearInterval(guardTimer);
       child.kill('SIGKILL');
       reject(new Error(`${command} timeout`));
     },timeoutMs);
@@ -2363,12 +2366,12 @@ function runCapture(command,args,{timeoutMs=20000,onStdout=null}={}){
     child.stderr.on('data',d=>err+=String(d));
     child.once('error',e=>{
       captureChildren.delete(child);
-      clearTimeout(timer);
+      clearTimeout(timer);if(guardTimer)clearInterval(guardTimer);
       reject(e);
     });
     child.once('close',(code,signal)=>{
       captureChildren.delete(child);
-      clearTimeout(timer);
+      clearTimeout(timer);if(guardTimer)clearInterval(guardTimer);
       code===0 ? resolve(out) : reject(new Error(`${command} exit ${signal||code}: ${err.slice(-900)}`));
     });
   });
@@ -3577,6 +3580,13 @@ function liveBackgroundPressureR1528(){
 }
 
 // R1634: load includes waiting jobs, not just actual CPU use.
+// R1635: speed ceiling chosen from measured CPU headroom. Keep one thread
+// and nice(19); unknown metrics take the conservative tier.
+function clipPrepRateR1635({cpu,load}){
+  if(cpu===null||cpu>=72||(load!==null&&load>=4))return 0.35;
+  if(cpu<55&&load!==null&&load<2.5)return 0.75;
+  return 0.5;
+}
 function musicClipPressureR1634({cpu,load}){
   if(cpu!==null&&cpu>=80)return 'cpu';
   if(cpu===null)return load===null?'metrics-unavailable':load>=1.8?'load':'';
@@ -3746,7 +3756,7 @@ async function buildPreparedClipR742(item,sourcePath){
   const decorate=!stationInsert&&!cleanFilm;
   const livePrepThrottleR1129=Boolean(!stationInsert && publisher && publisher.exitCode===null);
   const pressureR1632=vpsPressureR1528();
-  const livePrepRateR1632=pressureR1632.cpu!==null&&pressureR1632.cpu<70&&(pressureR1632.load??0)<3.5?0.25:0.10;
+  const livePrepRateR1632=clipPrepRateR1635(pressureR1632);
   if(livePrepThrottleR1129)state.clipPrepRateR1632=livePrepRateR1632;
   const args=[
     '-hide_banner','-loglevel','warning','-y','-filter_complex_threads','1',
@@ -3805,10 +3815,21 @@ async function buildPreparedClipR742(item,sourcePath){
     for(const line of lines){
       const m=/^out_time_us=(\d+)\r?$/.exec(line);
       if(m)clipProgressR1634.percent=Math.max(clipProgressR1634.percent,Math.min(99,Math.floor(Number(m[1])/1000000/Math.max(0.5,duration)*100)));
+      const speed=/^speed=\s*([0-9.]+)x\r?$/.exec(line);if(speed&&Number.isFinite(Number(speed[1])))clipProgressR1634.actualRate=Number(speed[1]);
     }
   };
+  let highSamplesR1635=0,pausedR1635=false;
+  const onGuard=livePrepThrottleR1129&&!stationInsert?child=>{
+    const {cpu}=vpsPressureR1528();
+    if(cpu===null)return;
+    highSamplesR1635=cpu>=90?highSamplesR1635+1:0;
+    try{
+      if(!pausedR1635&&highSamplesR1635>=2&&child.kill('SIGSTOP')){pausedR1635=true;clipProgressR1634.paused=true;}
+      else if(pausedR1635&&cpu<78&&child.kill('SIGCONT')){pausedR1635=false;clipProgressR1634.paused=false;}
+    }catch(_){}
+  }:null;
   try{
-    await runCapture('nice',['-n',String(CLIP_PREP_NICE_R742),'ffmpeg','-nostdin',...(stationInsert?[]:['-progress','pipe:1','-nostats']),...args],{onStdout,timeoutMs:livePrepThrottleR1129?Math.max(CLIP_PREP_TIMEOUT_MS_R742,(Math.max(1,duration)/livePrepRateR1632+300)*1000):cleanFilm?14400000:CLIP_PREP_TIMEOUT_MS_R742});
+    await runCapture('nice',['-n',String(CLIP_PREP_NICE_R742),'ffmpeg','-nostdin',...(stationInsert?[]:['-progress','pipe:1','-nostats']),...args],{onStdout,onGuard,timeoutMs:livePrepThrottleR1129?Math.max(CLIP_PREP_TIMEOUT_MS_R742,(Math.max(1,duration)/livePrepRateR1632+300)*1000):cleanFilm?14400000:CLIP_PREP_TIMEOUT_MS_R742});
     if(clipProgressR1634)clipProgressR1634.stage='verifying';
     if(!existsSync(tmp)||statSync(tmp).size<CLIP_PREP_MIN_BYTES_R742)throw new Error('R742 prepared clip too small');
     if(stationInsert)await assertStationIntegrityR802(tmp,'prepared-build');
