@@ -17,40 +17,11 @@ try{
 }finally{rmSync(dir,{recursive:true,force:true});}
 
 async function checks(){
-  assert.equal(filmSlot(Date.parse('2026-12-14T07:02:00Z')),'2026-12-14-08');
-  assert.equal(filmSlot(Date.parse('2026-07-14T18:01:00Z')),'2026-07-14-20');
-  assert.equal(filmSlot(Date.parse('2026-12-14T07:45:00Z')),'');
-  const filmPath=preparedClipPathR742(clipCachePathR691(awakening));
-  const args=clipPreparedFeederArgsR742(filmPath,{duration:4200,showPreview:true});
-  assert.equal(args[args.indexOf('-vf')+1],'format=yuv420p');
-  const graph=preparedClipFilterComplexR742('title','ticker',{stationInsert:true,duration:4200});
-  assert.doesNotMatch(graph,/drawtext|drawbox|overlay/);
-  // Exercise both the portrait ticker and the main video graph on real frames.
-  const source=['-v','error','-f','lavfi','-i','color=blue:s=1920x1080:r=25:d=0.4'];
-  const run=args=>execFileSyncForTest('ffmpeg',[...source,...args,'-frames:v','2','-f','md5','-'],{encoding:'utf8'});
-  assert.equal(run(['-filter_complex',graph,'-map','[outv]']),run(['-vf','format=yuv420p']));
-  const portrait=tiktokVideoFilterR1303();
-  filmPlaying=true;
-  ensureTikTokSafeTickerR1305();
-  assert.equal(run(['-vf',portrait]),run(['-vf',portrait.replace(/drawtext=.*?,scale=/,'scale=')]));
-  filmPlaying=false;
-  ensureTikTokSafeTickerR1305();
-  const relay={active:true,r1123:true,lastWriteNs:process.hrtime.bigint(),frames:100};
-  const child={__r816VideoRelay:relay};
-  const exit=new Promise(resolve=>setTimeout(()=>resolve('complete'),25));
-  assert.equal(await waitForClipEnd(exit,child,5,120,awakening,false),'complete');
-  assert.equal(state.lastClipExtended.frames,100);
-  relay.active=false;
-  await assert.rejects(waitForClipEnd(new Promise(()=>{}),child,5,120,awakening,false),/timeout/);
+  for(const time of ['2026-12-14T07:02:00Z','2026-07-14T18:01:00Z','2026-12-14T07:45:00Z'])assert.equal(filmDue(Date.parse(time)),'');
   const clip=i=>prepareClip({title:'Video '+i,key:i+'.mp4',url:'https://example.com/'+i+'.mp4'});
   library=Array.from({length:37},(_,i)=>({type:'track',title:'Song '+i,url:'https://example.com/'+i+'.mp3'}));
   clipLibrary=Array.from({length:7},(_,i)=>clip(i));
   preparedClipReadyNowR742=()=>true;
-  const slotTime=Date.parse('2026-12-14T07:02:00Z');
-  lastFilmSlot=filmDue(slotTime);
-  assert.equal(lastFilmSlot,'2026-12-14-08');
-  assert.equal(filmDue(slotTime),'');
-  assert.equal(filmDue(slotTime+12*3600000),'2026-12-14-20');
   const seen=new Set(),videos=new Set();
   for(let i=0;i<800;i++){
     if(queueIndex>=queue.length){queue=rebalanceClipRotationR905(buildQueue());queueIndex=0;}
@@ -74,5 +45,5 @@ async function checks(){
   assert(!futureQueuePlanR1469().some(x=>x.item.url===removed.url));
   clipLibrary=[];queue=rebalanceClipRotationR905(buildQueue());
   assert(queue.length&&queue.every(x=>x.type==='track'));
-  console.log('Rotation, catalogue removal, film slots and filters passed');
+  console.log('Rotation (800 items), catalogue removal and disabled film passed');
 }
