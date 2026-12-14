@@ -1,4 +1,4 @@
-name: ANDRIK Radio - apply verified R1630 patch once
+name: ANDRIK Radio - check release compatibility
 on:
   push:
     branches: [main]
@@ -35,13 +35,29 @@ jobs:
           chmod 600 "$HOME/.ssh/known_hosts"
           ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
 
-
-      - name: Apply exact checked patch with backup and health checks
+      - name: Read radio release status and count transition events
         env:
           HOST: ${{ secrets.RADIO_SSH_HOST }}
           USER: ${{ secrets.RADIO_SSH_USER }}
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 "https://raw.githubusercontent.com/ANDRIKMETAL/andrik-control-stable/${GITHUB_SHA}/ops/radio/apply-r1630.py" -o apply.py
-          echo "1b2e03af9bec99be317bbaf17620f73d17976ba1f1cd5ea602d0c9ac3d10d2df  apply.py" | sha256sum -c -
-          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' < apply.py
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "$USER@$HOST" 'sh -s' <<'CHECK'
+          python3 - <<'PY'
+          import urllib.request,json,hashlib,glob,os
+          d=json.load(urllib.request.urlopen('http://127.0.0.1:8080/status',timeout=6))
+          m=d['runtimeMetricsR1160K']
+          audit=m['rotationAudit']
+          for x in audit['clips']:
+              print('READY' if x['ready'] else 'WAIT',hashlib.sha256(x['title'].encode()).hexdigest()[:16])
+          f=audit['film']
+          print('film ready',bool(f['ready']))
+          err=f.get('error','')
+          for k in ['401','403','404','502','503','EACCES','ENOENT','checksum','free','timeout','deferred','stalled','clip source','failed','not paired']:
+              if k in err:print('film error class',k)
+          print('film errors',int(bool(err)))
+          print('pending',d.get('clipPreparationR1469',{}).get('pending',0),'deferred',d.get('clipCpuGuardR1528',{}).get('deferred',0))
+          for p in glob.glob('/var/cache/andrik-radio-r622/clips/awakening-clean-v1*'):
+              if p.endswith('.mp4') or '.part-' in p:print('film cache bytes',os.stat(p).st_size)
+          print('guard',int(bool(audit.get('lastGuard'))),'cut',int(bool(audit.get('lastCut'))),'failed',int(bool(audit.get('lastDeferred'))))
+          PY
+          CHECK
