@@ -11,20 +11,22 @@ const set=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=new In
 let rows=[],busy=false,rowsFresh=false;
 const MAX_VISIBLE=5;
 const audit=document.createElement('details');
+audit.className='radio-preparation-r1633';audit.open=false;
+audit.innerHTML='<summary><span>🎬 Подготовка клипов VPS</span><strong data-prep-percent>—</strong><progress data-prep-bar max="100" value="0" aria-label="Готовность клипов"></progress><small data-prep-summary>Ожидаю телеметрию VPS</small></summary><div data-prep-list></div>';
 list.after(audit);
-function renderAudit(data){
-  const open=audit.open;
-  audit.replaceChildren();
-  if(!Array.isArray(data?.clips))return;
-  const summary=document.createElement('summary');
-  summary.textContent='Готовы к эфиру '+data.clips.filter(c=>c.ready).length+' из '+data.clips.length+' клипов';
-  audit.append(summary);
-  const line=text=>{const el=document.createElement('div');el.textContent=text;audit.append(el);};
-  line('The Awakening · 08:00 и 20:00 · Братислава · '+(data.film?.filmPlaying?'в эфире':data.film?.ready?'готов':'не готов'));
-  for(const clip of data.clips)line((clip.ready?'Готов · ':'Не готов · ')+clip.title);
-  if(data.film?.error)line(data.film.error);
-  for(const event of [data.lastCut,data.lastDeferred,data.lastGuard,data.lastRecovery])if(event?.at)line(new Date(event.at).toLocaleString()+' · '+(event.title||event.next||'Переход')+' · '+(event.reason||'восстановление'));
-  audit.open=open;
+function renderAudit(data,seen=0){
+  const pct=audit.querySelector('[data-prep-percent]'),bar=audit.querySelector('[data-prep-bar]'),summary=audit.querySelector('[data-prep-summary]'),items=audit.querySelector('[data-prep-list]');
+  items.replaceChildren();
+  if(!Array.isArray(data?.clips)||!data.clips.length){pct.textContent='—';bar.removeAttribute('value');summary.textContent='Нет свежих данных от VPS';return;}
+  const ready=data.clips.filter(c=>c.ready===true).length,total=data.clips.length;
+  const percent=100*ready/total;
+  pct.textContent=percent.toLocaleString('ru-RU',{maximumFractionDigits:1})+'%';
+  bar.value=percent;
+  summary.textContent='Готово '+ready+' из '+total+' · ожидают '+(total-ready)+(seen?' · '+new Date(seen).toLocaleTimeString('ru-RU'):'');
+  const line=(text,cls='')=>{const el=document.createElement('div');el.className=cls;el.textContent=text;items.append(el);};
+  for(const clip of data.clips)line((clip.ready===true?'✓ Готов · ':'◷ Ожидает · ')+String(clip.title||'Клип'),clip.ready===true?'prep-ready':'prep-wait');
+  line('Доля подготовленных файлов, не процент кодирования отдельного ролика.','prep-note');
+  for(const event of [data.lastCut,data.lastDeferred,data.lastGuard,data.lastRecovery])if(event?.at)line(new Date(event.at).toLocaleString('ru-RU')+' · '+(event.title||event.next||'Переход')+' · '+(event.reason||'восстановление'),'prep-note');
 }
 const adminKeyR1038=()=>{try{return localStorage.getItem('andrik-comments-admin-key-persistent')||sessionStorage.getItem('andrik-comments-admin-key')||''}catch(_){return''}};
 function currentTitleR1073(s){
@@ -55,8 +57,8 @@ function render(){
 if(!rows.length){list.innerHTML='<div class="radio-queue-empty-r942">Сейчас нет следующих элементов. Очередь обновится автоматически.</div>';return;}
 list.innerHTML=rows.slice(0,MAX_VISIBLE).map((r,i)=>`<div class="radio-queue-row-r942" data-qrow="${i}"><div class="radio-queue-num-r942">${i+1}</div><div class="radio-queue-icon-r942 radio-queue-type-${esc(r.type)}">${icon(r.type)}</div><div class="radio-queue-copy-r942"><b>${esc(r.title||'Без названия')}</b><small>${esc(r.type==='track'?'ANDRIK':r.type==='clip'?(r.ready===false?'КЛИП · готовится':'КЛИП'):r.type==='bumper'?'ЗАСТАВКА':'СПЕЦ')}</small></div><div class="radio-queue-dur-r942">${fmtDur(r.duration)}</div><button type="button" class="radio-queue-more-r942" data-qmore="${i}" aria-label="Действия">⋯</button><div class="radio-queue-menu-r942"><button type="button" data-qaction="next" data-qindex="${i}" ${!rowsFresh||i===0?'disabled':''}>⤒ Поставить следующей</button><button type="button" data-qaction="up" data-qindex="${i}" ${!rowsFresh||i===0?'disabled':''}>↑ Переместить выше</button><button type="button" data-qaction="down" data-qindex="${i}" ${!rowsFresh||i>=rows.length-1?'disabled':''}>↓ Переместить ниже</button></div></div>`).join('');
 }
-async function refresh(usePrefetch=false){
-try{let d=null;if(usePrefetch&&window.__ANDRIK_QUEUE_PREFETCH_R956__){const pref=await window.__ANDRIK_QUEUE_PREFETCH_R956__;if(pref?.ok)d=pref.data}if(!d)d=await api('/api/control/radio-remote-r627/status?ts='+Date.now());const s=d?.agent?.status||{};applyInventory(s);const nextRows=Array.isArray(s.upcomingR943)?s.upcomingR943.slice(0,MAX_VISIBLE):Array.isArray(s.upcomingR942)?s.upcomingR942.slice(0,MAX_VISIBLE):Array.isArray(s.upcomingR934)?s.upcomingR934.slice(0,MAX_VISIBLE):[];applyCurrentAndLiveR1073(d);const seen=Date.parse(d?.agent?.lastSeen||'')||0;rowsFresh=Boolean(seen&&Date.now()-seen<90000);rows=rowsFresh?nextRows:[];render();renderAudit(rowsFresh?s.runtimeMetricsR1160K?.rotationAudit:null);if(msg){const prep=s.clipPreparationR1469;msg.textContent=!rowsFresh?'Нет свежих данных от сервера.':prep?.tickerRefresh?'Очередь актуальна · в фоне обновляется строка: '+String(prep.tickerTitle||'клип')+'.':rows.length?'Очередь актуальна · песни, клипы и заставки в порядке эфира.':'Очередь обновится при начале следующего цикла.';}}
+async function refresh(force=false){
+try{let d=null;if(window.AndrikRadioStatusR1633)d=await window.AndrikRadioStatusR1633(force===true);else d=await api('/api/control/radio-remote-r627/status?ts='+Date.now());const s=d?.agent?.status||{};applyInventory(s);const nextRows=Array.isArray(s.upcomingR943)?s.upcomingR943.slice(0,MAX_VISIBLE):Array.isArray(s.upcomingR942)?s.upcomingR942.slice(0,MAX_VISIBLE):Array.isArray(s.upcomingR934)?s.upcomingR934.slice(0,MAX_VISIBLE):[];applyCurrentAndLiveR1073(d);const seen=Date.parse(d?.agent?.lastSeen||'')||0;rowsFresh=Boolean(seen&&Date.now()-seen<90000);rows=rowsFresh?nextRows:[];render();renderAudit(rowsFresh?s.runtimeMetricsR1160K?.rotationAudit:null,seen);if(msg){const prep=s.clipPreparationR1469;msg.textContent=!rowsFresh?'Нет свежих данных от сервера.':prep?.tickerRefresh?'Очередь актуальна · в фоне обновляется строка: '+String(prep.tickerTitle||'клип')+'.':rows.length?'Очередь актуальна · песни, клипы и заставки в порядке эфира.':'Очередь обновится при начале следующего цикла.';}}
 catch(e){rowsFresh=false;rows=[];render();renderAudit(null);if(msg)msg.textContent='Не удалось обновить очередь: '+e.message+'.';}
 }
 async function sendMove(offset,direction,itemId){
@@ -64,7 +66,7 @@ return api('/api/control/radio-remote-r627/command',{method:'POST',headers:{'con
 }
 async function move(index,direction){
 if(busy||!rowsFresh)return;const row=rows[index];if(!row)return;busy=true;if(msg)msg.textContent=direction==='down'?'Перемещаю ниже…':'Перемещаю выше…';
-try{await sendMove(index,direction,row.id);if(msg)msg.textContent='✅ Команда отправлена на OVH. Эфир не перезапускается.';setTimeout(refresh,1200);setTimeout(refresh,3200);setTimeout(refresh,6500);}
+try{await sendMove(index,direction,row.id);if(msg)msg.textContent='✅ Команда отправлена на OVH. Эфир не перезапускается.';setTimeout(()=>refresh(true),1200);setTimeout(()=>refresh(true),3200);setTimeout(()=>refresh(true),6500);}
 catch(e){if(msg)msg.textContent='❌ '+(e.status===409?'OVH выполняет другую команду. Повтори через несколько секунд.':e.message);}
 finally{busy=false;}
 }
@@ -73,7 +75,7 @@ if(busy||!rowsFresh)return;const row=rows[index];if(!row||index<=0)return;busy=t
 try{
 await sendMove(index,'next',row.id);
 if(msg)msg.textContent='✅ Элемент поставлен следующим.';
-setTimeout(refresh,500);setTimeout(refresh,1800);setTimeout(refresh,4200);
+setTimeout(()=>refresh(true),500);setTimeout(()=>refresh(true),1800);setTimeout(()=>refresh(true),4200);
 }catch(e){
 if(msg)msg.textContent='❌ '+(e.status===409?'OVH выполняет другую команду. Повтори через несколько секунд.':e.message);
 }finally{busy=false;}
@@ -85,6 +87,6 @@ const b=e.target.closest('[data-qaction]');
 if(b&&!b.disabled){const row=b.closest('.radio-queue-row-r942');row?.classList.remove('open');const idx=Number(b.dataset.qindex)||0;const action=b.dataset.qaction;if(action==='next')makeNext(idx);else move(idx,action);}
 });
 document.addEventListener('click',e=>{if(!e.target.closest('.radio-queue-row-r942'))document.querySelectorAll('.radio-queue-row-r942.open').forEach(x=>x.classList.remove('open'))});
-refresh();setInterval(()=>{if(!document.hidden)refresh()},7000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
-window.addEventListener('andrik:radio-queue-refresh-r989',()=>{setTimeout(refresh,500);setTimeout(refresh,3500)});
+refresh();setInterval(()=>{if(!document.hidden)refresh()},10000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+window.addEventListener('andrik:radio-queue-refresh-r989',()=>{setTimeout(()=>refresh(true),500);setTimeout(()=>refresh(true),3500)});
 })();
