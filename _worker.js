@@ -7799,7 +7799,7 @@ url: `https://www.youtube.com/watch?v=${encodeURIComponent(video.id)}`
 .sort((a, b) => String(b.publishedAt || '').localeCompare(String(a.publishedAt || '')));
 }
 async function getYoutubeEventRow(db, key) {
-return db.prepare(`SELECT event_key AS eventKey, count_value AS countValue, payload_json AS payloadJson FROM youtube_event_seen WHERE event_key = ? LIMIT 1`).bind(key).first();
+return db.prepare(`SELECT event_key AS eventKey, count_value AS countValue, payload_json AS payloadJson, last_seen_at AS lastSeenAt FROM youtube_event_seen WHERE event_key = ? LIMIT 1`).bind(key).first();
 }
 const YOUTUBE_EVENT_SQL_R1501=`
     INSERT INTO youtube_event_seen (
@@ -9169,6 +9169,12 @@ async function handleFastYoutubeEngagementR333(request,env,options={}){
   }
 }
 
+function subscriberTransitionR1631(previous, from, to, recovery = null) {
+  const sample = String(previous?.lastSeenAt || 'initial').replace(/[^a-zA-Z0-9]/g,'');
+  const retry = recovery && Number(recovery.from)===from && Number(recovery.to)===to && Number(previous?.countValue)===to
+    ? String(recovery.id || '').replace(/[^a-zA-Z0-9-]/g,'') : '';
+  return `${from}-to-${to}-${sample}${retry?'-retry-'+retry:''}`;
+}
 async function repairSubscriberDeliveryWatermarkR765(env, db, notifiedTotal) {
 const currentNotified = Math.max(0, Number(notifiedTotal || 0));
 const row = await db.prepare(`
@@ -9192,17 +9198,22 @@ const report = await fetchOneSignalMessageReport(env, row.oneSignalId).catch(() 
 const delivered = Math.max(0, Number(report?.successful || 0), Number(report?.received || 0), Number(report?.platformSuccessfulR526 || 0), Number(report?.platformReceivedR526 || 0));
 const finishedZero = Boolean(report?.ok && report?.completedAt && (report?.remaining == null || Number(report.remaining) === 0) && delivered === 0);
 if (!finishedZero) return { changed:false, notifiedTotal:currentNotified, reason:'delivery-not-zero-or-still-pending', report };
+// R1631: persist a new delivery generation before lowering the watermark.
+// OneSignal idempotency must not reuse a completed zero-delivery message.
+const recoveryR1631={from:previousTotal,to:sentTotal,id:row.oneSignalId};
+await setPushState(db,'youtube-subscriber-recovery-r1631',JSON.stringify(recoveryR1631));
 await Promise.all([
 setPushState(db,'youtube-subscriber-last-notified-total-r658',String(previousTotal)).catch(()=>{}),
 db.prepare(`UPDATE push_history SET status='failed', error='subscriber-delivery-zero-recovered-r765' WHERE id=?`).bind(row.id).run().catch(()=>{}),
 releasePushOnceClaim(db,`push-once:youtube-subscriber-r658:${previousTotal}:${sentTotal}`).catch(()=>{}),
+releasePushOnceClaim(db,`push-once:youtube-subscriber-r1203:${previousTotal}:${sentTotal}`).catch(()=>{}),
 recordSystemLog(env,{
 scope:'push',level:'warning',event:'subscriber-watermark-recovered-r765',
 message:`R765 восстановил пропущенный subscriber push: watermark ${sentTotal} → ${previousTotal}; следующий poll повторит доставку.`,
 details:{oneSignalId:row.oneSignalId,previousTotal,sentTotal,report}
 }).catch(()=>{})
 ]);
-return { changed:true, notifiedTotal:previousTotal, previousTotal, sentTotal, report };
+return { changed:true, notifiedTotal:previousTotal, previousTotal, sentTotal, recoveryR1631, report };
 }
 async function fetchFastVisibleSubscriberCandidatesR1203(env, db, delta, startedAt) {
 const numericDelta=Math.max(0,Number(delta||0));
@@ -9277,7 +9288,7 @@ if (!adminAuthorized(request, env) && !cronAuthorized(request, env)) return { ok
 const db = requireDb(env);
 await primeExistingD1SchemasR1501(db);
 await Promise.all([ensurePushAutomationSchema(db), ensureControlV1Schema(db), ensurePlatformAnalyticsSchema(db)]);
-const stateR1501=await getPushStatesR1501(db,['youtube-subscriber-poll-last-at-r653','youtube-subscriber-visible-credit-r1203','youtube-subscriber-last-notified-total-r658','youtube-counts-last-summary']);
+const stateR1501=await getPushStatesR1501(db,['youtube-subscriber-poll-last-at-r653','youtube-subscriber-visible-credit-r1203','youtube-subscriber-last-notified-total-r658','youtube-counts-last-summary','youtube-subscriber-recovery-r1631']);
 const requestUrlR797=new URL(request.url);
 const forceQuotaPollR797=options.force===true || requestUrlR797.searchParams.get('fresh')==='1' || (adminAuthorized(request,env) && !cronAuthorized(request,env));
 if(!forceQuotaPollR797){
@@ -9360,7 +9371,10 @@ const delta=Math.max(0,fullDeltaR1203);
 const deliveryModeR658=current>before?'cron-count-authoritative-r1508':'catchup-count-r1508';
 if(delta>0){
 const effectiveBaseR1203=current-delta;
-const onceKey=`push-once:youtube-subscriber-r1203:${effectiveBaseR1203}:${current}`;
+let recoveryR1631=deliveryRepairR765?.recoveryR1631;
+if(!recoveryR1631){try{recoveryR1631=JSON.parse(stateR1501.get('youtube-subscriber-recovery-r1631')?.value||'null');}catch(_){}}
+const transitionR1631=subscriberTransitionR1631(previous,effectiveBaseR1203,current,recoveryR1631);
+const onceKey=`push-once:youtube-subscriber-r1631:${transitionR1631}`;
 const claimed=await claimPushOnce(db,onceKey,startedAt);
 if(claimed){
 const channelAppUrl=youtubeAppLauncherUrl(identity.channelUrl);
@@ -9369,9 +9383,9 @@ title:delta===1?'🟢 ↑ Новый подписчик YouTube':`🟢 ↑ +${de
 message:`На канале теперь ${current} подписчиков`,
 icon:'https://andrikmetal.com/assets/live-web-ai-green-eye-r97-192.png',
 url:channelAppUrl,
-name:`youtube-subscriber-r1203-${effectiveBaseR1203}-to-${current}`,
+name:`youtube-subscriber-r1631-${transitionR1631}`,
 webButtons:[{id:'open-youtube',text:'▶️ Открыть YouTube',url:channelAppUrl}],
-history:{type:'youtube-subscriber-count',source:'YouTube',videoTitle:identity.title,details:{previousSubscribers:effectiveBaseR1203,baselineSubscribers:before,lastNotifiedSubscribers:notifiedTotalR658,totalSubscribers:current,delta,fullDelta:fullDeltaR1203,visibleCoverage:visibleCoverageR1203,deliveryMode:deliveryModeR658}}
+history:{type:'youtube-subscriber-count',source:'YouTube',videoTitle:identity.title,details:{previousSubscribers:effectiveBaseR1203,baselineSubscribers:before,lastNotifiedSubscribers:notifiedTotalR658,totalSubscribers:current,delta,fullDelta:fullDeltaR1203,visibleCoverage:visibleCoverageR1203,deliveryMode:deliveryModeR658,transitionR1631}}
 });
 sent=Boolean(result.ok)||visibleCoverageR1203>0;
 pushError=cleanPlainText(result.error || '',300);
@@ -9398,7 +9412,8 @@ await releasePushOnceClaim(db,onceKey).catch(()=>{});
 // never turn a loss into a gain or suppress an observable unsubscribe.
 const deliveryBaseR1150=before;
 const lossR1150=Math.max(1,deliveryBaseR1150-current);
-const onceKey=`push-once:youtube-unsubscriber-r1150:${deliveryBaseR1150}:${current}`;
+const transitionR1631=subscriberTransitionR1631(previous,deliveryBaseR1150,current);
+const onceKey=`push-once:youtube-unsubscriber-r1631:${transitionR1631}`;
 const claimed=await claimPushOnce(db,onceKey,startedAt);
 if(claimed){
 const channelAppUrl=youtubeAppLauncherUrl(identity.channelUrl);
@@ -9407,7 +9422,7 @@ title:lossR1150===1?'🔻 −1 подписчик YouTube':`🔻 −${lossR1150}
 message:`На канале теперь ${current} подписчиков`,
 icon:'https://andrikmetal.com/assets/andrik-control-red-triangle-192.png',
 url:channelAppUrl,
-name:`youtube-unsubscriber-r1150-${deliveryBaseR1150}-to-${current}`,
+name:`youtube-unsubscriber-r1631-${transitionR1631}`,
 ttl:86400,
 webButtons:[{id:'open-youtube',text:'▶️ Открыть YouTube',url:channelAppUrl}],
 history:{type:'youtube-unsubscriber',source:'YouTube',videoTitle:identity.title,details:{previousSubscribers:deliveryBaseR1150,baselineSubscribers:before,lastNotifiedSubscribers:notifiedTotalR658,totalSubscribers:current,delta:-lossR1150,deliveryMode:'cron-lite-r1150'}}
