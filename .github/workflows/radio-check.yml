@@ -1,4 +1,4 @@
-name: ANDRIK Radio - inspect R1635 preparation without restart
+name: ANDRIK Radio - deploy R1636 clip preparation during playback
 on:
   push:
     branches: [main]
@@ -42,12 +42,19 @@ jobs:
           set -euo pipefail
           node --input-type=module --check < _worker.js
           node --check ops/radio/server.mjs
-          python3 -m py_compile ops/radio/apply-r1635.py
+          python3 -m py_compile ops/radio/apply-r1636.py
           node --check assets/radio-queue-r943.js
           node --check assets/radio-remote-control-r926.js
           node --check assets/radio-observability-r1236.js
           node --test .github/tests/awakening.cjs .github/tests/r1633.cjs
           node ops/radio/test-rotation.mjs
+      - name: Apply targeted R1636 patch with backup and health rollback
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' < ops/radio/apply-r1636.py
       - name: Inspect live status without restarting
         env:
           HOST: ${{ secrets.RADIO_SSH_HOST }}
@@ -64,6 +71,7 @@ jobs:
               print('radio',s['publisherRunning'],s['transportHealthy'],'policy',a['policy'],'film disabled',a['film'].get('disabled'),'version',s.get('version'),flush=True)
               print('current',s.get('current',{}).get('title'),'clipActive',s.get('clipActive'),'preparation',p,flush=True)
               assert a['film'].get('disabled') and a['policy']=='shuffle-3-tracks-1-clip'
+              assert s['publisherRunning'] and s['transportHealthy'] and str(s.get('version','')).startswith('R1636')
               if i<4:time.sleep(5)
           PY
       - name: Check retired export receipt
