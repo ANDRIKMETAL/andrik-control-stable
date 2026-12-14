@@ -120,8 +120,32 @@ button,a.btn{min-height:52px;border-radius:14px;padding:11px 12px}
 <link href="/assets/youtube-radio-r943.css?v=55.00-r943" rel="stylesheet"/><link href="/assets/radio-control-r989.css?v=55.00-r1027" rel="stylesheet"/><style id="r972-audio-sync-style">.r949-audio-sync .top{align-items:center}.r949-sync-current{font-size:16px!important;min-width:86px;text-align:center}.r972-sync-slider-wrap{margin-top:14px;padding:14px;border:1px solid #28384c;border-radius:16px;background:#0b111a}.r972-sync-scale{display:flex;justify-content:space-between;color:#8495aa;font:800 11px/1 system-ui;margin-bottom:9px}.r972-sync-slider{width:100%;accent-color:#65e6b9}.r972-sync-fine{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.r972-sync-fine button,.r949-delay-grid button{appearance:none;border:1px solid #34445b;background:#101722;color:#e8eef7;border-radius:12px;min-height:44px;font:800 13px/1 system-ui;cursor:pointer;transition:.12s transform,.12s border-color,.12s background}.r972-sync-fine button:active,.r949-delay-grid button:active{transform:scale(.97)}.r949-delay-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:12px}.r949-delay-grid button.active{border-color:#65e6b9;background:rgba(30,119,93,.28);box-shadow:0 0 0 1px rgba(101,230,185,.16) inset;color:#b8ffe7}.r949-delay-grid button:disabled,.r972-sync-fine button:disabled,.r972-sync-slider:disabled{opacity:.45;cursor:not-allowed}.r949-sync-note{margin-top:12px;color:#9caabd;font-size:13px;line-height:1.4}.r949-sync-msg{margin-top:12px;padding:10px 12px;border-radius:12px;background:#0a1018;color:#aab8ca;font-size:13px;font-weight:700}.r949-sync-msg[data-kind="ok"]{color:#8df0bd;background:rgba(30,119,93,.12)}.r949-sync-msg[data-kind="warn"],.r949-sync-msg[data-kind="busy"]{color:#ffd86b;background:rgba(130,92,12,.14)}.r949-sync-msg[data-kind="error"]{color:#ff9eaa;background:rgba(130,24,42,.14)}@media(max-width:760px){.r949-delay-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.r949-delay-grid button{min-height:42px;font-size:12px}}
 /* R1128 · radio section order + compact queue + ticker spoiler */
 .radio-queue-compact-r1127{padding:14px!important}.radio-queue-compact-r1127 .top{align-items:flex-start}.radio-queue-compact-r1127 h2{margin:0!important}.radio-queue-compact-r1127 .r990q-queue-picker{min-height:52px!important;margin-top:10px}.radio-queue-compact-r1127 .r990q-queue-picker-copy small{display:none!important}.radio-queue-compact-r1127 .msg{margin-top:8px!important;padding:8px 10px!important;font-size:12px!important}.radio-queue-list-r942{gap:5px}.radio-queue-row-r942{padding:7px 8px!important;border-radius:11px!important}.radio-queue-menu-r942{min-width:190px!important}.radio-queue-menu-r942 button{justify-content:flex-start!important}.ticker-spoiler-r1127>summary{padding:16px 18px!important}.ticker-spoiler-head-r1127{display:flex;align-items:center;gap:10px;margin-left:auto}.ticker-spoiler-r1127 .radio-control-spoiler-body-r1099 .grid{grid-template-columns:1fr!important}.ticker-spoiler-r1127 textarea[data-radio-ticker-input]{min-height:84px}.ticker-spoiler-r1127 .msg,.ticker-spoiler-r1127 .ticker-preview{margin-top:9px}.quick-remove-card-r970{padding:12px!important}.remove-air-toggle-r970{display:flex;width:min(100%,420px);margin:0 auto;min-height:50px;border:1px solid #5b6068;border-radius:16px;background:#6b6b6b;color:#fff;box-shadow:none}.quick-remove-panel-r970{margin-top:10px}@media(max-width:560px){.radio-queue-menu-r942{min-width:176px!important}.ticker-spoiler-head-r1127{gap:8px}.remove-air-toggle-r970{width:100%}}
-</style><script id="r956-queue-prefetch">window.__ANDRIK_QUEUE_PREFETCH_R956__=(()=>{let k='';try{k=localStorage.getItem('andrik-comments-admin-key-persistent')||sessionStorage.getItem('andrik-comments-admin-key')||''}catch(_){}return fetch('/api/control/radio-remote-r627/status?ts='+Date.now(),{credentials:'include',cache:'no-store',headers:{accept:'application/json',...(k?{'x-admin-key':k}:{})}})})().then(async r=>({ok:r.ok,status:r.status,data:await r.json().catch(()=>({}))})).catch(()=>null);
-</script>
+</style><style id="radio-preparation-style-r1633">
+.radio-preparation-r1633{margin:12px 0 0;padding:12px;border:1px solid rgba(98,205,234,.25);border-radius:14px;background:rgba(98,205,234,.05)}
+.radio-preparation-r1633 summary{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;cursor:pointer;list-style:none}
+.radio-preparation-r1633 summary::-webkit-details-marker{display:none}
+.radio-preparation-r1633 summary strong{font-size:1.55rem;color:#62cdea;font-variant-numeric:tabular-nums}
+.radio-preparation-r1633 progress{grid-column:1/-1;width:100%;height:10px;accent-color:#62cdea;border:0;border-radius:20px;overflow:hidden}
+.radio-preparation-r1633 progress::-webkit-progress-bar{background:rgba(98,205,234,.15);border-radius:20px}
+.radio-preparation-r1633 progress::-webkit-progress-value{background:#62cdea;border-radius:20px}
+.radio-preparation-r1633 summary small{grid-column:1/-1;opacity:.8}
+.radio-preparation-r1633 [data-prep-list]{padding-top:10px;display:grid;gap:6px;font-size:.83rem}
+.radio-preparation-r1633 .prep-ready{color:#8df0bd}.radio-preparation-r1633 .prep-wait{color:#ffd27a}.radio-preparation-r1633 .prep-note{opacity:.7}
+</style><script id="r956-queue-prefetch">(()=>{
+let stored=null,at=0,inflight=null,storedKey=null;
+window.AndrikRadioStatusR1633=function(force=false){
+let k='';try{k=localStorage.getItem('andrik-comments-admin-key-persistent')||sessionStorage.getItem('andrik-comments-admin-key')||''}catch(_){}
+if(inflight&&storedKey===k)return inflight;
+if(!force&&stored&&storedKey===k&&Date.now()-at<9500)return Promise.resolve(stored);
+storedKey=k;stored=null;
+const pending=fetch('/api/control/radio-remote-r627/status',{credentials:'include',cache:'no-store',headers:{accept:'application/json','cache-control':'no-cache',...(k?{'x-admin-key':k}:{})}}).then(async r=>{
+ const data=await r.json().catch(()=>({}));if(!r.ok||data.ok===false)throw Object.assign(new Error(data.message||data.error||('HTTP '+r.status)),{status:r.status,data});
+ if(storedKey===k){stored=data;at=Date.now();}return data;
+}).finally(()=>{if(inflight===pending)inflight=null;});
+inflight=pending;return pending;
+};
+window.__ANDRIK_QUEUE_PREFETCH_R956__=window.AndrikRadioStatusR1633().then(data=>({ok:true,status:200,data})).catch(()=>null);
+})();</script>
 <style id="r1099-radio-controls-spoiler">
 .radio-control-spoiler-card-r1099{padding:0!important;overflow:hidden}
 .radio-control-spoiler-r1099{margin:0}
@@ -276,7 +300,7 @@ button,a.btn{min-height:52px;border-radius:14px;padding:11px 12px}
     <div id="radioPickerBodyR989"></div>
   </div>
 </div>
-<script defer src="/assets/radio-remote-control-r926.js?v=55.00-r1442"></script><script defer src="/assets/radio-observability-r1236.js?v=r1554"></script><script defer src="/assets/app-links-r1275.js?v=r1523"></script><script defer src="/assets/radio-audience-data-r1502.js?v=r1555"></script><script defer src="/assets/youtube-radio-r1502.js?v=r1556"></script>
+<script defer src="/assets/radio-remote-control-r926.js?v=r1633"></script><script defer src="/assets/radio-observability-r1236.js?v=r1633"></script><script defer src="/assets/app-links-r1275.js?v=r1523"></script><script defer src="/assets/radio-audience-data-r1502.js?v=r1555"></script><script defer src="/assets/youtube-radio-r1502.js?v=r1556"></script>
 <script defer src="/assets/wav-to-mp3-r324.js?v=55.00-r324"></script>
 <script id="quick-upload-r874">(()=>{'use strict';
 const $=id=>document.getElementById(id);
@@ -424,7 +448,7 @@ finally{busy=false;mp3Btn.disabled=false}
 })();
 </script>
 
-<!-- R1219: inventory has one canonical writer in radio-remote-control-r926.js --><script defer src="/assets/radio-load-r988.js?v=55.00-r1126"></script><script defer src="/assets/radio-media-picker-r989.js?v=r1476"></script><script defer src="/assets/radio-queue-r943.js?v=55.00-r1630"></script><script defer src="/assets/radio-audio-sync-r973.js?v=55.00-r973"></script>
+<!-- R1219: inventory has one canonical writer in radio-remote-control-r926.js --><script defer src="/assets/radio-load-r988.js?v=55.00-r1126"></script><script defer src="/assets/radio-media-picker-r989.js?v=r1476"></script><script defer src="/assets/radio-queue-r943.js?v=r1633"></script><script defer src="/assets/radio-audio-sync-r973.js?v=55.00-r973"></script>
 <script id="server-zip-r1262">(()=>{'use strict';
 const $=id=>document.getElementById(id),fileEl=$('serverZipFileR1258'),uploadBtn=$('serverZipUploadR1258'),bar=$('serverZipBarR1258'),msg=$('serverZipMsgR1258'),list=$('serverZipListR1258'),state=$('serverZipStateR1258'),cmdBox=$('serverZipCmdR1258'),archiveCount=$('serverZipArchiveCountR1262');if(!fileEl||!uploadBtn)return;
 const API='/api/control/radio-server-zips-r1258';let rows=[],busy=false;const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const fmt=n=>{n=Number(n)||0;if(n<1024)return n+' Б';if(n<1024**2)return(n/1024).toFixed(1)+' КБ';return(n/1024**2).toFixed(n>=100*1024**2?0:1)+' МБ'};const date=v=>{try{return new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(v))}catch(_){return String(v||'')}};
