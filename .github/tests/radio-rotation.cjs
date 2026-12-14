@@ -32,7 +32,7 @@ function simulation(library, clipLibrary) {
     ${slice('function rememberSongR1451','function prepareTrack(')}
     ${slice('function mixTracksAndClipsR691','function normalClipQueueReadyR764')}
     ${slice('function restoreCommittedNextR769','function cleanPreviewTitleR988')}
-    ${slice('function buildQueue()','function runCapture(')}
+    ${slice('function inCatalogue(','function runCapture(')}
     ${slice('function rebalanceClipRotationR905','async function radioLoop()')}
     function build(items=buildQueue()){
       queueIndex=0;
@@ -58,7 +58,7 @@ test('many video rounds per MP3 cycle, including compositions shared with MP3',(
   const video=videos(19), audio=tracks(93);
   const sim=simulation([...audio,...video.map(x=>({...x,type:'track',key:x.key+'.mp3'}))],video);
   const heard=[],sounds=[],formats=new Set();
-  let last;
+  let last,position=0;
   for(let n=0;n<160;n++){
     const plan=sim.build(), count=plan.length;
     assert.ok(count>0);
@@ -67,6 +67,7 @@ test('many video rounds per MP3 cycle, including compositions shared with MP3',(
     assert.deepEqual(sim.preview(),plan.slice(0,6));
     for(let i=0;i<count;i++){
       const x=sim.play();
+      assert.equal(x.type,position++%4===3?'clip':'track');
       assert.notEqual(x.title,last);
       last=x.title;
       (x.type==='clip'?heard:sounds).push(x.title);
@@ -78,8 +79,8 @@ test('many video rounds per MP3 cycle, including compositions shared with MP3',(
     if(i)assert.notEqual(heard[i-1],heard[i]);
   }
   assert.ok(audio.every(x=>sounds.includes(x.title)));
-  assert.ok(formats.size>10);
-  assert.ok(Math.abs(heard.length/sounds.length-2)<0.12,heard.length+'/'+sounds.length);
+  assert.ok(formats.size>1);
+  assert.ok(Math.abs(heard.length*3-sounds.length)<=3,heard.length+'/'+sounds.length);
   console.log(heard.length,'clips /',sounds.length,'tracks');
 });
 test('pending renders do not block later rounds, retries and newly prepared clips keep their turn',()=>{

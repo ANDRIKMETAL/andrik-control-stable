@@ -21305,7 +21305,7 @@ rtmpsExpectedConnectionsR792:Math.max(0,Number(status.rtmpsExpectedConnectionsR7
 version:cleanPlainText(status.version||'',120),
 streamProfileR814:status.streamProfileR814||status.streamProfileR813||null,
 streamProfileR813:status.streamProfileR813||null,
-runtimeMetricsR1160K:status.runtimeMetricsR1160K||null,
+runtimeMetricsR1160K:status.runtimeMetricsR1160K?{...status.runtimeMetricsR1160K,rotationAudit:undefined}:null,
 metricsR1183:status.metricsR1183||null,
 watchdogR1293:status.watchdogR1293||null,
 transportWatchdogMode:cleanPlainText(status.transportWatchdogMode||'',180),
@@ -22627,6 +22627,7 @@ if (path === '/api/control/radio-remote-r627/status' && request.method === 'GET'
 if (path === '/api/control/radio-remote-r627/command' && request.method === 'POST') return await handleRadioRemoteCommandR627(request, env);
 if (path === '/api/control/radio-remote-r627/ticker' && request.method === 'POST') return await handleRadioRemoteTickerR629(request, env);
 if (path === '/api/radio-agent-r627/pair/consume' && request.method === 'POST') return await handleRadioAgentPairConsumeR627(request, env);
+if (path === '/api/radio-agent-r627/awakening' && request.method === 'GET') return await radioAwakening(request,env);
 if (path === '/api/radio-agent-r627/poll' && request.method === 'POST') return await handleRadioAgentPollR627(request, env);
 if (path === '/api/radio-agent-r1265/gold' && (request.method === 'GET' || request.method === 'HEAD')) return await handleRadioAgentGoldR1265(request, env);
 if (path === '/api/control/radio-host-r1253/chunk' && request.method === 'POST') return await handleControlHostChunkR1253(request, env);
@@ -24552,6 +24553,29 @@ return json({ok:false,error:cleanPlainText(error?.message||error,500)},503);
 }
 }
 // Temporary file delivery for the approved four-act cut. No listing or caller-selected keys.
+// Private broadcast copy. The separate public download still expires in 48 hours.
+async function radioAwakening(request,env){
+  if(!await radioAgentAuthorizedR627(request,env))return new Response(null,{status:401});
+  const bucket=getMusicBucketR314(env);
+  if(!bucket)return new Response(null,{status:503});
+  let cursor;
+  do{
+    const page=await bucket.list({prefix:'temporary-exports/',include:['customMetadata'],cursor});
+    const film=page.objects.find(isAwakening);
+    if(film){
+      const obj=await bucket.get(film.key,{onlyIf:{etagMatches:film.etag}});
+      if(!obj?.body||!isAwakening(obj))return new Response(null,{status:409});
+      return new Response(obj.body,{headers:{'content-type':'video/mp4',
+        'content-length':String(obj.size),'cache-control':'private, no-store'}});
+    }
+    cursor=page.truncated?page.cursor:null;
+  }while(cursor);
+  return new Response(null,{status:404});
+}
+function isAwakening(obj){
+  return obj.size===3525139545&&obj.customMetadata?.sha256==='62dd063d5ee3a32d5ea747e8db5c9fe282e4e2b71f670bf3d32737668d69a5e1';
+}
+
 async function awakeningDelivery(request, env, url) {
   const size = 3525139545;
   const fingerprint = '62dd063d5ee3a32d5ea747e8db5c9fe282e4e2b71f670bf3d32737668d69a5e1';

@@ -444,12 +444,12 @@ const CLIP_TO_TRACK_HANDOFF_GUARD_MS_R753 = Math.max(2500,Math.min(10000,Number(
 const CLIP_TO_TRACK_FADE_IN_SECONDS_R753 = 0.95; // R1156: compact black→picture reveal; transport/clock untouched
 const CLIP_TO_TRACK_BLACK_HOLD_SECONDS_R917B = Math.max(0.20,Math.min(2.00,Number(process.env.CLIP_TO_TRACK_BLACK_HOLD_SECONDS_R917B || 0.30))); // R1156: compact video→MP3 real-black hold
 const MUSIC_CLIP_AUDIO_PRIME_MS_R1135 = 1050; // 1050 ms PCM prime + 950 ms real-video prebuffer ~= R1085 2000 ms target lead
-// R1478/R1480: positive correction advances ONLY music-clip picture relative to audio; default 250ms.
+// R1478/R1480: positive correction advances ONLY music-clip picture relative to audio; default 330ms (two extra frames at 25 fps).
 // Keep the unified decoder, frame 0, full PCM and exact25 pacing. No cache rebuild.
 const MUSIC_CLIP_SYNC_ADVANCE_MS_R1478 = (()=>{
   const raw=String(process.env.MUSIC_CLIP_SYNC_ADVANCE_MS_R1478??'').trim();
-  const value=raw===''?250:Number(raw);
-  return Number.isFinite(value)?Math.max(0,Math.min(1000,Math.round(value))):250;
+  const value=raw===''?330:Number(raw);
+  return Number.isFinite(value)?Math.max(0,Math.min(1000,Math.round(value))):330;
 })();
 const MUSIC_CLIP_ACTIVE_PRIME_MS_R1300 = MUSIC_CLIP_AUDIO_PRIME_MS_R1135 + 950 - MUSIC_CLIP_SYNC_ADVANCE_MS_R1478;
 const MP3_TO_CLIP_BLACK_HOLD_SECONDS_R1300 = Math.max(0.25,Math.min(1.20,Number(process.env.MP3_TO_CLIP_BLACK_HOLD_SECONDS_R1300 || 0.45))); // visible full-black bridge before normal music clip
@@ -698,6 +698,41 @@ const COMMITTED_NEXT_FILE_R769 = process.env.COMMITTED_NEXT_FILE_R769 || `${CACH
 const CLIP_CACHE_DIR = `${CACHE_DIR}/clips`;
 const RADIO_CLIPS_URL_R691 = process.env.RADIO_CLIPS_URL_R691 || 'https://andrikmetal.com/api/music/radio-clips-r691';
 const LOCAL_LIBRARY_MANIFEST_R854 = `${CACHE_DIR}/local-library-r854.json`;
+// The film is never added to the random clip catalogue.
+const awakening=Object.freeze({
+  type:'clip',sourceType:'r2-video',key:'awakening-clean-v1.mp4',
+  title:'ANDRIK — The Awakening',album:'The Awakening',
+  url:'https://andrikmetal.com/api/radio-agent-r627/awakening',
+  clipBytes:3525139545
+});
+let filmPlaying=false,filmAttemptAt=0;
+function filmSlot(now){
+  const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Bratislava',
+    year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);
+  const {year,month,day,hour,minute}=Object.fromEntries(parts.map(x=>[x.type,x.value]));
+  if(!['08','20'].includes(hour)||Number(minute)>=30)return '';
+  return [year,month,day,hour].join('-');
+}
+function filmDue(now){
+  const slot=filmSlot(now);
+  return slot&&slot!==lastFilmSlot&&preparedClipReadyNowR742(awakening)?slot:'';
+}
+async function playScheduledFilm(next){
+  const slot=filmDue(Date.now());
+  if(!slot||next?.__manualPriorityNextR1155||Date.now()-filmAttemptAt<60000)return false;
+  filmAttemptAt=Date.now();
+  filmPlaying=true;
+  ensureTikTokSafeTickerR1305();
+  try{
+    if(next?.type==='track')await ensureNextTrackReadyR712(next);
+    if(await playVideoClipR691(lastPlayed,{...awakening,filmSlot:slot},next)){
+      lastPlayed=awakening;
+      return true;
+    }
+  }catch(error){state.filmError=shortText(error.message,150);}
+  finally{filmPlaying=false;ensureTikTokSafeTickerR1305();}
+  return false;
+}
 const LOCAL_CLIPS_MANIFEST_R854 = `${CACHE_DIR}/local-clips-r854.json`;
 
 const RADIO_SPECIAL_KEY_R726 = 'radio/clips/radio-special-30min.mp4';
@@ -719,7 +754,7 @@ const DISABLED_ALBUM_PREFIXES = Object.freeze([]);
 
 const state = {
   service: 'ANDRIK Metal Radio 24/7',
-  version: 'R1526-ALBUM-TICKER+R1480-CLIP-DIRECT-DRAIN-250MS+R1479-ALBUM',
+  version: 'R1630-AWAKENING+3T1C+R1479-ALBUM',
   cpuHeadroomProfileR794:'R796-LIVE-FAST-SCALE-COMPACT-EQ-FINITE-FADE-PRESCALED-STATIC',
   cpuHeadroomProfileR1129:CPU_HEADROOM_PROFILE_R1129,
   liveClipPrepThrottleR1277:'READRATE-0.35+NICE19+THREAD1',
@@ -928,6 +963,7 @@ let nextPreviewHideTimerR726 = null;
 const recentTrackIdsR726 = [];
 const recentSongKeysR1451 = [];
 let lastSongKeyR1451 = '';
+let tracksSinceVideo=0, lastFilmSlot='';
 let clipBagR1451 = [];
 // R1456: a real no-repeat cycle is tracked by COMPLETED plays, never by pre-scheduled queue entries.
 const playedCycleSongsR1456 = new Set();
@@ -1677,12 +1713,6 @@ function nextBumperR724(){
   state.lastBumperSlot=lastBumperSlotR724;
   return item;
 }
-function moveUpcomingClipAfterTrackR724(){
-  if(queue[queueIndex]?.type!=='clip')return;
-  const trackPos=queue.findIndex((x,i)=>i>queueIndex&&x?.type==='track');
-  if(trackPos>queueIndex)[queue[queueIndex],queue[trackPos]]=[queue[trackPos],queue[queueIndex]];
-}
-
 function shuffle(items){
   const list=[...items];
   for(let i=list.length-1;i>0;i--){
@@ -1808,7 +1838,7 @@ function saveRotationHistoryR1451(){
     mkdirSync(CACHE_DIR,{recursive:true});
     const dest=ROTATION_HISTORY_FILE_R1451;
     const tmp=`${dest}.tmp-${process.pid}`;
-    const data={version:1,recentTracks:recentTrackIdsR726.slice(-TRACK_HISTORY_LIMIT_R726),recentSongs:recentSongKeysR1451.slice(-TRACK_HISTORY_LIMIT_R726),lastClipIdentity:lastClipIdentityR726,lastSong:lastSongKeyR1451,clipBag:clipBagR1451.slice(0,500),playedCycleSongs:[...playedCycleSongsR1456].slice(-2000),clipKnownIds:[...clipKnownIdsR1456].slice(-500),songCycleNumber:songCycleNumberR1456,updatedAt:new Date().toISOString()};
+    const data={version:1,tracksSinceVideo,lastFilmSlot,recentTracks:recentTrackIdsR726.slice(-TRACK_HISTORY_LIMIT_R726),recentSongs:recentSongKeysR1451.slice(-TRACK_HISTORY_LIMIT_R726),lastClipIdentity:lastClipIdentityR726,lastSong:lastSongKeyR1451,clipBag:clipBagR1451.slice(0,500),playedCycleSongs:[...playedCycleSongsR1456].slice(-2000),clipKnownIds:[...clipKnownIdsR1456].slice(-500),songCycleNumber:songCycleNumberR1456,updatedAt:new Date().toISOString()};
     writeFileSync(tmp,JSON.stringify(data),'utf8');
     renameSync(tmp,dest);
   }catch(error){state.lastWarning=`R1451 rotation history save: ${cleanText(error?.message||error)}`;}
@@ -1820,6 +1850,8 @@ function loadRotationHistoryR1451(){
     if(!existsSync(ROTATION_HISTORY_FILE_R1451))return;
     const data=JSON.parse(readFileSync(ROTATION_HISTORY_FILE_R1451,'utf8'));
     if(data?.version!==1)return;
+    tracksSinceVideo=Math.min(3,Math.max(0,Number(data.tracksSinceVideo)||0));
+    lastFilmSlot=String(data.lastFilmSlot||'');
     const strings=v=>Array.isArray(v)?v.filter(x=>typeof x==='string' && x.length>0 && x.length<300).slice(-TRACK_HISTORY_LIMIT_R726):[];
     recentTrackIdsR726.splice(0,recentTrackIdsR726.length,...strings(data.recentTracks));
     recentSongKeysR1451.splice(0,recentSongKeysR1451.length,...strings(data.recentSongs));
@@ -1837,6 +1869,7 @@ function loadRotationHistoryR1451(){
   }catch(error){state.lastWarning=`R1451 rotation history read: ${cleanText(error?.message||error)}`;}
 }
 function rememberSongR1451(item){
+  if(!stationInsertR802(item))tracksSinceVideo=item.type==='clip'?0:Math.min(3,tracksSinceVideo+1);
   const key=songKeyR1451(item);
   if(!key)return;
   const old=recentSongKeysR1451.indexOf(key);
@@ -1899,12 +1932,12 @@ function fixAdjacentSongsR1451(list,at){
   // Never overwrite explicitly scheduled owner priority.
   const current=list[at];
   if(current && !current.__manualPriorityNextR1155 && songKey(current) && songKey(current)===lastSongKeyR1451){
-    const swap=list.findIndex((x,i)=>i>at && x?.type==='track' && !x.__manualPriorityNextR1155 && songKey(x)!==lastSongKeyR1451);
+    const swap=list.findIndex((x,i)=>i>at && x?.type===current.type && !x.__manualPriorityNextR1155 && songKey(x)!==lastSongKeyR1451);
     if(swap>at){[list[at],list[swap]]=[list[swap],list[at]];fixed=true;}
   }
   const now=list[at], following=list[at+1];
   if(now && following && !following.__manualPriorityNextR1155 && songKey(now) && songKey(now)===songKey(following)){
-    const swap=list.findIndex((x,i)=>i>at+1 && x?.type==='track' && !x.__manualPriorityNextR1155 && songKey(x)!==songKey(now) && (!list[i-1] || songKey(x)!==songKey(list[i-1])));
+    const swap=list.findIndex((x,i)=>i>at+1 && x?.type===following.type && !x.__manualPriorityNextR1155 && songKey(x)!==songKey(now) && (!list[i-1] || songKey(x)!==songKey(list[i-1])));
     if(swap>at+1){[list[at+1],list[swap]]=[list[swap],list[at+1]];fixed=true;}
   }
   if(fixed){state.queueLength=list.length;state.lastRotationRepairR1451=new Date().toISOString();}
@@ -2008,6 +2041,11 @@ async function loadRadioClipsR691(){
 
     const data=await response.json();
 
+    if(!Array.isArray(data?.clips))throw new Error('Invalid R2 clip catalogue');
+    if(Array.isArray(data.builtIn)){
+      const allowed=new Set(data.builtIn.map(x=>x.key));
+      for(let i=builtIn.length-1;i>=0;i--)if(!allowed.has(builtIn[i].key))builtIn.splice(i,1);
+    }
     const dynamic=
       (Array.isArray(data?.clips)?data.clips:[])
       .filter(item=>
@@ -2123,7 +2161,7 @@ async function loadRadioClipsR691(){
 
     const byUrl=new Map();
 
-    for(const clip of [...builtIn,...existingDynamic]){
+    for(const clip of [...clipLibrary.filter(x=>x.builtIn),...existingDynamic]){
       if(clip.url && !byUrl.has(clip.url))
         byUrl.set(clip.url,clip);
     }
@@ -2158,6 +2196,7 @@ async function loadRadioClipsR691(){
 
   // Then all normal large music clips.
   clipLibrary.forEach(prefetchPreparedClipR742);
+  if(!preparedClipReadyNowR742(awakening))prefetchPreparedClipR742(awakening);
 
   return clipLibrary;
 }
@@ -2269,31 +2308,9 @@ async function loadLibrary(){
   return {library,clipLibrary,bumperLibrary,specialInsertR726,specialHourlyInsertR727,changed};
 }
 
-function addIdentityCandidates(target,item){
-  for(const id of identityCandidates(item))target.add(id);
-  if(!identityCandidates(item).length)target.add(primaryIdentity(item));
-}
-
-function identityAlreadySeen(target,item){
-  const ids=identityCandidates(item);
-  return ids.length ? ids.some(id=>target.has(id)) : target.has(primaryIdentity(item));
-}
-
 function mixTracksAndClipsR691(tracks,clips){
-  const shuffledTracks=antiRepeatTrackOrderR726(tracks);
-  const shuffledClips=antiRepeatClipOrderR726(clips);
-  if(!shuffledTracks.length)return shuffledClips;
-  if(!shuffledClips.length||shuffledTracks.length<2)return [...shuffledTracks,...shuffledClips];
-  const gapCount=shuffledTracks.length-1;
-  const gaps=shuffle(Array.from({length:gapCount},(_,i)=>i));
-  const buckets=Array.from({length:gapCount},()=>[]);
-  shuffledClips.forEach((clip,i)=>buckets[gaps[i%gapCount]].push(clip));
-  const out=[];
-  shuffledTracks.forEach((track,i)=>{
-    out.push(track);
-    if(i<gapCount&&buckets[i].length)out.push(...buckets[i]);
-  });
-  return out;
+  // Interleave only once in rebalanceClipRotationR905 after restoring NEXT.
+  return [...antiRepeatTrackOrderR726(tracks),...antiRepeatClipOrderR726(clips)];
 }
 
 function normalClipQueueReadyR764(item){
@@ -2303,42 +2320,22 @@ function normalClipQueueReadyR764(item){
   if(!ready||isLostRingR1529(item))prefetchPreparedClipR742(item);
   return Boolean(ready);
 }
-function futureQueueHasIdentityR764(item){
-  const id=primaryIdentity(item);
-  if(!id)return false;
-  return queue.some(x=>primaryIdentity(x)===id);
-}
-function insertPreparedClipLaterR764(item,{tracksAhead=2}={}){
-  if(stopping||!queue.length||!item||item.type!=='clip'||!normalClipQueueReadyR764(item)||futureQueueHasIdentityR764(item))return false;
-  const song=songKeyR1451(item),first=firstFutureQueueIndexR1155();
-  if(song&&playedCycleSongsR1456.has(song))return false;
-  const clipId=primaryIdentity(item);
-  if(clipKnownIdsR1456.has(clipId)&&!clipBagR1451.includes(clipId))return false;
-  if(song&&queue.slice(first).some(x=>x.type==='clip'&&songKeyR1451(x)===song))return false;
-  const mp3=song?queue.findIndex((x,i)=>i>=first&&x.type==='track'&&songKeyR1451(x)===song):-1;
-  // A newly finished background render must not replace the promised NEXT.
-  if(mp3===first||mp3>=0&&(queue[mp3].__manualPriorityNextR1155||queue[mp3].__manualSelectedR1155))return false;
-  const future=queue.slice(first).filter((x,i)=>x?.type==='track'&&first+i!==mp3);
-  if(future.length<Math.max(2,Number(tracksAhead)||2))return false;
-  if(mp3>=0)queue.splice(mp3,1);
-  let seen=0,at=queue.length;
-  for(let i=first;i<queue.length;i++)if(queue[i]?.type==='track'&&++seen>=Math.max(2,Number(tracksAhead)||2)){at=i+1;break;}
-  queue.splice(at,0,item);state.queueLength=queue.length;if(!clipKnownIdsR1456.has(clipId)){clipKnownIdsR1456.add(clipId);clipBagR1451.push(clipId);saveRotationHistoryR1451();}return true;
+function inCatalogue(item){
+  return item.sourceType!=='r2-video'||clipLibrary.some(x=>x.url===item.url&&x.title===item.title);
 }
 function reconcileQueueWithLibrary(){
-  if(!queue.length)return;
-  const first=firstFutureQueueIndexR1155(),prefix=queue.slice(0,first);
-  const keep=queue.slice(first).filter((x,i)=>i===0||x.__manualPriorityNextR1155||x.__manualSelectedR1155);
-  const held=[...prefix,...keep],heldIds=new Set(),heldSongs=new Set(held.map(songKeyR1451).filter(Boolean));
-  held.forEach(item=>addIdentityCandidates(heldIds,item));
-  const candidates=[],seen=new Set();
-  for(const item of [...library,...clipLibrary]){
-    if(item?.type==='clip'&&!normalClipQueueReadyR764(item))continue;
-    if(identityAlreadySeen(heldIds,item)||identityAlreadySeen(seen,item)||heldSongs.has(songKeyR1451(item))||(item.type==='track'&&playedCycleSongsR1456.has(songKeyR1451(item))))continue;
-    candidates.push(item);addIdentityCandidates(seen,item);
+  // Called between items. Keep owner selections only while their source still exists.
+  const manual=queue.slice(queueIndex).filter(x=>(x.__manualPriorityNextR1155||x.__manualSelectedR1155)&&inCatalogue(x));
+  const announced=queue[queueIndex];
+  const fresh=rebalanceClipRotationR905(buildQueue());
+  if(!manual.length&&announced&&announced.type===fresh[0]?.type&&inCatalogue(announced)){
+    const i=fresh.findIndex(x=>primaryIdentity(x)===primaryIdentity(announced));
+    if(i>0)[fresh[0],fresh[i]]=[fresh[i],fresh[0]];
   }
-  const fresh=rebalanceClipRotationR905(mixTracksAndClipsR691(candidates.filter(x=>x.type!=='clip'),candidates.filter(x=>x.type==='clip')));
-  queue=[...prefix,...keep,...fresh];state.queueLength=queue.length;
+  const held=new Set(manual.map(primaryIdentity));
+  queue=[...manual,...fresh.filter(x=>!held.has(primaryIdentity(x)))];
+  queueIndex=0;
+  state.queueLength=queue.length;
 }
 function buildQueue(){
   // R764: only fully prepared local clips enter the mixed playback queue.
@@ -3181,8 +3178,19 @@ async function fetchClipSourceR1529(item,dest,{stationInsert=false,expect=0}={})
   try{
     refreshIdle();
     if(stationInsert)diagRecordR802('station-download-start',{media:diagMediaR802(dest)});
+    const headers={};
+    const filmHash=item===awakening?createHash('sha256'):null;
+    if(filmHash){
+      const {statfs}=await import('node:fs/promises');
+      const disk=await statfs(CLIP_CACHE_DIR);
+      if(disk.bavail*disk.bsize<12*1024**3)throw new Error('Film preparation requires 12 GiB free');
+      const {token}=JSON.parse(readFileSync('/etc/andrik-radio-web-r627.json','utf8'));
+      if(!token)throw new Error('Radio agent is not paired');
+      headers.authorization='Bearer '+token;
+    }
     const response=await fetch(item.url,{
-      headers:{'user-agent':'ANDRIK-Radio-R1529-Clip','accept-encoding':'identity','cache-control':'no-cache'},
+      redirect:filmHash?'error':'follow',
+      headers:{...headers,'user-agent':'ANDRIK-Radio-R1529-Clip','accept-encoding':'identity','cache-control':'no-cache'},
       signal:controller.signal
     });
     if(response.status!==200||response.headers.has('content-range')){
@@ -3198,6 +3206,7 @@ async function fetchClipSourceR1529(item,dest,{stationInsert=false,expect=0}={})
     }
     let received=0;
     const count=new Transform({transform(chunk,_encoding,done){
+      filmHash?.update(chunk);
       received+=chunk.length;
       refreshIdle();
       if((expected&&received>expected)||(advertised&&received>advertised))
@@ -3214,6 +3223,8 @@ async function fetchClipSourceR1529(item,dest,{stationInsert=false,expect=0}={})
     clearTimeout(idle);
     if((advertised&&received!==advertised)||(expected&&received!==expected))
       throw invalidClipR1529(`R1529 incomplete download: ${received} bytes; expected ${expected||advertised}`);
+    if(filmHash&&filmHash.digest('hex')!=='62dd063d5ee3a32d5ea747e8db5c9fe282e4e2b71f670bf3d32737668d69a5e1')
+      throw invalidClipR1529('Awakening checksum mismatch');
     if(stationInsert){
       if(received<500000)throw new Error('station clip file too small');
       await assertStationIntegrityR802(tmp,'fresh-download');
@@ -3590,7 +3601,7 @@ function retryDeferredMusicClipR1528(){
   for(const [path,item] of deferredMusicClipsR1528){
     if(clipSourceRetryR1529.get(path)?.until>Date.now())continue;
     deferredMusicClipsR1528.delete(path);
-    const current=clipLibrary.find(clip=>clip?.url===item.url);
+    const current=item===awakening?item:clipLibrary.find(clip=>clip?.url===item.url);
     if(!current)continue;
     prefetchPreparedClipR742(current);
     return;
@@ -3711,26 +3722,29 @@ async function buildPreparedClipR742(item,sourcePath){
   const tmp=readyPath+`.part-${process.pid}-${Date.now()}.mp4`;
   // R1277 CPU SHIELD: prepared clips are OFFLINE cache work. During LIVE, normal
   // music clips are intentionally read at only 0.35x and remain nice(19)/one-thread.
-  // They can become ready later and R764 will insert them later; live PCM must win.
+  // Newly ready clips join the next shuffle. Live PCM has priority.
   // Station inserts remain fast because they are only a few seconds long.
+  const cleanFilm=item.url===awakening.url;
+  if(cleanFilm&&!hasAudio)throw new Error('Film audio missing');
+  const decorate=!stationInsert&&!cleanFilm;
   const livePrepThrottleR1129=Boolean(!stationInsert && publisher && publisher.exitCode===null);
   const args=[
     '-hide_banner','-loglevel','warning','-y','-filter_complex_threads','1',
     ...(stationInsert?['-fflags','+genpts+discardcorrupt','-err_detect','ignore_err']:['-xerror','-fflags','+genpts','-err_detect','explode']),
     ...(livePrepThrottleR1129?['-readrate','0.10']:[]),'-threads','1','-i',sourcePath,
-    ...(stationInsert?[]:['-loop','1','-framerate','1','-i',QR_OVERLAY])
+    ...(!decorate?[]:['-loop','1','-framerate','1','-i',QR_OVERLAY])
   ];
   // R783: both CTA stills are inputs only to OFFLINE preparation for NORMAL clips.
   // Station inserts remain clean; their R782 A/V sync path is unchanged.
   let ctaSubscribeInputIndex=-1, ctaLikeInputIndex=-1;
-  if(!stationInsert){
+  if(decorate){
     ctaSubscribeInputIndex=2; args.push('-loop','1','-framerate','1','-i',CTA_OVERLAY_R767);
     ctaLikeInputIndex=3; args.push('-loop','1','-framerate','1','-i',CTA_LIKE_OVERLAY_R783);
   }
   let silentAudioInputIndex=-1;
   if(!hasAudio){silentAudioInputIndex=ctaLikeInputIndex>=0?4:2;args.push('-f','lavfi','-i',`anullsrc=r=${AUDIO_SAMPLE_RATE}:cl=stereo`);}
   let tickerImageInputIndex=-1;
-  if(!stationInsert){
+  if(decorate){
     const image=clipTickerImageR1469(ticker); // R1469: visible ink <=32px, bottom inset 18px
     tickerImageInputIndex=hasAudio?4:5;
     args.push('-loop','1','-framerate',String(VIDEO_FPS),'-i',image);
@@ -3745,15 +3759,26 @@ async function buildPreparedClipR742(item,sourcePath){
     // This prevents inherited container start offsets from becoming artificial leading silence.
     : `asetpts=PTS-STARTPTS,aresample=${AUDIO_SAMPLE_RATE}:async=0:first_pts=0,asetpts=N/SR/TB`;
   args.push(
-    '-filter_complex',preparedClipFilterComplexR742(titleFile,tickerFile,{stationInsert,duration,ctaSubscribeInputIndex,ctaLikeInputIndex,tickerImageInputIndex}),
+    '-filter_complex',preparedClipFilterComplexR742(titleFile,tickerFile,{stationInsert:!decorate,duration,ctaSubscribeInputIndex,ctaLikeInputIndex,tickerImageInputIndex}),
     '-map','[outv]',...h264EncoderArgsR721(),'-threads','1',
     '-map',stationInsert?`0:a:${stationAudioRelativeIndexR784}`:(hasAudio?'0:a:0':`${silentAudioInputIndex}:a:0`),'-af',stationAudioPrepR782,
     '-c:a','aac','-profile:a','aac_low','-b:a',AUDIO_BITRATE,'-ar',String(AUDIO_SAMPLE_RATE),'-ac','2',
     '-t',String(Math.max(0.5,duration)),'-movflags','+faststart','-max_muxing_queue_size','4096',tmp
   );
+  // Keep the original frames when the film already matches the broadcast format.
+  if(cleanFilm){
+    const raw=await runCapture('ffprobe',['-v','error','-select_streams','v:0','-show_entries',
+      'stream=width,height,pix_fmt,sample_aspect_ratio,avg_frame_rate,r_frame_rate,start_time','-of','json',sourcePath]);
+    const v=JSON.parse(raw).streams?.[0];
+    if(v?.width===1920&&v.height===1080&&v.pix_fmt==='yuv420p'&&v.sample_aspect_ratio==='1:1'&&
+        v.avg_frame_rate==='25/1'&&v.r_frame_rate==='25/1'&&Number(v.start_time)===0){
+      args.splice(0,args.length,'-hide_banner','-loglevel','error','-y','-i',sourcePath,
+        '-map','0:v:0','-map','0:a:0','-c','copy','-movflags','+faststart',tmp);
+    }
+  }
   if(!stationInsert)liveMusicClipBuildR1528=true;
   try{
-    await runCapture('nice',['-n',String(CLIP_PREP_NICE_R742),'ffmpeg','-nostdin',...args],{timeoutMs:livePrepThrottleR1129?Math.max(CLIP_PREP_TIMEOUT_MS_R742,(Math.max(1,duration)/0.10+300)*1000):CLIP_PREP_TIMEOUT_MS_R742});
+    await runCapture('nice',['-n',String(CLIP_PREP_NICE_R742),'ffmpeg','-nostdin',...args],{timeoutMs:livePrepThrottleR1129?Math.max(CLIP_PREP_TIMEOUT_MS_R742,(Math.max(1,duration)/0.10+300)*1000):cleanFilm?14400000:CLIP_PREP_TIMEOUT_MS_R742});
     if(!existsSync(tmp)||statSync(tmp).size<CLIP_PREP_MIN_BYTES_R742)throw new Error('R742 prepared clip too small');
     if(stationInsert)await assertStationIntegrityR802(tmp,'prepared-build');
     const preparedGeometryR787=await probePreparedGeometryR787(tmp);
@@ -3828,13 +3853,11 @@ function prefetchPreparedClipR742(item){
     return;
   }
   if(activeClipPrefetchR1528.has(path)||deferredMusicClipsR1528.has(path))return;
+  // Never splice a completed render into an already announced sequence.
   const job=ensurePreparedClipR742(item).then(()=>{
-    // R764: if a normal clip becomes ready after the current cycle was built, insert it
-    // only after at least two future songs. Never change the already-running track's NEXT.
-    if(item?.type==='clip' && item.sourceType!=='radio-bumper' && !String(item.sourceType||'').startsWith('radio-special')){
-      insertPreparedClipLaterR764(item,{tracksAhead:2});
-    }
+    if(item===awakening)state.filmError='';
   }).catch(error=>{
+    if(item===awakening)state.filmError=shortText(error.message,150);
     if(error?.code!=='ANDRIK_CLIP_CPU_DEFERRED')console.error('[clip-prepare-r742]',cleanText(error?.message||error));
   }).finally(()=>activeClipPrefetchR1528.delete(path));
   activeClipPrefetchR1528.set(path,job);
@@ -3938,6 +3961,7 @@ function rawVideoOutputArgsR816(){
 
 function clipPreparedFeederArgsR742(readyPath,{hasAudio=true,duration=0,showPreview=false,fadeOutToBlack=false,fadeInSeconds=VIDEO_INSERT_FADE_IN_SECONDS_R757,stationAudioDelayMsR871=0}={}){
   const d=Math.max(0,Number(duration)||0);
+  const cleanFilm=readyPath===preparedClipPathR742(clipCachePathR691(awakening));
   const dText=d>0?String(Math.max(0.5,d)):'';
   const audioTailLockR766=d>0
     ? `asetpts=PTS-STARTPTS,aresample=${AUDIO_SAMPLE_RATE}:async=0:first_pts=0,apad=pad_dur=${d.toFixed(3)},atrim=duration=${d.toFixed(3)},asetpts=N/SR/TB`
@@ -3946,7 +3970,7 @@ function clipPreparedFeederArgsR742(readyPath,{hasAudio=true,duration=0,showPrev
     '-hide_banner','-loglevel','warning','-stats_period','0.5','-progress','pipe:4','-nostats',
     '-fflags','+genpts+discardcorrupt','-err_detect','ignore_err','-re','-i',readyPath,
     '-map','0:v:0','-an','-sn','-dn',
-    '-vf',clipLiveVideoFilterR757({duration:d,showPreview,fadeOutToBlack,fadeInSeconds,readyPath})
+    '-vf',cleanFilm?'format=yuv420p':clipLiveVideoFilterR757({duration:d,showPreview,fadeOutToBlack,fadeInSeconds,readyPath})
   ];
   if(dText)args.push('-t',dText);
   args.push(...rawVideoOutputArgsR816(),
@@ -8213,7 +8237,10 @@ function tiktokScheduleStateR1305(nowMs=Date.now()){
 function ensureTikTokSafeTickerR1305(){
   try{
     mkdirSync(CACHE_DIR,{recursive:true});
-    if(!existsSync(TIKTOK_SAFE_TICKER_FILE_R1305)||readFileSync(TIKTOK_SAFE_TICKER_FILE_R1305,'utf8')!==TIKTOK_SAFE_TICKER_TEXT_R1305)writeFileSync(TIKTOK_SAFE_TICKER_FILE_R1305,TIKTOK_SAFE_TICKER_TEXT_R1305,'utf8');
+    const text=filmPlaying?'':TIKTOK_SAFE_TICKER_TEXT_R1305;
+    const tmp=TIKTOK_SAFE_TICKER_FILE_R1305+'.tmp';
+    writeFileSync(tmp,text,'utf8');
+    renameSync(tmp,TIKTOK_SAFE_TICKER_FILE_R1305);
   }catch(error){state.tiktokLastErrorR1303=redactTikTokSecretR1303(error?.message||error)}
 }
 
@@ -8298,7 +8325,7 @@ function tiktokVideoFilterR1303(){
   const safeTicker=ffFilterPath(TIKTOK_SAFE_TICKER_FILE_R1305);
   // R1311: fps first absorbs short master cadence wobble; setpts rebuilds a clean
   // 25fps clock for TikTok so moving clips do not inherit bursty/irregular TS PTS.
-  return `crop=${TIKTOK_CROP_WIDTH_R1303}:${TIKTOK_CROP_HEIGHT_R1303}:${TIKTOK_CROP_X_R1303}:${TIKTOK_CROP_Y_R1303},drawbox=x=0:y=960:w=${TIKTOK_CROP_WIDTH_R1303}:h=120:color=black@0.78:t=fill,drawtext=${fontPart}textfile='${safeTicker}':reload=0:fontcolor=white:fontsize=25:x='w-mod(t*72\,text_w+w)':y=1002:borderw=1:bordercolor=black@0.9,scale=${TIKTOK_WIDTH_R1303}:${TIKTOK_HEIGHT_R1303}:flags=fast_bilinear,setsar=1,fps=${TIKTOK_FPS_R1303}:round=near,setpts=N/(${TIKTOK_FPS_R1303}*TB)`;
+  return `crop=${TIKTOK_CROP_WIDTH_R1303}:${TIKTOK_CROP_HEIGHT_R1303}:${TIKTOK_CROP_X_R1303}:${TIKTOK_CROP_Y_R1303},drawtext=${fontPart}textfile='${safeTicker}':reload=5:box=1:boxcolor=black@0.78:alpha='gt(tw,0)':fontcolor=white:fontsize=25:x='w-mod(t*72\,text_w+w)':y=1002:borderw=1:bordercolor=black@0.9,scale=${TIKTOK_WIDTH_R1303}:${TIKTOK_HEIGHT_R1303}:flags=fast_bilinear,setsar=1,fps=${TIKTOK_FPS_R1303}:round=near,setpts=N/(${TIKTOK_FPS_R1303}*TB)`;
 }
 function tiktokAudioFilterR1311(){
   // R1311: fill/squeeze small transport-clock gaps instead of letting AAC audibly
@@ -10069,7 +10096,7 @@ function startPublisher(){
     }
     // R1397: camera overlay is painted directly into the exact master raw frame.
     // No publisher/source/RTMPS lane switch occurs.
-    if(isFrame&&Buffer.isBuffer(chunk))overlayHostAvCameraR1397(chunk);
+    if(!filmPlaying&&isFrame&&Buffer.isBuffer(chunk))overlayHostAvCameraR1397(chunk);
     if(!isFrame || !r1085.armed){
       const ok=r1085.originalVideoWrite(chunk,...args);
       if(isFrame){
@@ -12128,7 +12155,7 @@ function attachAudioMasterPacedVideoRelayR1123(child,videoSink,label='video'){
     underflows:0,overflowDrops:0,firstFrame:true,lastWriteNs:0n,
     // R1290: normal music clips use an absolute 25fps wall-clock deadline.
     // This compensates setTimeout/event-loop overshoot instead of accumulating it.
-    musicNextDueNsR1290:0n,musicNominalFrameNsR1290:40000000n,musicMinCatchupNsR1290:38000000n,
+    musicNextDueNsR1290:0n,musicNominalFrameNsR1290:40000000n,musicMinCatchupNsR1290:smoothMusicClipR1135?32000000n:38000000n,
     musicLateMaxMsR1290:0,musicCadenceFramesR1290:0,
     musicFirstWriteNsR1295:0n,musicActualFpsR1295:0,musicExactTimerRechecksR1295:0,
     drainWaitsR1480:0,drainStartedNsR1480:0n,drainTotalNsR1480:0n,drainMaxNsR1480:0n,
@@ -12302,7 +12329,7 @@ function attachAudioMasterPacedVideoRelayR1123(child,videoSink,label='video'){
   // On a 25fps timeline that was enough to make a long clip measure about 24.5fps.
   // Floor the coarse timer and let tick() re-check hrtime before writing. An early
   // wake therefore costs only one harmless re-check; a late wake is recovered by the
-  // existing bounded 38ms catch-up. Station inserts keep the old scheduler untouched.
+  // existing bounded catch-up. Station inserts keep the old scheduler untouched.
   const scheduleExactNsR1295=(waitNs)=>{
     if(!relay.active||relay.waitingDrain)return;
     clearTimer();
@@ -12531,7 +12558,7 @@ function attachAudioMasterPacedVideoRelayR1123(child,videoSink,label='video'){
         relay.musicNextDueNsR1290+=relay.musicNominalFrameNsR1290;
         // If the event loop was blocked for a long time, do not burst dozens of
         // queued frames. Re-anchor only after >1s lateness; normal late wakes are
-        // recovered smoothly by the 38ms bounded catch-up above.
+        // recovered smoothly by the bounded catch-up above.
         const hardLateNsR1290=relay.lastWriteNs-relay.musicNextDueNsR1290;
         if(hardLateNsR1290>1000000000n){
           relay.musicNextDueNsR1290=relay.lastWriteNs+relay.musicNominalFrameNsR1290;
@@ -12577,7 +12604,7 @@ function attachAudioMasterPacedVideoRelayR1123(child,videoSink,label='video'){
     // R1291: music clips schedule the next absolute 25fps deadline directly.
     // Avoid the old extra 1ms wake + second timer per frame; that extra wake could
     // add visible micro-jitter on a busy 2-vCPU VPS. Recovery remains gentle: no
-    // visible interval is intentionally shortened below 38ms.
+    // visible interval is intentionally shortened below 32ms.
     if(absoluteCadenceR1294){
       const nowAfterR1291=process.hrtime.bigint();
       const sinceNsR1291=nowAfterR1291-relay.lastWriteNs;
@@ -12670,6 +12697,26 @@ function detachNormalVideoAtBoundaryR752(){
     killer.unref?.();
   }
   if(Number(cut?.dropped||0)>0)diagRecordR802('r816-boundary-partial-frame-dropped',{pid:Number(active.pid||0),bytes:Number(cut.dropped||0)});
+}
+
+// Slow output may run past the nominal duration. Extend only while new
+// frames are still arriving. A stalled or finished decoder retains its guard.
+async function waitForClipEnd(exit,child,guardMs,duration,item,station){
+  const label='R816 clip EOF '+shortText(item.title||'VIDEO',40);
+  let wait=guardMs,previous=0;
+  let allowance=station?0:Math.min(600000,Math.ceil(duration*150));
+  for(;;){
+    try{return await promiseTimeout(exit,wait,label);}
+    catch(error){
+      const relay=child?.__r816VideoRelay;
+      if(!allowance||error.message!==label+' timeout '+wait+'ms'||!pacedVideoProgressAliveR1403(relay)||
+         relay.frames<=previous||relay.frames>=Math.ceil(duration*VIDEO_FPS))throw error;
+      previous=relay.frames;
+      wait=Math.min(10000,allowance);
+      allowance-=wait;
+      state.lastClipExtended={at:new Date().toISOString(),title:item.title,frames:previous};
+    }
+  }
 }
 
 async function playVideoClipR691(previous,item,next,nextListenerPreviewR1135=null,followingAfterNextR1136=null){
@@ -12781,7 +12828,9 @@ async function playVideoClipR691(previous,item,next,nextListenerPreviewR1135=nul
     const previousForClipPreviewR1135=!stationInsert && previousIsStationR1135
       ? (previousTrackForPreviewR726||null)
       : previous;
-    const nextForClipPreviewR1135=!stationInsert && nextIsStationR1135
+    const nextForClipPreviewR1135=!stationInsert&&!next?.__manualPriorityNextR1155&&filmDue(Date.now()+duration*1000)
+      ? awakening
+      : !stationInsert && nextIsStationR1135
       ? nextListenerPreviewR1135
       : next;
     writeOverlayFileR726(LIVE_PREVIOUS_FILE_R726,previousOverlayTextR745(previousForClipPreviewR1135));
@@ -12988,7 +13037,7 @@ async function playVideoClipR691(previous,item,next,nextListenerPreviewR1135=nul
     // R1478 MUSIC-CLIP VIEWER-SYNC CALIBRATION.
     // R1300 actively read real frames for a 2000ms audio-first prime. For the
     // reported audio-ahead offset, R1478 promoted frame 0 500ms earlier.
-    // R1480 defaults to 250ms advance / 1750ms prime. This changes picture phase
+    // R1630 defaults to 330ms advance / 1670ms prime. This changes picture phase
     // only: no changed PCM, added FFmpeg, dropped frames or prepared-cache rebuild.
     // Still consume BOTH outputs of the unified -re child during the whole prime
     // so rawvideo backpressure cannot stall its audio stream. Station inserts
@@ -13027,10 +13076,15 @@ async function playVideoClipR691(previous,item,next,nextListenerPreviewR1135=nul
       diagRecordR802('r1296-station-sample-frame-boundary-paced',state.stationBoundaryR1294);
     }
     clipActive=true;child.__r752Live=true;
+    if(item.filmSlot&&item.url===awakening.url){
+      lastFilmSlot=item.filmSlot;
+      saveRotationHistoryR1451();
+    }
     const boundaryStartedAt=Date.now();
     state.previous=previous?{type:previous.type||'track',title:previous.title,album:previous.album||'',url:previous.url||''}:null;
     state.current={type:String(item.sourceType||'').startsWith('radio-special')?'special':(item.sourceType==='radio-bumper'?'bumper':'clip'),title:item.title,album:item.album,url:item.url,startedAt:new Date(boundaryStartedAt).toISOString(),duration};
-    state.next=next?{type:next.type||'track',title:next.title,album:next.album||'',url:next.url||''}:null;
+    state.next=nextForClipPreviewR1135===awakening?{type:'clip',title:awakening.title}:
+      next?{type:next.type||'track',title:next.title,album:next.album||'',url:next.url||''}:null;
     setLiveTitleR724(stationInsert?'ANDRIK METAL RADIO':currentDisplayTitleR989(item,'VIDEO'),{delayMs:0});
     // R1120: release the real buffered start through the EXISTING
     // R1085 videoSink. R1085 remains free to DROP/DUP as before.
@@ -13085,7 +13139,7 @@ async function playVideoClipR691(previous,item,next,nextListenerPreviewR1135=nul
       : NORMAL_CLIP_EOF_MARGIN_MS_R1139;
     const guardMs=Math.max(12000,Math.round(Math.max(1,Number(duration)||1)*1000)+eofMarginMsR1139);
     try{
-      await promiseTimeout(clipExitPromise,guardMs,`R816 clip EOF ${shortText(item.title||'VIDEO',40)}`);
+      await waitForClipEnd(clipExitPromise,child,guardMs,duration,item,stationInsert);
     }catch(error){
       const eofReasonR1139=cleanText(error?.message||error);
       const postCommitNormalR1139=Boolean(!stationInsert && child?.__r752Live===true);
@@ -13470,6 +13524,9 @@ function actualNextVideoOwnerR1154(remainingMs=0){
 
   const immediate=queue[queueIndex+1]||null;
   const afterImmediate=queue[queueIndex+2]||null;
+  if(!immediate?.__manualPriorityNextR1155 && filmDue(atBoundary)){
+    return {item:awakening,afterItem:immediate,kind:'film',source:'Bratislava'};
+  }
 
   if(
     specialHourlyInsertR727 &&
@@ -13660,7 +13717,7 @@ async function playItem(previous,item,next,following,localAudioPath,nextTrackPre
     previous && String(previous.type||'track')==='track'
   ) ? 1.50 : 0;
   const duration=sourceDurationR872+mp3StartDelaySecondsR872;
-  const actualNextR736=predictedImmediateNextR736(next,duration);
+  const actualNextR736=!next?.__manualPriorityNextR1155&&filmDue(Date.now()+duration*1000)?awakening:predictedImmediateNextR736(next,duration);
   state.previous=previous?{type:previous.type||'track',title:previous.title,album:previous.album||'',url:previous.url||''}:null;
   state.next=actualNextR736?{type:actualNextR736.sourceType?.startsWith('radio-special')?'special':(actualNextR736.sourceType==='radio-bumper'?'bumper':(actualNextR736.type||'track')),title:actualNextR736.title,album:actualNextR736.album||'',url:actualNextR736.url||''}:null;
 
@@ -14221,48 +14278,35 @@ function rebalanceClipRotationR905(items){
   }
 
   const promised=src[0]?.type==='track' && state.committedNextTitle ? src[0] : null;
-  const chosen=[], reserved=new Set();
-  if(promised)reserved.add(songKeyR1451(promised));
-  for(const id of clipBagR1451){
-    const clip=ready.get(id);
-    if(!clip)continue;
-    const song=songKeyR1451(clip)||id;
-    if(reserved.has(song))continue;
-    chosen.push(clip);
-    reserved.add(song);
-  }
-  const mp3=[...tracks.entries()].filter(([song])=>!reserved.has(song)).map(([,item])=>item);
-  if(promised)mp3.unshift(promised);
-  // Close the MP3 cycle promptly when only a few unheard songs remain.
-  // Leave the balance in the bag for the next build rather than playing a long video block.
-  if(mp3.length)chosen.length=Math.min(chosen.length,mp3.length*2);
-  if(!mp3.length)chosen.length=Math.min(chosen.length,3);
-  const target=Math.max(1,Math.floor(chosen.length/2+Math.random()));
-  const count=Math.min(mp3.length,chosen.length?target:3);
-  const out=[];
-  if(!chosen.length || !count){
-    out.push(...mp3.slice(0,count),...chosen);
-  }else{
-    // Randomise runs of 1–3 videos while keeping the total near two per song.
-    const runs=Array(count).fill(2);
-    const delta=chosen.length-2*count;
-    if(delta)runs[0]+=delta;
-    for(let i=delta?1:0;i+1<count;i+=2){
-      if(Math.random()<0.75){runs[i]=1;runs[i+1]=3;}
+  const pending=clipBagR1451.map(id=>ready.get(id)).filter(Boolean);
+  const out=[], used=new Set();
+  let n=tracksSinceVideo, clips=0, count=0;
+  while(tracks.size||n===3){
+    if(n===3 && !(!out.length&&promised)){
+      const candidates=pending.filter(c=>!used.has(songKeyR1451(c)));
+      const clip=candidates.find(c=>!playedCycleSongsR1456.has(songKeyR1451(c))&&!recentSongKeysR1451.slice(-3).includes(songKeyR1451(c)))
+        || candidates.find(c=>songKeyR1451(c)!==lastSongKeyR1451)
+        || candidates[0];
+      if(!clip&&ready.size&&out.length)break; // refill the video bag after playout
+      if(clip){
+        const key=songKeyR1451(clip);
+        used.add(key);tracks.delete(key);
+        out.push(clip);clips++;n=0;
+        continue;
+      }
     }
-    const before=Boolean(promised || songKeyR1451(chosen[0])===lastSongKeyR1451 ||
-      (songKeyR1451(mp3[0])!==lastSongKeyR1451 && Math.random()<0.5));
-    let ci=0;
-    shuffle(runs).forEach((size,i)=>{
-      if(before)out.push(mp3[i]);
-      out.push(...chosen.slice(ci,ci+size));
-      ci+=size;
-      if(!before)out.push(mp3[i]);
-    });
+    if(!tracks.size)break;
+    // Keep an eligible clip available when the MP3 and MP4 titles overlap.
+    const options=[...tracks.keys()];
+    const key=(!out.length&&promised?songKeyR1451(promised):null)
+      || options.find(k=>!pending.some(c=>songKeyR1451(c)===k)) || options[0];
+    out.push(tracks.get(key));tracks.delete(key);used.add(key);
+    count++;n=Math.min(3,n+1);
+    if(!ready.size&&count>=3)break;
   }
-  state.rotationScheduledClipsR1451=chosen.length;
-  state.rotationRemainingClipsR1451=clipBagR1451.length-chosen.length;
-  state.rotationMixR1626={policy:'shuffle-2-to-1',clips:chosen.length,tracks:count,ready:ready.size};
+  state.rotationScheduledClipsR1451=clips;
+  state.rotationRemainingClipsR1451=clipBagR1451.length-clips;
+  state.rotationMixR1626={policy:'shuffle-3-tracks-1-clip',clips,tracks:count,ready:ready.size};
   state.queueLength=out.length;
   saveRotationHistoryR1451();
   return out;
@@ -14270,7 +14314,7 @@ function rebalanceClipRotationR905(items){
 
 // Read-only eligibility shared by the panel and boundary maintenance.
 function queueSongAllowedR1469(item){
-  if(!item)return false;
+  if(!item||!inCatalogue(item))return false;
   if(item.__manualPriorityNextR1155||item.__manualSelectedR1155||stationInsertR802(item))return true;
   if(item.type==='clip')return clipBagR1451.includes(primaryIdentity(item));
   const key=songKeyR1451(item);return !key||!playedCycleSongsR1456.has(key);
@@ -14292,7 +14336,7 @@ function sanitizeBoundaryQueueR1469(){
   for(let i=queueIndex;i<queue.length;){
     const item=queue[i];
     if(!queueSongAllowedR1469(item)){queue.splice(i,1);continue;}
-    if(item?.type==='clip'&&!stationInsertR802(item)&&!item.__manualPriorityNextR1155&&!item.__manualSelectedR1155&&!preparedClipReadyNowR742(item)){
+    if(item?.type==='clip'&&!stationInsertR802(item)&&!preparedClipReadyNowR742(item)){
       const failed=deferQueuedClipR1469(i);prefetchPreparedClipR742(failed);
       state.lastUnreadyClipR1469={at:new Date().toISOString(),title:shortText(failed?.title||'',80),fallback:queue[i]?.type==='track'?queue[i].title:''};
       if(queue[i]===failed)i++;
@@ -14308,7 +14352,7 @@ function futureQueuePlanR1469(limit=6){
   for(let i=start;i<queue.length&&out.length<limit;i++){
     const item=queue[i],manual=item?.__manualPriorityNextR1155||item?.__manualSelectedR1155,key=songKeyR1451(item);
     if(!queueSongAllowedR1469(item)||key&&seen.has(key)&&!manual)continue;
-    if(item?.type==='clip'&&!stationInsertR802(item)&&!manual&&!preparedClipReadyNowR742(item))continue;
+    if(item?.type==='clip'&&!stationInsertR802(item)&&!preparedClipReadyNowR742(item))continue;
     if(key)seen.add(key);out.push({item,absolute:i});
   }
   return out;
@@ -14405,20 +14449,18 @@ async function radioLoop(){
       }
 
       sanitizeBoundaryQueueR1469();
-      if(queueIndex>=queue.length)continue;
+      if(queueIndex>=queue.length){if(!library.length)await sleep(1000);continue;}
+      if(await playScheduledFilm(queue[queueIndex]))continue;
       planBumperIntoQueueR943();
       if(skipAlreadyPlayedR1456())continue;
       fixAdjacentSongsR1451(queue,queueIndex);
       if(skipAlreadyPlayedR1456())continue;
 
       const item=queue[queueIndex];
-      const next=queue[queueIndex+1]||queue[0]||null;
-      const following=queue[queueIndex+2]||queue[1]||queue[0]||null;
-      const nextTrackPreview=queue.slice(queueIndex+1).find(x=>x?.type==='track')||queue.find(x=>x?.type==='track')||null;
-      const nextListenerPreviewR1135=
-        queue.slice(queueIndex+1).find(x=>x && !stationInsertR802(x) && (x.type==='track'||x.type==='clip')) ||
-        queue.find(x=>x && !stationInsertR802(x) && (x.type==='track'||x.type==='clip')) ||
-        nextTrackPreview || null;
+      // At the end of a shuffled batch the next title is not known yet.
+      const next=queue[queueIndex+1]||null;
+      const following=queue[queueIndex+2]||null;
+      const nextListenerPreviewR1135=queue.slice(queueIndex+1).find(x=>!stationInsertR802(x)&&queueSongAllowedR1469(x))||null;
       state.queuePosition=queueIndex+1;
 
       if(item?.type==='clip'){
@@ -14493,7 +14535,7 @@ async function radioLoop(){
       if(following?.type==='track')keep.push(audioCachePath(following));
       pruneAudioCache(keep);
 
-      await playItem(lastPlayed,item,next,following,localAudioPath,nextTrackPreview);
+      await playItem(lastPlayed,item,next,following,localAudioPath,nextListenerPreviewR1135);
       lastPlayed=item;
       queueIndex++;
       songsSinceBumperR724++;
@@ -14503,6 +14545,7 @@ async function radioLoop(){
       // R1155: an owner action "put next" is authoritative for ONE boundary.
       // Do not let an automatically-due 30m/60m/bumper jump in front of it.
       const manualPriorityNextR1155=Boolean(queue[queueIndex]?.__manualPriorityNextR1155===true);
+      if(!manualPriorityNextR1155 && filmDue(Date.now()))continue;
       if(manualPriorityNextR1155){
         diagRecordR802('r1155-manual-next-auto-inserts-suppressed',{
           title:shortText(queue[queueIndex]?.title||'',52),
@@ -14516,7 +14559,6 @@ async function radioLoop(){
       const nowSpecialR727=Date.now();
       if(!manualPriorityNextR1155 && !stopping && specialHourlyInsertR727 && nowSpecialR727-lastSpecialHourlyPlayedAtR727>=SPECIAL_HOURLY_INTERVAL_MS_R727){
         // R727: hourly station ID has priority at the hour mark so 30min + 60min never play back-to-back.
-        moveUpcomingClipAfterTrackR724();
         const afterSpecial=queue[queueIndex]||null;
         if(afterSpecial?.type==='track'){
           try{await ensureNextTrackReadyR712(afterSpecial)}catch(error){console.error('[special60-prefetch]',cleanText(error?.message||error));}
@@ -14533,7 +14575,6 @@ async function radioLoop(){
       }
       if(!manualPriorityNextR1155 && !specialHourlyPlayedR727 && !stopping && specialInsertR726 && Date.now()-lastSpecialPlayedAtR726>=SPECIAL_INTERVAL_MS_R726){
         // R726/R727: 30-minute station ID is inserted only BETWEEN songs, never interrupts music.
-        moveUpcomingClipAfterTrackR724();
         const afterSpecial=queue[queueIndex]||null;
         if(afterSpecial?.type==='track'){
           try{await ensureNextTrackReadyR712(afterSpecial)}catch(error){console.error('[special30-prefetch]',cleanText(error?.message||error));}
@@ -14548,8 +14589,7 @@ async function radioLoop(){
       }
 
       if(!manualPriorityNextR1155 && !specialHourlyPlayedR727 && !specialPlayedR726 && !stopping && bumperLibrary.length && songsSinceBumperR724>=bumperAfterSongsR724 && !hasPlannedBumperAheadR943()){
-        // Keep a station bumper between SONGS, never bumper -> normal clip back-to-back.
-        moveUpcomingClipAfterTrackR724();
+        // Station inserts do not count toward the music cadence.
         const bumper=nextBumperR724();
         const afterBumper=queue[queueIndex]||null;
         if(bumper){
@@ -14879,6 +14919,10 @@ function queuePickNextR1155(mediaType,key,title=''){
   if(!found)
     return {ok:false,error:'media-not-found',key:String(key||''),upcoming:upcomingQueueR943(6)};
 
+  if(type==='clip'&&!preparedClipReadyNowR742(found)){
+    prefetchPreparedClipR742(found);
+    return {ok:false,error:'clip-not-ready',upcoming:upcomingQueueR943(6)};
+  }
   const item={...found};
   const firstFuture=firstFutureQueueIndexR1155();
   const id=primaryIdentity(item);
@@ -14979,6 +15023,16 @@ function publicStatus(){
     clipMp3HandoffR1488:{...clipMp3HandoffStatsR1488},
     ffmpegLogCountersR1160K:Object.fromEntries(ffmpegLogCountersR1160K),
     runtimeMetricsR1160K:{
+      rotationAudit:{
+        clips:clipLibrary.map(x=>({title:x.title,ready:!!preparedClipReadyNowR742(x)})),
+        film:{ready:!!preparedClipReadyNowR742(awakening),lastFilmSlot,filmPlaying,error:state.filmError||''},
+        tracksSinceVideo,policy:state.rotationMixR1626?.policy,
+        lastExtended:state.lastClipExtended||null,
+        lastCut:state.lastNormalClipSoftEofR1139||null,
+        lastGuard:state.lastClipGuardRecovery||null,
+        lastRecovery:state.lastInsertRecoveryAt?{at:state.lastInsertRecoveryAt,reason:state.lastInsertRecoveryReason}:null,
+        lastDeferred:state.lastNormalClipDeferred||null
+      },
       albumPingPongR1473:albumPingPongR1473.status(),
       clipMp3HandoffR1488:{...clipMp3HandoffStatsR1488},
       musicClipR1480:{
