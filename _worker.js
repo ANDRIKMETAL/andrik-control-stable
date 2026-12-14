@@ -22642,7 +22642,7 @@ if (path === '/api/control/radio-remote-r627/status' && request.method === 'GET'
 if (path === '/api/control/radio-remote-r627/command' && request.method === 'POST') return await handleRadioRemoteCommandR627(request, env);
 if (path === '/api/control/radio-remote-r627/ticker' && request.method === 'POST') return await handleRadioRemoteTickerR629(request, env);
 if (path === '/api/radio-agent-r627/pair/consume' && request.method === 'POST') return await handleRadioAgentPairConsumeR627(request, env);
-if (path === '/api/radio-agent-r627/awakening' && request.method === 'GET') return await radioAwakening(request,env);
+if (path === '/api/radio-agent-r627/awakening' && ['GET','DELETE'].includes(request.method)) return await radioAwakening(request,env);
 if (path === '/api/radio-agent-r627/poll' && request.method === 'POST') return await handleRadioAgentPollR627(request, env);
 if (path === '/api/radio-agent-r1265/gold' && (request.method === 'GET' || request.method === 'HEAD')) return await handleRadioAgentGoldR1265(request, env);
 if (path === '/api/control/radio-host-r1253/chunk' && request.method === 'POST') return await handleControlHostChunkR1253(request, env);
@@ -24569,74 +24569,37 @@ return json({ok:false,error:cleanPlainText(error?.message||error,500)},503);
 }
 // Temporary file delivery for the approved four-act cut. No listing or caller-selected keys.
 // Private broadcast copy. The separate public download still expires in 48 hours.
+// R1632: the owner retired this exact film. Only the paired radio may
+// remove the pinned export; no arbitrary object path is accepted.
 async function radioAwakening(request,env){
   if(!await radioAgentAuthorizedR627(request,env))return new Response(null,{status:401});
+  if(request.method!=='DELETE')return new Response(null,{status:410});
   const bucket=getMusicBucketR314(env);
   if(!bucket)return new Response(null,{status:503});
-  let cursor;
-  do{
-    const page=await bucket.list({prefix:'temporary-exports/',include:['customMetadata'],cursor});
-    const film=page.objects.find(isAwakening);
-    if(film){
-      const obj=await bucket.get(film.key,{onlyIf:{etagMatches:film.etag}});
-      if(!obj?.body||!isAwakening(obj))return new Response(null,{status:409});
-      return new Response(obj.body,{headers:{'content-type':'video/mp4',
-        'content-length':String(obj.size),'cache-control':'private, no-store'}});
-    }
-    cursor=page.truncated?page.cursor:null;
-  }while(cursor);
-  return new Response(null,{status:404});
+  async function matching(){
+    let cursor;const matches=[];
+    do{
+      const page=await bucket.list({prefix:'temporary-exports/',include:['customMetadata'],cursor});
+      matches.push(...page.objects.filter(isAwakening));
+      cursor=page.truncated?page.cursor:null;
+    }while(cursor);
+    return matches;
+  }
+  let deleted=0,bytes=0;
+  for(const item of await matching()){
+    const current=await bucket.head(item.key);
+    if(!current||current.etag!==item.etag||!isAwakening(current))continue;
+    await bucket.delete(item.key);deleted++;bytes+=current.size;
+  }
+  const remaining=(await matching()).length;
+  return new Response(JSON.stringify({ok:remaining===0,deleted,bytes,remaining}),
+    {status:remaining?409:200,headers:{'content-type':'application/json','cache-control':'private, no-store'}});
 }
 function isAwakening(obj){
   return obj.size===3525139545&&obj.customMetadata?.sha256==='62dd063d5ee3a32d5ea747e8db5c9fe282e4e2b71f670bf3d32737668d69a5e1';
 }
-
-async function awakeningDelivery(request, env, url) {
-  const size = 3525139545;
-  const fingerprint = '62dd063d5ee3a32d5ea747e8db5c9fe282e4e2b71f670bf3d32737668d69a5e1';
-  const baseHeaders = {'cache-control':'private, no-store', 'referrer-policy':'no-referrer',
-    'x-robots-tag':'noindex, nofollow, noarchive', 'x-content-type-options':'nosniff'};
-  const reply = (status, data) => new Response(data ? JSON.stringify(data) : null,
-    {status, headers:{...baseHeaders, 'content-type':'application/json'}});
-  const digest = async data => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',
-    typeof data === 'string' ? new TextEncoder().encode(data) : data)), x=>x.toString(16).padStart(2,'0')).join('');
-  const bucket = getMusicBucketR314(env);
-  const match = url.pathname.match(/^\/api\/awakening-export\/([a-f0-9]{64})\/ANDRIK-The-Awakening.mp4$/);
-  let token = match?.[1];
-  try {
-
-    if (!token || token.length!==64 || await digest('get/'+token)!=='3c1b4150bfe51860adbd5db5674de967753ee23af0c69f0edb06bf36c0386328') return reply(404);
-    if (!bucket) return reply(503);
-    const key = 'temporary-exports/'+await digest('object/'+token)+'.bin';
-
-    if (!match || !['HEAD','GET'].includes(request.method)) return reply(404);
-    const head = await bucket.head(key);
-    if (!head || head.size!==size || head.customMetadata?.sha256!==fingerprint) return reply(404);
-    const expires = head.uploaded.getTime() + 48*60*60*1000;
-    if (Date.now()>=expires) return reply(410);
-    const headers = new Headers({...baseHeaders, 'content-type':'video/mp4',
-      'content-disposition':'attachment; filename="ANDRIK-The-Awakening.mp4"',
-      'accept-ranges':'bytes','etag':head.httpEtag, 'x-download-expires':new Date(expires).toISOString(),
-      'x-content-sha256':fingerprint});
-    const range = request.headers.get('range');
-    let offset=0, end=size-1, status=200;
-    if (range && (!request.headers.has('if-range') || request.headers.get('if-range')===head.httpEtag)) {
-      const m = /^bytes=(\d{0,14})-(\d{0,14})$/.exec(range);
-      if (m && (m[1] || m[2])) {
-        offset = m[1] ? Number(m[1]) : Math.max(0,size-Number(m[2]));
-        if (m[1] && m[2]) end=Math.min(end,Number(m[2]));
-      } else offset=size;
-      if (offset>end) return new Response(null,{status:416,headers:{...baseHeaders,'content-range':'bytes */'+size}});
-      headers.set('content-range','bytes '+offset+'-'+end+'/'+size);
-      status=206;
-    }
-    const length = end-offset+1;
-    headers.set('content-length',String(length));
-    if (request.method==='HEAD') return new Response(null,{status,headers});
-    const obj=await bucket.get(key,status===206?{range:{offset,length}}:{});
-    if (!obj || obj.etag!==head.etag) return reply(404);
-    return new Response(obj.body,{status,headers});
-  } catch { return reply(502); }
+async function awakeningDelivery(){
+  return new Response(null,{status:410,headers:{'cache-control':'private, no-store','x-robots-tag':'noindex, nofollow, noarchive'}});
 }
 
 export default {
