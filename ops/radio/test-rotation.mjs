@@ -17,6 +17,10 @@ try{
 }finally{rmSync(dir,{recursive:true,force:true});}
 
 async function checks(){
+  assert.equal(clipPrepRateR1635({cpu:65,load:3.13}),0.5);
+  assert.equal(clipPrepRateR1635({cpu:45,load:1.9}),0.75);
+  assert.equal(clipPrepRateR1635({cpu:75,load:3.1}),0.35);
+  assert.equal(clipPrepRateR1635({cpu:null,load:1}),0.35);
   assert.equal(musicClipPressureR1634({cpu:64,load:2.51}),'');
   assert.equal(musicClipPressureR1634({cpu:80,load:1.2}),'cpu');
   assert.equal(musicClipPressureR1634({cpu:65,load:4.5}),'load');
