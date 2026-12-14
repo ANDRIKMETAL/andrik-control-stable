@@ -25,7 +25,12 @@ function renderAudit(data,seen=0){
   summary.textContent='Готово '+ready+' из '+total+' · ожидают '+(total-ready)+(seen?' · '+new Date(seen).toLocaleTimeString('ru-RU'):'');
   const line=(text,cls='')=>{const el=document.createElement('div');el.className=cls;el.textContent=text;items.append(el);};
   for(const clip of data.clips)line((clip.ready===true?'✓ Готов · ':'◷ Ожидает · ')+String(clip.title||'Клип'),clip.ready===true?'prep-ready':'prep-wait');
-  line('Доля подготовленных файлов, не процент кодирования отдельного ролика.','prep-note');
+  const prep=data.preparation||{},current=prep.current;
+  const waitLabels={'cpu':'высокая загрузка CPU','load':'высокая системная нагрузка','video-handoff':'в эфире клип или переход','background-encoder':'другой фоновый кодировщик','active-job':'обработка файла','retry-backoff':'пауза перед повторной попыткой','metrics-unavailable':'нет данных CPU','stopping':'остановка службы'};
+  if(current){const stage={source:'загрузка / проверка источника',encoding:'кодирование',verifying:'проверка готового файла'}[current.stage]||current.stage;line('Сейчас: '+current.title+' · '+stage+(Number.isFinite(current.percent)?' · '+current.percent+'%':'')+(current.rate?' · '+current.rate+'×':''),'prep-note');}
+  else if(ready<total&&prep.wait)line('Причина ожидания: '+(waitLabels[prep.wait]||prep.wait),'prep-note');
+  if(Number.isFinite(prep.cpu))line('CPU '+Math.round(prep.cpu)+'%'+(Number.isFinite(prep.load)?' · Load '+prep.load.toFixed(2):''),'prep-note');
+  line('Верхний процент — доля готовых файлов.','prep-note');
   for(const event of [data.lastCut,data.lastDeferred,data.lastGuard,data.lastRecovery])if(event?.at)line(new Date(event.at).toLocaleString('ru-RU')+' · '+(event.title||event.next||'Переход')+' · '+(event.reason||'восстановление'),'prep-note');
 }
 const adminKeyR1038=()=>{try{return localStorage.getItem('andrik-comments-admin-key-persistent')||sessionStorage.getItem('andrik-comments-admin-key')||''}catch(_){return''}};
