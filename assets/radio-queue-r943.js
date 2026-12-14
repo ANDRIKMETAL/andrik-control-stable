@@ -27,7 +27,7 @@ function renderAudit(data,seen=0){
   for(const clip of data.clips)line((clip.ready===true?'✓ Готов · ':'◷ Ожидает · ')+String(clip.title||'Клип'),clip.ready===true?'prep-ready':'prep-wait');
   const prep=data.preparation||{},current=prep.current;
   const waitLabels={'cpu':'высокая загрузка CPU','load':'высокая системная нагрузка','video-handoff':'в эфире клип или переход','background-encoder':'другой фоновый кодировщик','active-job':'обработка файла','retry-backoff':'пауза перед повторной попыткой','metrics-unavailable':'нет данных CPU','stopping':'остановка службы'};
-  if(current){const stage={source:'загрузка / проверка источника',encoding:'кодирование',verifying:'проверка готового файла'}[current.stage]||current.stage;line('Сейчас: '+current.title+' · '+stage+(Number.isFinite(current.percent)?' · '+current.percent+'%':'')+(current.rate?' · '+current.rate+'×':''),'prep-note');}
+  if(current){const stage={source:'загрузка / проверка источника',encoding:'кодирование',verifying:'проверка готового файла'}[current.stage]||current.stage;line('Сейчас: '+current.title+' · '+stage+(Number.isFinite(current.percent)?' · '+current.percent+'%':'')+(current.rate?' · лимит '+current.rate+'×':'')+(Number.isFinite(current.actualRate)?' · факт '+current.actualRate.toFixed(2)+'×':'')+(current.paused?' · пауза CPU':''),'prep-note');}
   else if(ready<total&&prep.wait)line('Причина ожидания: '+(waitLabels[prep.wait]||prep.wait),'prep-note');
   if(Number.isFinite(prep.cpu))line('CPU '+Math.round(prep.cpu)+'%'+(Number.isFinite(prep.load)?' · Load '+prep.load.toFixed(2):''),'prep-note');
   line('Верхний процент — доля готовых файлов.','prep-note');
