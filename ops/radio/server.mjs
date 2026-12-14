@@ -753,7 +753,7 @@ const DISABLED_ALBUM_PREFIXES = Object.freeze([]);
 
 const state = {
   service: 'ANDRIK Metal Radio 24/7',
-  version: 'R1635-FASTER-CLIPS+3T1C+R1479-ALBUM',
+  version: 'R1636-PREP-DURING-CLIPS+3T1C+R1479-ALBUM',
   cpuHeadroomProfileR794:'R796-LIVE-FAST-SCALE-COMPACT-EQ-FINITE-FADE-PRESCALED-STATIC',
   cpuHeadroomProfileR1129:CPU_HEADROOM_PROFILE_R1129,
   liveClipPrepThrottleR1277:'READRATE-0.35+NICE19+THREAD1',
@@ -3148,7 +3148,7 @@ async function prepareNormalClipSourceR1529(item,dest){
   if(!remote)throw new Error('R1529 local clip source is missing');
   const failed=clipSourceRetryR1529.get(dest);
   if(failed?.until>Date.now())throw deferMusicClipBuildR1528(item,dest,'source-retry');
-  const blocked=musicClipBuildBlockR1528();
+  const blocked=musicClipBuildBlockR1528(true);
   if(blocked)throw deferMusicClipBuildR1528(item,dest,blocked);
   if(musicClipRemoteWorkR1529)throw deferMusicClipBuildR1528(item,dest,'clip-download');
   musicClipRemoteWorkR1529=true;
@@ -3592,10 +3592,12 @@ function musicClipPressureR1634({cpu,load}){
   if(cpu===null)return load===null?'metrics-unavailable':load>=1.8?'load':'';
   return load!==null&&load>=4.5?'load':'';
 }
-function musicClipBuildBlockR1528(){
+function musicClipBuildBlockR1528(allowMusicClipPlayback=false){
   if(stopping)return 'stopping';
   if(!publisher||publisher.exitCode!==null||publisher.signalCode)return '';
-  if(clipActive||stationHandoffActiveR804||visualSwitching)return 'video-handoff';
+  // R1636: only the missing music-clip queue may use spare CPU during steady music-video playback.
+  const steadyMusicClip=allowMusicClipPlayback&&state.current?.type==='clip'&&state.videoHandoffMode==='R816-CLIP-RAWVIDEO-LIVE'&&clipPublisher?.exitCode===null;
+  if(stationHandoffActiveR804||visualSwitching||(clipActive&&!steadyMusicClip))return 'video-handoff';
   if(liveMusicClipBuildR1528||albumBedBuilderChildR1280?.exitCode===null||
      radioStudioRefreshPromiseR1321||studioBedEncodesR1528||
      albumPingPongR1473.busy||tickerSpriteBuildR1294)return 'background-encoder';
@@ -3620,7 +3622,7 @@ function queueAllMusicClipsR1632(){
 }
 function retryDeferredMusicClipR1528(){
   if(!deferredMusicClipsR1528.size){state.clipPrepWaitR1634='';return;}
-  const block=activeClipPrefetchR1528.size||musicClipRemoteWorkR1529||preparedClipPendingR742>0?'active-job':musicClipBuildBlockR1528();
+  const block=activeClipPrefetchR1528.size||musicClipRemoteWorkR1529||preparedClipPendingR742>0?'active-job':musicClipBuildBlockR1528(true);
   if(block){state.clipPrepWaitR1634=block;return;}
   state.clipPrepWaitR1634='retry-backoff';
   // Retry one still-selected item per tick. The catalog may have changed meanwhile.
@@ -3715,7 +3717,7 @@ async function buildPreparedClipR742(item,sourcePath){
      (stationInsertR802(item)||await verifiedReusableMusicClipR1527(item,sourcePath,readyPath)))return readyPath;
   const stationInsert=item?.sourceType==='radio-bumper'||String(item?.sourceType||'').startsWith('radio-special');
   if(!stationInsert){
-    const reason=musicClipBuildBlockR1528();
+    const reason=musicClipBuildBlockR1528(true);
     if(reason)throw deferMusicClipBuildR1528(item,sourcePath,reason);
   }
   const musicSourceR1525=stationInsert?null:await readMusicClipSourceR1525(sourcePath,item);
@@ -3736,7 +3738,7 @@ async function buildPreparedClipR742(item,sourcePath){
     state.stationSourceAudioByKey={...(state.stationSourceAudioByKey||{}),[key]:{stream:stationAudioRelativeIndexR784,rms:Number((stationAudioProbeR784?.rms||0).toFixed(2)),peak:Number(stationAudioProbeR784?.peak||0)}};
   }
   if(!stationInsert){
-    const reason=musicClipBuildBlockR1528();
+    const reason=musicClipBuildBlockR1528(true);
     if(reason)throw deferMusicClipBuildR1528(item,sourcePath,reason);
     deferredMusicClipsR1528.delete(sourcePath);
   }
@@ -3868,7 +3870,7 @@ async function buildPreparedClipR742(item,sourcePath){
 async function ensurePreparedClipR742(item){
   const cachePath=clipCachePathR691(item);
   if(!stationInsertR802(item) && !preparedClipReadyNowR742(item)){
-    const reason=musicClipBuildBlockR1528();
+    const reason=musicClipBuildBlockR1528(true);
     if(reason)throw deferMusicClipBuildR1528(item,cachePath,reason);
   }
   const sourcePath=await downloadRadioClipR691(item);
@@ -3905,7 +3907,7 @@ function prefetchPreparedClipR742(item){
     return;
   }
   if(activeClipPrefetchR1528.has(path)||deferredMusicClipsR1528.has(path))return;
-  if(!stationInsertR802(item)&&!preparedClipReadyNowR742(item)&&(activeClipPrefetchR1528.size||musicClipRemoteWorkR1529||preparedClipPendingR742>0||musicClipBuildBlockR1528())){
+  if(!stationInsertR802(item)&&!preparedClipReadyNowR742(item)&&(activeClipPrefetchR1528.size||musicClipRemoteWorkR1529||preparedClipPendingR742>0||musicClipBuildBlockR1528(true))){
     deferredMusicClipsR1528.set(path,item);return;
   }
   // Never splice a completed render into an already announced sequence.
