@@ -1,10 +1,9 @@
-name: ANDRIK Radio - check release compatibility
+name: ANDRIK Radio - apply verified R1630 patch once
 on:
   push:
     branches: [main]
     paths:
       - .github/workflows/radio-check.yml
-  workflow_dispatch:
 permissions:
   contents: read
 
@@ -36,55 +35,13 @@ jobs:
           chmod 600 "$HOME/.ssh/known_hosts"
           ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
 
-      - name: Read radio release status and count transition events
+
+      - name: Apply exact checked patch with backup and health checks
         env:
           HOST: ${{ secrets.RADIO_SSH_HOST }}
           USER: ${{ secrets.RADIO_SSH_USER }}
         run: |
           set -euo pipefail
-          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "$USER@$HOST" 'sh -s' <<'CHECK'
-          file=/opt/andrik-radio/radio247/server.mjs
-          if test -r "$file"; then
-            echo "Installed radio checksum:"
-            sha256sum "$file" | cut -d' ' -f1
-          else echo "Radio source not readable"; fi
-          if test -r /var/lib/andrik-radio-deploy/last-sha; then
-            echo "Last managed checksum:"
-            grep -E '^[0-9a-f]{64}$' /var/lib/andrik-radio-deploy/last-sha || true
-          fi
-          if test -w "$file" && test -w /opt/andrik-radio/radio247; then echo 'Local install directory writable'; else echo 'Local install directory read only'; fi
-          if sudo -n -l /usr/bin/python3 /tmp/from-1626.py --apply >/dev/null 2>&1; then echo "Local installer permitted"; else echo "Local installer unavailable"; fi
-          python3 - <<'PY'
-          import json,urllib.request,datetime,hashlib,difflib,pathlib
-          d=json.load(urllib.request.urlopen('http://127.0.0.1:8080/status',timeout=5))
-          def visit(obj):
-              for k,v in obj.items():
-                  if isinstance(v,dict):visit(v)
-                  if k not in ('lastNormalClipSoftEofR1139','lastClipGuardRecovery','lastInsertRecoveryAt','lastNormalClipDeferred','lastUnreadyClipR1469') or not v:continue
-                  stamp=v.get('at') if isinstance(v,dict) else v
-                  if not isinstance(stamp,str):continue
-                  try:t=datetime.datetime.fromisoformat(stamp.replace('Z','+00:00')).astimezone(datetime.timezone.utc)
-                  except ValueError:continue
-                  if t.date().isoformat()=='2026-12-14':
-                      print(k,'matches 05:10-05:20 CET',int(t.hour==4 and 10<=t.minute<20))
-          visit(d)
-          print('clip guard count',int(d.get('normalClipSoftEofCutsR1139') or 0))
-          source=pathlib.Path('/opt/andrik-radio/radio247/server.mjs').read_bytes()
-          def get(sha):
-              url='https://raw.githubusercontent.com/ANDRIKMETAL/andrik-control-stable/'+sha+'/ops/radio/server.mjs'
-              return urllib.request.urlopen(url,timeout=12).read()
-          new=get('20d3436971d8d27ac0052cd98d6cab736619c2e7')
-          for rev in ('b5054825b5cb5b78749a39cce97056b2dfdf9fec','7dd92d9bb65f47e46474e5f11b6ce242b4063248'):
-              before=get(rev)
-              a,b=before.splitlines(True),new.splitlines(True)
-              candidate=source
-              conflicts=0
-              for group in difflib.SequenceMatcher(None,a,b).get_grouped_opcodes(n=3):
-                  old=b''.join(a[group[0][1]:group[-1][2]])
-                  replacement=b''.join(b[group[0][3]:group[-1][4]])
-                  if candidate.count(old)!=1:conflicts+=1
-                  else:candidate=candidate.replace(old,replacement,1)
-              print('base',rev[:7],'conflicts',conflicts)
-              if not conflicts:print('Merged checksum',hashlib.sha256(candidate).hexdigest())
-          PY
-          CHECK
+          curl -fsSL --retry 3 "https://raw.githubusercontent.com/ANDRIKMETAL/andrik-control-stable/${GITHUB_SHA}/ops/radio/apply-r1630.py" -o apply.py
+          echo "1b2e03af9bec99be317bbaf17620f73d17976ba1f1cd5ea602d0c9ac3d10d2df  apply.py" | sha256sum -c -
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' < apply.py
