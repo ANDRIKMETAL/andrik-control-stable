@@ -52,6 +52,39 @@ jobs:
             echo "Last managed checksum:"
             grep -E '^[0-9a-f]{64}$' /var/lib/andrik-radio-deploy/last-sha || true
           fi
-          journalctl -u andrik-radio-git-deploy.service -n 40 --no-pager -o cat 2>/dev/null | grep -Eo 'Refusing drift|Invalid version|Invalid SHA256|Source must be pinned|Target absent|Health check failed|curl: \([0-9]+\)|SyntaxError|checksum did NOT match|Failed with result' | sort | uniq -c
-          journalctl -u andrik-radio.service --since '2026-12-14 04:10:00 UTC' --until '2026-12-14 04:20:00 UTC' --no-pager -o cat 2>/dev/null | awk '{n++} /soft-eof|soft EOF/{e++} /clip-mp3-failed/{f++} /watchdog|WATCHDOG/{w++} /clip-deferred/{d++} END{print "Log lines",n+0,"EOF",e+0,"failed",f+0,"watchdog",w+0,"deferred",d+0}'
+          if test -w "$file" && test -w /opt/andrik-radio/radio247; then echo 'Local install directory writable'; else echo 'Local install directory read only'; fi
+          if sudo -n -l /usr/bin/python3 /tmp/from-1626.py --apply >/dev/null 2>&1; then echo "Local installer permitted"; else echo "Local installer unavailable"; fi
+          python3 - <<'PY'
+          import json,urllib.request,datetime,hashlib,difflib,pathlib
+          d=json.load(urllib.request.urlopen('http://127.0.0.1:8080/status',timeout=5))
+          def visit(obj):
+              for k,v in obj.items():
+                  if isinstance(v,dict):visit(v)
+                  if k not in ('lastNormalClipSoftEofR1139','lastClipGuardRecovery','lastInsertRecoveryAt','lastNormalClipDeferred','lastUnreadyClipR1469') or not v:continue
+                  stamp=v.get('at') if isinstance(v,dict) else v
+                  if not isinstance(stamp,str):continue
+                  try:t=datetime.datetime.fromisoformat(stamp.replace('Z','+00:00')).astimezone(datetime.timezone.utc)
+                  except ValueError:continue
+                  if t.date().isoformat()=='2026-12-14':
+                      print(k,'matches 05:10-05:20 CET',int(t.hour==4 and 10<=t.minute<20))
+          visit(d)
+          print('clip guard count',int(d.get('normalClipSoftEofCutsR1139') or 0))
+          source=pathlib.Path('/opt/andrik-radio/radio247/server.mjs').read_bytes()
+          def get(sha):
+              url='https://raw.githubusercontent.com/ANDRIKMETAL/andrik-control-stable/'+sha+'/ops/radio/server.mjs'
+              return urllib.request.urlopen(url,timeout=12).read()
+          new=get('20d3436971d8d27ac0052cd98d6cab736619c2e7')
+          for rev in ('b5054825b5cb5b78749a39cce97056b2dfdf9fec','7dd92d9bb65f47e46474e5f11b6ce242b4063248'):
+              before=get(rev)
+              a,b=before.splitlines(True),new.splitlines(True)
+              candidate=source
+              conflicts=0
+              for group in difflib.SequenceMatcher(None,a,b).get_grouped_opcodes(n=3):
+                  old=b''.join(a[group[0][1]:group[-1][2]])
+                  replacement=b''.join(b[group[0][3]:group[-1][4]])
+                  if candidate.count(old)!=1:conflicts+=1
+                  else:candidate=candidate.replace(old,replacement,1)
+              print('base',rev[:7],'conflicts',conflicts)
+              if not conflicts:print('Merged checksum',hashlib.sha256(candidate).hexdigest())
+          PY
           CHECK
