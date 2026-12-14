@@ -1,0 +1,57 @@
+name: ANDRIK Radio - check release compatibility
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/radio-check.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+
+concurrency:
+  group: andrik-radio-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify SSH deployment configuration
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do
+            test -n "${!v}" || { echo "::error::Missing secret: RADIO_SSH_*"; exit 1; }
+          done
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          chmod 600 "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
+
+      - name: Read radio release status and count transition events
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "$USER@$HOST" 'sh -s' <<'CHECK'
+          file=/opt/andrik-radio/radio247/server.mjs
+          if test -r "$file"; then
+            echo "Installed radio checksum:"
+            sha256sum "$file" | cut -d' ' -f1
+          else echo "Radio source not readable"; fi
+          if test -r /var/lib/andrik-radio-deploy/last-sha; then
+            echo "Last managed checksum:"
+            grep -E '^[0-9a-f]{64}$' /var/lib/andrik-radio-deploy/last-sha || true
+          fi
+          journalctl -u andrik-radio-git-deploy.service -n 40 --no-pager -o cat 2>/dev/null | grep -Eo 'Refusing drift|Invalid version|Invalid SHA256|Source must be pinned|Target absent|Health check failed|curl: \([0-9]+\)|SyntaxError|checksum did NOT match|Failed with result' | sort | uniq -c
+          journalctl -u andrik-radio.service --since '2026-12-14 04:10:00 UTC' --until '2026-12-14 04:20:00 UTC' --no-pager -o cat 2>/dev/null | awk '{n++} /soft-eof|soft EOF/{e++} /clip-mp3-failed/{f++} /watchdog|WATCHDOG/{w++} /clip-deferred/{d++} END{print "Log lines",n+0,"EOF",e+0,"failed",f+0,"watchdog",w+0,"deferred",d+0}'
+          CHECK
