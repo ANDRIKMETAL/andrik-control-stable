@@ -1,4 +1,4 @@
-name: ANDRIK Radio - apply R1632 bulk clips and retire film
+name: ANDRIK Radio - inspect R1632 live cache and film cleanup
 on:
   push:
     branches: [main]
@@ -45,10 +45,23 @@ jobs:
           python3 -m py_compile ops/radio/apply-r1632.py
           node --test .github/tests/awakening.cjs
           node ops/radio/test-rotation.mjs
-      - name: Apply exact patch and verify live health, delete retired film
+      - name: Inspect live status without restarting
         env:
           HOST: ${{ secrets.RADIO_SSH_HOST }}
           USER: ${{ secrets.RADIO_SSH_USER }}
         run: |
           set -euo pipefail
-          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' < ops/radio/apply-r1632.py
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "$USER@$HOST" 'python3 -' <<'PY'
+          import json, urllib.request
+          with urllib.request.urlopen('http://127.0.0.1:8080/status',timeout=10) as response:
+              s=json.load(response)
+          a=s['runtimeMetricsR1160K']['rotationAudit']
+          print('radio',s['publisherRunning'],s['transportHealthy'],'policy',a['policy'],'film disabled',a['film'].get('disabled'))
+          for c in a['clips']:
+              print('READY' if c['ready'] else 'WAIT',c['title'])
+          print('bulk',s['clipCpuGuardR1528'])
+          assert a['film'].get('disabled') and a['policy']=='shuffle-3-tracks-1-clip'
+          PY
+      - name: Check retired export receipt
+        run: |
+          curl -sS --max-time 20 -I 'https://andrikmetal.com/api/awakening-export/retired' | grep -Ei '^(HTTP/|x-andrik-retired:)'
