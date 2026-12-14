@@ -13499,6 +13499,7 @@ async function handleSplitCronGatewayR1504(request,env,ctx,job){
  if(!SPLIT_JOBS_R1504.has(job))return json({ok:false,error:'unknown-cron-job'},400);
  const db=requireDb(env);
  await primeExistingD1SchemasR1501(db);
+ if(job==='likes'||job==='maintenance')await queueFilmRetirementR1632(env,ctx);
  const now=new Date(),startMs=Date.now(),nowIso=now.toISOString();
  const period={likes:2,comments:5,subscribers:15,releases:5,maintenance:15}[job];
  const slot=new Date(Math.floor(startMs/(period*60000))*period*60000).toISOString();
@@ -13615,6 +13616,7 @@ if(!adminAuthorized(request,env) && !cronAuthorized(request,env)){
 }
 const db=requireDb(env);
 await primeExistingD1SchemasR1501(db);
+await queueFilmRetirementR1632(env,ctx);
 const markerR1504=await getPushState(db,'cron-r1504-split-last-trigger-at').catch(()=>null);
 const markerMsR1504=Date.parse(String(markerR1504?.value||''));
 if(Number.isFinite(markerMsR1504)&&Date.now()-markerMsR1504<25*60*1000){
@@ -24574,8 +24576,12 @@ return json({ok:false,error:cleanPlainText(error?.message||error,500)},503);
 async function radioAwakening(request,env){
   if(!await radioAgentAuthorizedR627(request,env))return new Response(null,{status:401});
   if(request.method!=='DELETE')return new Response(null,{status:410});
+  const result=await retireAwakeningR1632(env);
+  return new Response(JSON.stringify(result),{status:result.ok?200:409,headers:{'content-type':'application/json','cache-control':'private, no-store'}});
+}
+async function retireAwakeningR1632(env){
   const bucket=getMusicBucketR314(env);
-  if(!bucket)return new Response(null,{status:503});
+  if(!bucket)throw new Error('Film storage unavailable');
   async function matching(){
     let cursor;const matches=[];
     do{
@@ -24592,14 +24598,29 @@ async function radioAwakening(request,env){
     await bucket.delete(item.key);deleted++;bytes+=current.size;
   }
   const remaining=(await matching()).length;
-  return new Response(JSON.stringify({ok:remaining===0,deleted,bytes,remaining}),
-    {status:remaining?409:200,headers:{'content-type':'application/json','cache-control':'private, no-store'}});
+  const result={ok:remaining===0,deleted,bytes,remaining};
+  if(result.ok&&env.COMMENTS_DB)await setPushState(env.COMMENTS_DB,'film-retired-r1632',JSON.stringify({...result,at:new Date().toISOString()}));
+  return result;
+}
+async function finishFilmRetirementR1632(env){
+  const db=env.COMMENTS_DB;if(!db)return;
+  if((await getPushState(db,'film-retired-r1632'))?.value)return;
+  const result=await retireAwakeningR1632(env);
+  if(!result.ok)throw new Error('Film retirement not verified');
+}
+function queueFilmRetirementR1632(env,ctx){
+  const task=finishFilmRetirementR1632(env).catch(error=>console.error('R1632 film retirement',String(error?.message||error).slice(0,100)));
+  if(ctx?.waitUntil)ctx.waitUntil(task);
+  return ctx?.waitUntil?Promise.resolve():task;
 }
 function isAwakening(obj){
   return obj.size===3525139545&&obj.customMetadata?.sha256==='62dd063d5ee3a32d5ea747e8db5c9fe282e4e2b71f670bf3d32737668d69a5e1';
 }
-async function awakeningDelivery(){
-  return new Response(null,{status:410,headers:{'cache-control':'private, no-store','x-robots-tag':'noindex, nofollow, noarchive'}});
+async function awakeningDelivery(request,env){
+  // Retired URL cannot serve bytes. A generic receipt distinguishes deletion
+  // confirmed by the authenticated maintenance task from a pending removal.
+  const done=env.COMMENTS_DB&&await getPushState(env.COMMENTS_DB,'film-retired-r1632').catch(()=>null);
+  return new Response(null,{status:410,headers:{'cache-control':'private, no-store','x-robots-tag':'noindex, nofollow, noarchive','x-andrik-retired':done?.value?'confirmed':'pending'}});
 }
 
 export default {
