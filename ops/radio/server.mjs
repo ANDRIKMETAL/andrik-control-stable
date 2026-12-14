@@ -753,7 +753,7 @@ const DISABLED_ALBUM_PREFIXES = Object.freeze([]);
 
 const state = {
   service: 'ANDRIK Metal Radio 24/7',
-  version: 'R1632-BULK-CLIPS+3T1C+R1479-ALBUM',
+  version: 'R1634-BULK-PROGRESS+3T1C+R1479-ALBUM',
   cpuHeadroomProfileR794:'R796-LIVE-FAST-SCALE-COMPACT-EQ-FINITE-FADE-PRESCALED-STATIC',
   cpuHeadroomProfileR1129:CPU_HEADROOM_PROFILE_R1129,
   liveClipPrepThrottleR1277:'READRATE-0.35+NICE19+THREAD1',
@@ -2348,7 +2348,7 @@ function buildQueue(){
   return out;
 }
 
-function runCapture(command,args,{timeoutMs=20000}={}){
+function runCapture(command,args,{timeoutMs=20000,onStdout=null}={}){
   return new Promise((resolve,reject)=>{
     const child=spawn(command,args,{stdio:['ignore','pipe','pipe']});
     // nice execs FFmpeg in the same PID. Long-running clip builds have their own deadline.
@@ -2359,7 +2359,7 @@ function runCapture(command,args,{timeoutMs=20000}={}){
       reject(new Error(`${command} timeout`));
     },timeoutMs);
 
-    child.stdout.on('data',d=>out+=String(d));
+    child.stdout.on('data',d=>{const chunk=String(d);if(onStdout){onStdout(chunk);out=(out+chunk).slice(-4096);}else out+=chunk;});
     child.stderr.on('data',d=>err+=String(d));
     child.once('error',e=>{
       captureChildren.delete(child);
@@ -3576,6 +3576,12 @@ function liveBackgroundPressureR1528(){
   return '';
 }
 
+// R1634: load includes waiting jobs, not just actual CPU use.
+function musicClipPressureR1634({cpu,load}){
+  if(cpu!==null&&cpu>=80)return 'cpu';
+  if(cpu===null)return load===null?'metrics-unavailable':load>=1.8?'load':'';
+  return load!==null&&load>=4.5?'load':'';
+}
 function musicClipBuildBlockR1528(){
   if(stopping)return 'stopping';
   if(!publisher||publisher.exitCode!==null||publisher.signalCode)return '';
@@ -3583,7 +3589,7 @@ function musicClipBuildBlockR1528(){
   if(liveMusicClipBuildR1528||albumBedBuilderChildR1280?.exitCode===null||
      radioStudioRefreshPromiseR1321||studioBedEncodesR1528||
      albumPingPongR1473.busy||tickerSpriteBuildR1294)return 'background-encoder';
-  return liveBackgroundPressureR1528();
+  return musicClipPressureR1634(vpsPressureR1528());
 }
 
 function deferMusicClipBuildR1528(item,sourcePath,reason){
@@ -3603,13 +3609,17 @@ function queueAllMusicClipsR1632(){
   retryDeferredMusicClipR1528();
 }
 function retryDeferredMusicClipR1528(){
-  if(!deferredMusicClipsR1528.size||activeClipPrefetchR1528.size||musicClipRemoteWorkR1529||musicClipBuildBlockR1528()||preparedClipPendingR742>0)return;
+  if(!deferredMusicClipsR1528.size){state.clipPrepWaitR1634='';return;}
+  const block=activeClipPrefetchR1528.size||musicClipRemoteWorkR1529||preparedClipPendingR742>0?'active-job':musicClipBuildBlockR1528();
+  if(block){state.clipPrepWaitR1634=block;return;}
+  state.clipPrepWaitR1634='retry-backoff';
   // Retry one still-selected item per tick. The catalog may have changed meanwhile.
   for(const [path,item] of deferredMusicClipsR1528){
     if(clipSourceRetryR1529.get(path)?.until>Date.now())continue;
     deferredMusicClipsR1528.delete(path);
     const current=clipLibrary.find(clip=>clip?.url===item.url);
     if(!current)continue;
+    state.clipPrepWaitR1634='';
     prefetchPreparedClipR742(current);
     return;
   }
@@ -3626,7 +3636,7 @@ function clipTickerLoadAllowedR1457(){
   }catch(_){return false}
 }
 function refreshOnePreparedClipTickerR1457(){
-  if(clipTickerRefreshInFlightR1457 || stopping || !clipLibrary.length || clipActive || stationHandoffActiveR804 || preparedClipPendingR742>0)return;
+  if(deferredMusicClipsR1528.size || activeClipPrefetchR1528.size || clipTickerRefreshInFlightR1457 || stopping || !clipLibrary.length || clipActive || stationHandoffActiveR804 || preparedClipPendingR742>0)return;
   if(typeof albumPingPongR1473!=='undefined'&&albumPingPongR1473.busy)return;
   if(Date.now()<clipTickerRefreshNextAttemptR1457||!clipTickerLoadAllowedR1457()||musicClipBuildBlockR1528())return;
   // No heavy FFmpeg competition when a normal video clip is playing.
@@ -3736,7 +3746,7 @@ async function buildPreparedClipR742(item,sourcePath){
   const decorate=!stationInsert&&!cleanFilm;
   const livePrepThrottleR1129=Boolean(!stationInsert && publisher && publisher.exitCode===null);
   const pressureR1632=vpsPressureR1528();
-  const livePrepRateR1632=pressureR1632.cpu!==null&&pressureR1632.cpu<65&&pressureR1632.load!==null&&pressureR1632.load<1.4?0.25:0.10;
+  const livePrepRateR1632=pressureR1632.cpu!==null&&pressureR1632.cpu<70&&(pressureR1632.load??0)<3.5?0.25:0.10;
   if(livePrepThrottleR1129)state.clipPrepRateR1632=livePrepRateR1632;
   const args=[
     '-hide_banner','-loglevel','warning','-y','-filter_complex_threads','1',
@@ -3786,9 +3796,20 @@ async function buildPreparedClipR742(item,sourcePath){
         '-map','0:v:0','-map','0:a:0','-c','copy','-movflags','+faststart',tmp);
     }
   }
-  if(!stationInsert)liveMusicClipBuildR1528=true;
+  let progressBufferR1634='';
+  const clipProgressR1634=stationInsert?null:{title:item.title,stage:'encoding',percent:0,rate:livePrepThrottleR1129?livePrepRateR1632:null,startedAt:new Date().toISOString()};
+  if(!stationInsert){liveMusicClipBuildR1528=true;state.clipPrepCurrentR1634=clipProgressR1634;}
+  const onStdout=stationInsert?null:chunk=>{
+    progressBufferR1634+=chunk;
+    const lines=progressBufferR1634.split('\n');progressBufferR1634=lines.pop()||'';
+    for(const line of lines){
+      const m=/^out_time_us=(\d+)\r?$/.exec(line);
+      if(m)clipProgressR1634.percent=Math.max(clipProgressR1634.percent,Math.min(99,Math.floor(Number(m[1])/1000000/Math.max(0.5,duration)*100)));
+    }
+  };
   try{
-    await runCapture('nice',['-n',String(CLIP_PREP_NICE_R742),'ffmpeg','-nostdin',...args],{timeoutMs:livePrepThrottleR1129?Math.max(CLIP_PREP_TIMEOUT_MS_R742,(Math.max(1,duration)/livePrepRateR1632+300)*1000):cleanFilm?14400000:CLIP_PREP_TIMEOUT_MS_R742});
+    await runCapture('nice',['-n',String(CLIP_PREP_NICE_R742),'ffmpeg','-nostdin',...(stationInsert?[]:['-progress','pipe:1','-nostats']),...args],{onStdout,timeoutMs:livePrepThrottleR1129?Math.max(CLIP_PREP_TIMEOUT_MS_R742,(Math.max(1,duration)/livePrepRateR1632+300)*1000):cleanFilm?14400000:CLIP_PREP_TIMEOUT_MS_R742});
+    if(clipProgressR1634)clipProgressR1634.stage='verifying';
     if(!existsSync(tmp)||statSync(tmp).size<CLIP_PREP_MIN_BYTES_R742)throw new Error('R742 prepared clip too small');
     if(stationInsert)await assertStationIntegrityR802(tmp,'prepared-build');
     const preparedGeometryR787=await probePreparedGeometryR787(tmp);
@@ -3819,7 +3840,7 @@ async function buildPreparedClipR742(item,sourcePath){
     state.preparedClipLast=shortText(item?.title||sourcePath.split('/').pop(),52);
     return readyPath;
   }finally{
-    if(!stationInsert)liveMusicClipBuildR1528=false;
+    if(!stationInsert){liveMusicClipBuildR1528=false;state.clipPrepCurrentR1634=null;}
     try{if(existsSync(tmp))unlinkSync(tmp)}catch(_){ }
   }
 }
@@ -3867,6 +3888,8 @@ function prefetchPreparedClipR742(item){
     deferredMusicClipsR1528.set(path,item);return;
   }
   // Never splice a completed render into an already announced sequence.
+  const missingR1634=!stationInsertR802(item)&&!preparedClipReadyNowR742(item);
+  if(missingR1634){state.clipPrepCurrentR1634={title:item.title,stage:'source',percent:null,startedAt:new Date().toISOString()};state.clipPrepWaitR1634='';}
   const job=ensurePreparedClipR742(item).then(()=>{
     if(item===awakening)state.filmError='';
   }).catch(error=>{
@@ -3879,7 +3902,7 @@ function prefetchPreparedClipR742(item){
         deferredMusicClipsR1528.set(path,item);
       }
     }
-  }).finally(()=>activeClipPrefetchR1528.delete(path));
+  }).finally(()=>{activeClipPrefetchR1528.delete(path);if(missingR1634&&state.clipPrepCurrentR1634?.title===item.title)state.clipPrepCurrentR1634=null;});
   activeClipPrefetchR1528.set(path,job);
 }
 function preparedClipReadyNowR742(item){
@@ -15047,6 +15070,7 @@ function publicStatus(){
         clips:clipLibrary.map(x=>({title:x.title,ready:!!preparedClipReadyNowR742(x)})),
         film:{ready:false,disabled:true,lastFilmSlot,filmPlaying:false,error:''},
         tracksSinceVideo,policy:state.rotationMixR1626?.policy,
+        preparation:{current:state.clipPrepCurrentR1634||null,wait:state.clipPrepWaitR1634||'',cpu:vpsPressureR1528().cpu,load:vpsPressureR1528().load},
         lastExtended:state.lastClipExtended||null,
         lastCut:state.lastNormalClipSoftEofR1139||null,
         lastGuard:state.lastClipGuardRecovery||null,
@@ -15572,7 +15596,7 @@ function publicStatus(){
     clipCpuGuardR1528:{
       deferred:deferredMusicClipsR1528.size,
       bulkModeR1632:true,readyR1632:clipLibrary.filter(x=>!!preparedClipReadyNowR742(x)).length,totalR1632:clipLibrary.length,rateR1632:state.clipPrepRateR1632||null,
-      encoding:liveMusicClipBuildR1528,
+      encoding:liveMusicClipBuildR1528,current:state.clipPrepCurrentR1634||null,wait:state.clipPrepWaitR1634||'',
       lastDeferral:state.clipBuildDeferredR1528||null,
       downloadingClip:musicClipRemoteWorkR1529,
       sourceRetryCount:clipSourceRetryR1529.size,
@@ -15883,10 +15907,11 @@ async function refreshTickerCacheR1434(){
 }
 const tickerRefreshTimerR1434=setInterval(()=>{
   refreshTickerCacheR1434().catch(()=>{});
-  queueAllMusicClipsR1632();
   refreshOnePreparedClipTickerR1457();
 },30000);
 tickerRefreshTimerR1434.unref?.();
+const bulkClipTimerR1634=setInterval(queueAllMusicClipsR1632,10000);
+bulkClipTimerR1634.unref?.();
 
 process.once('SIGTERM',()=>{shutdown().catch(()=>process.exit(0));});
 process.once('SIGINT',()=>{shutdown().catch(()=>process.exit(0));});
