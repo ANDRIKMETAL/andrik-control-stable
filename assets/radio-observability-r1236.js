@@ -375,7 +375,7 @@ try{if(!lastFullText)await refresh(true);if(navigator.clipboard?.writeText)await
 }
 async function refresh(manual=false){
 ensureUi();const badge=document.getElementById('r813DiagBadge');if(manual&&badge)badge.textContent='R1183 · обновляю…';
-try{const d=await api(STATUS_API);ingest(d);const s=lastData?.agent?.status||{};renderProfile(s);renderWatchdogR1293(s);renderDiagnostics(lastData);tunePanelR870();return d}
+try{const d=await (window.AndrikRadioStatusR1633?window.AndrikRadioStatusR1633(manual):api(STATUS_API));ingest(d);const s=lastData?.agent?.status||{};renderProfile(s);renderWatchdogR1293(s);renderDiagnostics(lastData);tunePanelR870();return d}
 catch(error){
 try{
 const p=await api(PUBLIC_STATUS_API);
