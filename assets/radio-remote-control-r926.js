@@ -136,7 +136,7 @@ document.querySelectorAll('[data-radio-ticker-input]').forEach(el=>{if(document.
 document.querySelectorAll('[data-radio-ticker-live]').forEach(el=>el.textContent=ticker||'—');
 }
 async function refresh(){
-try{const d=await api('/api/control/radio-remote-r627/status');render(d);return d}
+try{const d=await (window.AndrikRadioStatusR1633?window.AndrikRadioStatusR1633(busy):api('/api/control/radio-remote-r627/status'));render(d);return d}
 catch(e){setMsg(e.status===401?'Нужен вход владельца.':`OVH статус: ${e.message}`,'bad');return null}
 }
 async function waitAgent(action,createdAt,id){
