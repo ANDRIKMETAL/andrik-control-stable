@@ -1,4 +1,4 @@
-name: ANDRIK Radio - apply R1634 clip preparation
+name: ANDRIK Radio - apply R1635 clip preparation
 on:
   push:
     branches: [main]
@@ -42,19 +42,19 @@ jobs:
           set -euo pipefail
           node --input-type=module --check < _worker.js
           node --check ops/radio/server.mjs
-          python3 -m py_compile ops/radio/apply-r1634.py
+          python3 -m py_compile ops/radio/apply-r1635.py
           node --check assets/radio-queue-r943.js
           node --check assets/radio-remote-control-r926.js
           node --check assets/radio-observability-r1236.js
           node --test .github/tests/awakening.cjs .github/tests/r1633.cjs
           node ops/radio/test-rotation.mjs
-      - name: Install targeted R1634 patch and check real preparation progress
+      - name: Install targeted R1635 patch and check real preparation progress
         env:
           HOST: ${{ secrets.RADIO_SSH_HOST }}
           USER: ${{ secrets.RADIO_SSH_USER }}
         run: |
           set -euo pipefail
-          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' < ops/radio/apply-r1634.py
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' < ops/radio/apply-r1635.py
       - name: Inspect live status without restarting
         env:
           HOST: ${{ secrets.RADIO_SSH_HOST }}
