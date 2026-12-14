@@ -1662,11 +1662,10 @@ try{await setPushState(db,key,JSON.stringify(value));return true;}catch(_){retur
 }
 async function maybeTrimSiteVisitEventsR638(db){
 const key='d1-maintenance:site-visit-retention-r638';
-const state=await getPushState(db,key).catch(()=>null);
-const last=d1UtcTimestampMsR638(state?.updatedAt||'');
-if(Number.isFinite(last)&&Date.now()-last<23*60*60*1000)return {ok:true,skipped:true};
-await setPushState(db,key,new Date().toISOString()).catch(()=>{});
-const result=await db.prepare(`DELETE FROM site_visit_events WHERE local_date < date('now','-35 days')`).run().catch(()=>null);
+// R1633: bounded retention prevents deleting a large indexed backlog in one burst.
+const claim=await setPushStatePacedR1501(db,key,new Date().toISOString(),3600).catch(()=>null);
+if(!Number(claim?.meta?.changes||0))return {ok:true,skipped:true};
+const result=await db.prepare(`DELETE FROM site_visit_events WHERE id IN (SELECT id FROM site_visit_events WHERE local_date < date('now','-35 days') ORDER BY local_date LIMIT 100)`).run().catch(()=>null);
 return {ok:true,changes:Number(result?.meta?.changes||0),retentionDays:35};
 }
 async function getSiteLiveMetrics(db, options={}) {
@@ -2098,12 +2097,12 @@ async function youtubeDutyStateR1501(db) {
  const slot=dailyOwnerSummarySlot(local);
  const summaryKey=slot?`daily-owner-summary-auto-slot:${local.date}:${slot}`:'daily-owner-summary-no-slot-r1501';
  const result=await db.prepare(`SELECT key,value,updated_at AS updatedAt FROM push_state WHERE key IN
-  ('cron-task-switches-r1493','youtube-fast-engagement-last-at-r333','youtube-subscriber-poll-last-at-r653',?)`).bind(summaryKey).all();
+  ('cron-task-switches-r1493','youtube-fast-engagement-last-at-r333','youtube-subscriber-poll-last-at-r653','youtube-fast-last-check-at-r332',?)`).bind(summaryKey).all();
  const rows=new Map((result.results||[]).map(row=>[row.key,row]));
  let switches={};try{switches=JSON.parse(rows.get('cron-task-switches-r1493')?.value||'{}')||{};}catch(_){}
  const age=key=>{const row=rows.get(key),ms=d1UtcTimestampMsR638(row?.value||row?.updatedAt||'');return Number.isFinite(ms)?Math.max(0,(Date.now()-ms)/60000):999;};
  return {switches,local,slot,summaryDue:Boolean(slot&&!rows.get(summaryKey)?.value),
-  fastAge:age('youtube-fast-engagement-last-at-r333'),subscriberAge:age('youtube-subscriber-poll-last-at-r653')};
+  fastAge:age('youtube-fast-engagement-last-at-r333'),subscriberAge:age('youtube-subscriber-poll-last-at-r653'),releaseAge:age('youtube-fast-last-check-at-r332')};
 }
 function radioAgentMeaningfulStateR1501(value={}) {
  const out={};
@@ -2114,7 +2113,7 @@ function radioAgentMeaningfulStateR1501(value={}) {
   'rtmpsEstablishedConnectionsR792','rtmpsExpectedConnectionsR792','transportHealthy','transportWatchdogMode',
   'transportSelfHealPending','transportSelfHealCount','lastTransportFatalAt','lastTransportFatalReason',
   'publisherBackpressureRecoveries','safeRestartBackupHoldActiveR1287','ticker','audioDelayMsR949','audioDelayUpdatedAtR949',
-  'streamStartedAt','lastLibraryRefresh','libraryTracks','libraryAlbumTracks','librarySingleTracks','duplicateSinglesSkipped',
+  'streamStartedAt','libraryTracks','libraryAlbumTracks','librarySingleTracks','duplicateSinglesSkipped',
   'libraryVideos','libraryBumpers','librarySpecial','librarySpecial30','librarySpecial60','videoHandoffMode','r813CleanHandoffCount',
   'tiktokConfiguredR1305','tiktokConfiguredR1303','tiktokEnabledR1305','tiktokEnabledR1303','tiktokRunningR1305','tiktokRunningR1303','tiktokPidR1303',
   'tiktokProfileR1305','tiktokProfileR1303','tiktokCropR1305','tiktokCropR1303',
@@ -2122,6 +2121,9 @@ function radioAgentMeaningfulStateR1501(value={}) {
   'hostModeR1319','hostRunningR1319','hostOutputReadyR1319','auditRevisionR1160L','audioMasterMode'];
  for(const key of keys)out[key]=value?.[key]??null;
  const runtime=value?.runtimeMetricsR1160K||{};
+ // A completed clip is important; rolling diagnostic timestamps are not.
+ const audit=runtime.rotationAudit;
+ if(Array.isArray(audit?.clips))out.clipReadiness=audit.clips.map(c=>[c.title,c.ready===true]);
  out.pids={node:runtime.nodePid??null,publisher:runtime.publisherPid??null,producer:runtime.producerPid??null,video:runtime.videoPid??null};
  const nested=['facebookR1313','facebookRetryGuardR1279','facebookTcpEgressR1278','tiktokR1303','tiktokR1305','tiktokScheduleR1305',
   'hostR1319','hostPumpR1319','watchdogR1293','streamProfileR814','streamProfileR813','busy'];
@@ -11333,7 +11335,7 @@ await db.prepare(`
 }
 async function mergeYoutubeIdentityIntoLatestSnapshot(db, identity = {}, source = 'youtube-identity-live') {
 await ensurePlatformAnalyticsSchema(db);
-const row = await db.prepare(`SELECT metrics_json FROM platform_snapshots WHERE platform='youtube' ORDER BY datetime(created_at) DESC LIMIT 1`).first();
+const row = await db.prepare(`SELECT metrics_json,created_at FROM platform_snapshots WHERE platform='youtube' ORDER BY datetime(created_at) DESC LIMIT 1`).first();
 const previous = parseSnapshotMetrics(row);
 let safeStudioR1026=previous.studio||{};
 if(row&&!youtubeStudioMeaningfulR1026(safeStudioR1026)){
@@ -11362,7 +11364,12 @@ channelUrl:cleanPlainText(identity.channelUrl || previous.channelUrl || '', 700)
 studio:safeStudioR1026,
 updatedAt:new Date().toISOString()
 };
-await savePlatformSnapshot(db, 'youtube', merged, source);
+// R1633: retain genuine subscriber/engagement/metadata changes immediately.
+// A view-only refresh may persist every five minutes; identical polls need no snapshot churn.
+const changedR1633=['channelId','handle','title','subscribers','hiddenSubscribers','videos','likesTotal','commentsTotal','trackedVideos','channelUrl'].some(k=>previous[k]!==merged[k]);
+const ageR1633=Date.now()-d1UtcTimestampMsR638(row?.created_at||'');
+const studioRecoveredR1633=JSON.stringify(previous.studio||{})!==JSON.stringify(merged.studio||{});
+if(!row||changedR1633||studioRecoveredR1633||(previous.views!==merged.views&&(!Number.isFinite(ageR1633)||ageR1633>=300000)))await savePlatformSnapshot(db, 'youtube', merged, source);
 return merged;
 }
 function youtubeStudioMeaningfulR1026(studio={}){
@@ -13508,7 +13515,7 @@ async function handleSplitCronGatewayR1504(request,env,ctx,job){
  const heartbeat=await touchCronSchedulerHeartbeatR394(db,`external-r1504:${job}`);
  // Refresh the migration marker on every successful new trigger. Legacy requests
  // are skipped while this marker is recent; they resume if the new worker stops.
- await setPushState(db,'cron-r1504-split-last-trigger-at',nowIso).catch(()=>{});
+ await setPushStatePacedR1501(db,'cron-r1504-split-last-trigger-at',nowIso,300).catch(()=>{});
  if(!claimed)return json({ok:true,healthy:true,mode:'split-r1504',task:job,claimed:false,skipped:true,reason:'slot-claimed',schedulerHeartbeatAt:heartbeat,checkedAt:nowIso});
  const switches=await cronTaskSettingsR1493(db);
  const switchKey={likes:'engagement',comments:'comments5',subscribers:'subscribers',releases:'releases',maintenance:'checkpoint15'}[job];
@@ -16281,6 +16288,9 @@ if (ctx?.waitUntil && env.COMMENTS_DB && String(env.CRON_SECRET || '').trim()) {
 const db=requireDb(env);
 const sourceR778=isAndrikGuardHealthProbe(request)?'guard-health-r778':'health-wakeup-r778';
 ctx.waitUntil((async()=>{
+ // Read the due flags first: healthy, frequent /api/health probes need no D1 write.
+ const duty=await youtubeDutyStateR1501(db);
+ if(!duty.summaryDue&&(duty.switches.engagement===false||duty.fastAge<=12)&&(duty.switches.subscribers===false||duty.subscriberAge<=18)&&(duty.switches.releases===false||duty.releaseAge<4.5))return;
  if(!await claimHealthWakeupR1501(db))return;
  await runPushAutomationRescueWithHeartbeatR924(env,sourceR778);
 })().catch(()=>({ok:false})));
@@ -21282,12 +21292,9 @@ async function handleRadioAgentTikTokBootstrapR1304(request,env){
 async function handleRadioRemoteStatusR627(request,env){
 if(!adminAuthorized(request,env))return json({ok:false,error:'unauthorized'},401);
 const db=env.COMMENTS_DB;if(!db)return json({ok:false,error:'database-not-configured'},503);
-const [agentRow,cmdRow,resultRow,tickerRow]=await Promise.all([
-getPushState(db,RADIO_REMOTE_R627.agentKey).catch(()=>null),
-getPushState(db,RADIO_REMOTE_R627.commandKey).catch(()=>null),
-getPushState(db,RADIO_REMOTE_R627.resultKey).catch(()=>null),
-getPushState(db,RADIO_REMOTE_R627.tickerKey).catch(()=>null)
-]);
+const keysR1633=[RADIO_REMOTE_R627.agentKey,RADIO_REMOTE_R627.commandKey,RADIO_REMOTE_R627.resultKey,RADIO_REMOTE_R627.tickerKey];
+const rowsR1633=await getPushStatesR1501(db,keysR1633);
+const [agentRow,cmdRow,resultRow,tickerRow]=keysR1633.map(key=>rowsR1633.get(key)||null);
 const agent=parseStateValueR627(agentRow)||{};
 const command=parseStateValueR627(cmdRow);
 const result=parseStateValueR627(resultRow);
