@@ -1,4 +1,4 @@
-name: ANDRIK Radio - inspect R1632 live cache and film cleanup
+name: ANDRIK Radio - verify R1633 controls and live cache
 on:
   push:
     branches: [main]
@@ -43,7 +43,10 @@ jobs:
           node --input-type=module --check < _worker.js
           node --check ops/radio/server.mjs
           python3 -m py_compile ops/radio/apply-r1632.py
-          node --test .github/tests/awakening.cjs
+          node --check assets/radio-queue-r943.js
+          node --check assets/radio-remote-control-r926.js
+          node --check assets/radio-observability-r1236.js
+          node --test .github/tests/awakening.cjs .github/tests/r1633.cjs
           node ops/radio/test-rotation.mjs
       - name: Inspect live status without restarting
         env:
