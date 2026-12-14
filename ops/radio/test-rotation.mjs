@@ -17,6 +17,11 @@ try{
 }finally{rmSync(dir,{recursive:true,force:true});}
 
 async function checks(){
+  assert.equal(musicClipPressureR1634({cpu:64,load:2.51}),'');
+  assert.equal(musicClipPressureR1634({cpu:80,load:1.2}),'cpu');
+  assert.equal(musicClipPressureR1634({cpu:65,load:4.5}),'load');
+  assert.equal(musicClipPressureR1634({cpu:null,load:2.51}),'load');
+  assert.equal(musicClipPressureR1634({cpu:null,load:null}),'metrics-unavailable');
   for(const time of ['2026-12-14T07:02:00Z','2026-07-14T18:01:00Z','2026-12-14T07:45:00Z'])assert.equal(filmDue(Date.parse(time)),'');
   const clip=i=>prepareClip({title:'Video '+i,key:i+'.mp4',url:'https://example.com/'+i+'.mp4'});
   library=Array.from({length:37},(_,i)=>({type:'track',title:'Song '+i,url:'https://example.com/'+i+'.mp3'}));
