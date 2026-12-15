@@ -10,9 +10,9 @@
   };
   const [pauseLabel, playError, nextLabel, radioLabel] = copy[lang] || copy.en;
 
-  async function getJSON(path) {
+  async function getJSON(path, timeoutMs = 10000) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetch('/api/' + path, {
         signal: controller.signal, cache: 'no-store', headers: {accept: 'application/json'}
@@ -26,6 +26,63 @@
       clearTimeout(timeout);
     }
   }
+
+  // Keep the latest YouTube release independent of unrelated home widgets.
+  const clip = $('#homeLatestVideo');
+  const clipImage = clip.querySelector('img');
+  const videoCacheKey = 'andrik-home-youtube-release-v1';
+  let clipRequest = null;
+  let currentRelease = null;
+  function validRelease(item) {
+    return /^[A-Za-z0-9_-]{11}$/.test(item?.videoId || '') &&
+      typeof item.title === 'string' && item.title.trim() &&
+      !/24\s*\/\s*7|прямой эфир|radio live/i.test(item.title);
+  }
+  clipImage.style.display = 'none';
+  clipImage.removeAttribute('src');
+  clipImage.addEventListener('load', () => {
+    if (clipImage.naturalWidth > 120 && /^https:\/\/i\.ytimg\.com\/vi\//.test(clipImage.src)) {
+      clipImage.style.removeProperty('display');
+    }
+  });
+  clipImage.addEventListener('error', () => {
+    if (clipImage.src.endsWith('/maxresdefault.jpg')) {
+      clipImage.src = clipImage.src.replace('/maxresdefault.jpg', '/hqdefault.jpg');
+    } else {
+      clipImage.style.display = 'none';
+      clipImage.removeAttribute('src');
+    }
+  });
+  function showClip(latest) {
+    if (!validRelease(latest)) return;
+    if (currentRelease && Date.parse(currentRelease.publishedAt) > Date.parse(latest.publishedAt)) return;
+    const id = latest.videoId;
+    const url = 'https://www.youtube.com/watch?v=' + id;
+    const unchanged = currentRelease?.videoId === id;
+    currentRelease = latest;
+    clip.title = latest.title;
+    clip.dataset.webUrl = url;
+    clip.href = url;
+    window.AndrikYoutubeLinks?.setTarget(clip, url);
+    $('#homeVideoTitle').textContent = latest.title.replace(/^ANDRIK\s+[—–-]\s*/i, '').split(/\s+\|\s+Official\b/i)[0];
+    if (!unchanged || !clipImage.hasAttribute('src')) {
+      clipImage.style.display = 'none';
+      const format = latest.thumbnail?.endsWith('/maxresdefault.jpg') ? 'maxresdefault' : 'hqdefault';
+      clipImage.src = 'https://i.ytimg.com/vi/' + id + '/' + format + '.jpg';
+    }
+  }
+  try { showClip(JSON.parse(localStorage.getItem(videoCacheKey) || 'null')); } catch {}
+  function loadClip() {
+    if (clipRequest) return clipRequest;
+    clipRequest = (async () => {
+      const {latest} = await getJSON('public/youtube-latest', 25000) || {};
+      if (!validRelease(latest)) return;
+      showClip(latest);
+      try { localStorage.setItem(videoCacheKey, JSON.stringify(currentRelease)); } catch {}
+    })().finally(() => { clipRequest = null; });
+    return clipRequest;
+  }
+  loadClip();
 
   // The shared navigation script handles the toggle, links and Escape.
   const menu = $('#siteMenu');
@@ -185,28 +242,6 @@
     play.hidden = false;
   }
 
-  const clip = $('#homeLatestVideo');
-  const clipImage = $('#homeLatestVideo img');
-  const fallbackImage = clipImage.src;
-  clipImage.addEventListener('error', () => {
-    if (clipImage.src.endsWith('/maxresdefault.jpg')) {
-      clipImage.src = clipImage.src.replace('/maxresdefault.jpg', '/hqdefault.jpg');
-    } else if (clipImage.src !== fallbackImage) clipImage.src = fallbackImage;
-  });
-  async function loadClip() {
-    const {latest} = await getJSON('public/youtube-latest') || {};
-    const id = latest?.videoId;
-    if (!/^[\w-]{11}$/.test(id || '') || !latest.title || /24\s*\/\s*7|прямой эфир|radio live/i.test(latest.title)) return;
-    const url = 'https://www.youtube.com/watch?v=' + id;
-    if (clip.dataset.webUrl === url && clip.title === latest.title) return;
-    clip.title = latest.title;
-    clip.dataset.webUrl = url;
-    clip.href = url;
-    window.AndrikYoutubeLinks?.setTarget(clip, url);
-    $('#homeVideoTitle').textContent = latest.title.replace(/^ANDRIK\s+[—–-]\s*/i, '').split(/\s+\|\s+Official\b/i)[0];
-    const format = latest.thumbnail?.endsWith('/maxresdefault.jpg') ? 'maxresdefault' : 'hqdefault';
-    clipImage.src = 'https://i.ytimg.com/vi/' + id + '/' + format + '.jpg';
-  }
 
   const radio = $('#radio');
   const radioTitle = $('#radio-title');
