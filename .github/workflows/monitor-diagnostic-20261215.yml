@@ -1,0 +1,41 @@
+name: ANDRIK monitoring read-only diagnostic
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/monitor-diagnostic-20261215.yml]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read current Cron and monitoring diagnostics
+        env:
+          ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json,os,urllib.request,urllib.error
+          token=os.environ.get('ADMIN_KEY','').strip()
+          if not token:
+              print('ADMIN_DIAGNOSTIC unavailable: temporary secret absent')
+              raise SystemExit(0)
+          for path in ('/api/control/cron-diagnostic-r1488','/api/control/observability'):
+              try:
+                  q=urllib.request.Request('https://andrikmetal.com'+path,headers={'Authorization':'Bearer '+token,'Cache-Control':'no-cache','User-Agent':'ANDRIK-owner-storage-audit'})
+                  with urllib.request.urlopen(q,timeout=25) as r:d=json.load(r)
+                  if 'recentIssues' in d:
+                      print('ISSUES',json.dumps(d['recentIssues'],ensure_ascii=False))
+                  else:
+                      def find(x):
+                          if isinstance(x,dict):
+                              if x.get('job')=='maintenance':
+                                  print('MAINTENANCE',json.dumps({k:x.get(k) for k in ('job','status','attemptAt','finishAt','ageMinutes','durationMs','error')},ensure_ascii=False))
+                              for k,v in x.items():
+                                  if k in ('warnings','splitJobs'):print('DIAGNOSTIC',k,json.dumps(v,ensure_ascii=False)[:5000])
+                                  elif isinstance(v,(list,dict)):find(v)
+                          elif isinstance(x,list):
+                              for v in x:find(v)
+                      find(d)
+              except urllib.error.HTTPError as e:print('DIAGNOSTIC_HTTP',path,e.code)
+          PY
