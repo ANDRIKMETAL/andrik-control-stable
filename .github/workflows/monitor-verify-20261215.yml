@@ -27,7 +27,7 @@ jobs:
               assert not re.search(r'return\s+(?:cache|radioActiveProbeR1521)\.pending',part)
               print('REQUEST_LOCAL',f)
           html=Path('observability-admin.html').read_text()
-          assert len(re.findall(r'\bid="[^"]+"',html))==46
+          assert len(re.findall(r'\bid="[^"]+"',html))==47, '46 original IDs plus new stylesheet ID'
           assert html.index('id="errors"')<html.index('id="andrik-monitor"')
           for script in re.findall(r'<script\b[^>]*>([\s\S]*?)</script>',html):
               if script.strip():
