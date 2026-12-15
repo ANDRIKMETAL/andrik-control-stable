@@ -1,0 +1,114 @@
+name: ANDRIK VPS - safe disk cleanup 2026-12-15
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/vps-cleanup-20261215.yml
+permissions:
+  contents: read
+concurrency:
+  group: andrik-radio-production
+  cancel-in-progress: false
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Configure existing verified SSH connection
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do test -n "${!v}" || exit 1; done
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
+      - name: Clean safe disposable caches without restarting radio
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' <<'PY'
+          import os, stat, time, re, fcntl, shutil, subprocess, json
+          from pathlib import Path
+          from urllib.request import urlopen
+          def log(*a): print(*a, flush=True)
+          def live():
+              with urlopen('http://127.0.0.1:8080/status', timeout=5) as r:
+                  s=json.load(r)
+              m=s['runtimeMetricsR1160K']
+              if not s.get('publisherRunning') or not s.get('transportHealthy') or not m.get('publisherPid'):
+                  raise RuntimeError('Radio not healthy; abort')
+              return (m['publisherPid'],m['audioBytesSubmitted'],m['actualVideoFramesSubmitted'])
+          def disk():
+              d=shutil.disk_usage('/')
+              log('DISK_BYTES', 'total',d.total,'used',d.used,'free',d.free)
+              return d.free
+          def run(*cmd, timeout=30):
+              try:
+                  p=subprocess.run(cmd,timeout=timeout,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+                  log('COMMAND',cmd[0], 'exit',p.returncode, p.stdout[-3000:])
+              except (OSError,subprocess.TimeoutExpired) as e:
+                  log('SKIPPED',cmd[0],type(e).__name__)
+          assert os.geteuid()==0
+          lock=os.open('/run/lock/andrik-radio-deploy.lock',os.O_CREAT|os.O_WRONLY|os.O_NOFOLLOW,0o600)
+          fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+          before_live=live()
+          before=disk()
+          root=Path('/var/cache/andrik-radio-r622')
+          dirs=[root,root/'clips',root/'audio',root/'visuals']
+          pattern=re.compile(r'\.(?:part|tmp)-(\d+)(?:-\d+){0,2}(?:\.(?:mp4|mov|png|mp3))?$')
+          cutoff=time.time()-86400
+          def open_inodes():
+              out=set()
+              for proc in Path('/proc').iterdir():
+                  if not proc.name.isdigit(): continue
+                  try:
+                      for fd in (proc/'fd').iterdir():
+                          try:
+                              s=fd.stat()
+                              out.add((s.st_dev,s.st_ino))
+                          except (FileNotFoundError,ProcessLookupError,PermissionError): pass
+                  except (FileNotFoundError,ProcessLookupError,PermissionError): pass
+              return out
+          opened=open_inodes()
+          count=0; allocated=0
+          for directory in dirs:
+              if not directory.is_dir() or directory.resolve()!=directory: continue
+              for p in directory.iterdir():
+                  m=pattern.search(p.name)
+                  if not m or Path('/proc',m.group(1)).exists(): continue
+                  try:
+                      s=p.lstat()
+                      if not stat.S_ISREG(s.st_mode) or s.st_nlink!=1 or s.st_mtime>=cutoff or s.st_ctime>=cutoff: continue
+                      if (s.st_dev,s.st_ino) in opened: continue
+                      t=p.lstat()
+                      if (t.st_dev,t.st_ino,t.st_size,t.st_mtime_ns,t.st_ctime_ns)!=(s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns): continue
+                      if Path('/proc',m.group(1)).exists() or (s.st_dev,s.st_ino) in open_inodes(): continue
+                      p.unlink();count+=1;allocated+=s.st_blocks*512
+                  except FileNotFoundError: pass
+          log('STALE_TEMP_REMOVED',count,'allocated_bytes',allocated)
+          if shutil.which('apt-get'):
+              run('apt-get','-o','DPkg::Lock::Timeout=0','clean')
+          if shutil.which('journalctl'):
+              run('journalctl','--disk-usage')
+              run('journalctl','--vacuum-size=500M')
+              run('journalctl','--disk-usage')
+          after=disk()
+          log('NET_FREE_BYTES_CHANGE',after-before)
+          for p in ['/var/cache/andrik-radio-r622/clips','/var/cache/andrik-radio-r622/audio','/var/cache/andrik-radio-r622/visuals','/var/cache/andrik-radio-r622/diagnostics','/var/backups','/var/log','/opt/andrik-radio','/var/cache/apt']:
+              if os.path.isdir(p):
+                  run('nice','-n','19','du','-sxh',p,timeout=15)
+          time.sleep(2)
+          end=live()
+          if end[0]!=before_live[0] or end[1]<=before_live[1] or end[2]<=before_live[2]:
+              raise RuntimeError('Continuity not confirmed')
+          log('LIVE_VERIFIED same publisher PID; audio and video advancing; no service restart')
+          log('PROTECTED ready clips, audio, visuals, sources, backups, configuration')
+          PY
