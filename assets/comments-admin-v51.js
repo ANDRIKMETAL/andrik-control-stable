@@ -62,9 +62,11 @@ if(rememberInput?.checked)localStorage.setItem(KEY_LOCAL,key);else localStorage.
 }
 function setText(id,text){const el=document.getElementById(id);if(el)el.textContent=text}
 async function api(path, options={}){
-const response=await fetch(path,{...options,headers:{...authHeaders(),...(options.headers||{})},cache:'no-store'});
+const request={...options,headers:{...authHeaders(),...(options.headers||{})},cache:'no-store'};
+let response=await fetch(path,request);
+if((!options.method||options.method.toUpperCase()==='GET')&&[500,502,503,504].includes(response.status)){await new Promise(r=>setTimeout(r,350));response=await fetch(path,request);}
 const data=await response.json().catch(()=>({}));
-if(!response.ok)throw new Error(data.error||`HTTP ${response.status}`);
+if(!response.ok){const error=new Error(data.error||`HTTP ${response.status}`);error.status=response.status;throw error;}
 return data;
 }
 function pushTypeLabel(type) {
@@ -255,7 +257,6 @@ if (!getKey()) { message.textContent = 'Введите ключ.'; return; }
 saveKey();
 loadButton.disabled = true;
 if (!silent) message.textContent = 'Проверка ключа и загрузка…';
-list.innerHTML = '';
 try {
 const data = await api(`/api/comments/moderate?status=${encodeURIComponent(statusSelect.value)}`);
 renderAuthState(true, 'Доступ подтверждён');
@@ -266,10 +267,10 @@ renderFiltered();
 loadPushHistory({ silent:true });
 if (!silent) message.textContent = `Вход выполнен. Найдено: ${currentItems.length}`;
 } catch (error) {
-currentItems = [];
-renderAuthState(false, error.message === 'unauthorized' ? 'Ключ неверный — откройте «Служебное»' : 'Ошибка подключения');
-message.textContent = error.message === 'unauthorized' ? 'Неверный секретный ключ.' : `Ошибка: ${error.message}`;
-if (list) list.innerHTML = '<div class="admin-empty">Не удалось загрузить отзывы. Проверьте ключ в разделе «Служебное».</div>';
+const denied=error.status===401||error.status===403||error.message==='unauthorized';
+if(denied){currentItems=[];renderAuthState(false,'Проверьте доступ в «Служебном»');}
+message.textContent=denied?'Требуется вход владельца.':'Сервер временно недоступен. Нажмите «Обновить».';
+if(list&&!silent&&!currentItems.length)list.innerHTML='<div class="admin-empty">'+(denied?'Требуется вход владельца.':'Не удалось обновить комментарии. Повторите запрос.')+'</div>';
 } finally {
 loadButton.disabled = false;
 }

@@ -78,3 +78,9 @@ body.acs-compact .lyrics-editor-card textarea{min-height:150px}
 body.acs-compact .lyrics-preview-card .lyrics-youtube-preview{min-height:130px}
 body.acs-compact .lyrics-save-bar{position:static!important}
 @media(max-width:350px){body.acs-compact .admin-main>.wrap{padding-inline:7px!important}body.acs-compact .service-system-grid{grid-template-columns:1fr!important}body.acs-compact .admin-stats{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+
+/* Readable moderation metrics at phone widths. */
+body.acs-compact[data-control-section="discussion"] .admin-stats{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+body.acs-compact[data-control-section="discussion"] .admin-stat-card small{overflow-wrap:normal!important;word-break:normal!important;font-size:11px!important}
+body.acs-compact[data-control-section="discussion"] .admin-community-toolbar label:has(#commentsAdminStatus),body.acs-compact[data-control-section="discussion"] .admin-community-toolbar label:has(#commentsAdminSong){grid-column:1/-1}
+body.acs-compact[data-control-section="discussion"] .admin-community-toolbar select{width:100%!important}

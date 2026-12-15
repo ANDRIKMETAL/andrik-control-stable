@@ -195,9 +195,11 @@ requestBody=JSON.stringify(body);
 if(!requestHeaders['content-type']&&!requestHeaders['Content-Type'])requestHeaders['content-type']='application/json';
 }
 }
-const response=await fetch(path,{method,headers:requestHeaders,body:requestBody,cache:'no-store',signal:controller.signal});
+const request={method,headers:requestHeaders,body:requestBody,cache:'no-store',signal:controller.signal};
+let response=await fetch(path,request);
+if(method==='GET'&&[500,502,503,504].includes(response.status)&&!/[?&]refresh=1/.test(path)){await new Promise(r=>setTimeout(r,350));response=await fetch(path,request);}
 const data=await response.json().catch(()=>({}));
-if(!response.ok)throw new Error(data.details||data.error||`HTTP ${response.status}`);
+if(!response.ok){const error=new Error(data.details||data.error||`HTTP ${response.status}`);error.status=response.status;throw error;}
 return data;
 }catch(error){
 if(error?.name==='AbortError'||error==='timeout')throw new Error('Сервер сводки отвечает слишком долго');
@@ -555,8 +557,10 @@ hydrateSocialSummaryR509(cached.data);
 renderActivity(cached.data.activity||[]);
 renderUpdateTimesR396();
 }else{
-if($('controlHomeSummary'))$('controlHomeSummary').innerHTML=`<div class="admin-empty">${escapeHtml(error.message)}. Откройте «Служебное» и проверьте ключ владельца.</div>`;
-if($('controlHomeActivity'))$('controlHomeActivity').innerHTML='<div class="admin-empty"><a class="btn" href="/service-admin.html">Открыть Служебное</a></div>';
+const denied=error.status===401||error.status===403||error.message==='unauthorized'||error.message==='Ключ владельца не сохранён';
+const notice=denied?'Требуется вход владельца.':'Не удалось обновить данные сервера. Повторите обновление.';
+if($('controlHomeSummary'))$('controlHomeSummary').innerHTML='<div class="admin-empty" style="grid-column:1/-1">'+notice+'</div>';
+if($('controlHomeActivity'))$('controlHomeActivity').innerHTML='<div class="admin-empty">'+(denied?'<a class="btn" href="/service-admin.html">Открыть Служебное</a>':notice)+'</div>';
 renderUpdateTimesR396();
 if($('controlHomeGeoDelta')){$('controlHomeGeoDelta').hidden=true;$('controlHomeGeoDelta').innerHTML='';}
 syncCarouselClones();
