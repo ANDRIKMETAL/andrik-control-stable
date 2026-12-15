@@ -119,14 +119,29 @@ function cityGeoFallback(code,layer){
   }
   return cached||null;
 }
+// NASA GIBS WMS 1.1.1 geographic projection; local Earth texture is always a fallback.
 function reliefMarkup(shape){
   const [minx,miny,maxx,maxy]=shape.bbox;
   const scale=Math.min(1000/(maxx-minx),600/(maxy-miny))*.88;
   const ox=(1000-(maxx-minx)*scale)/2,oy=(600-(maxy-miny)*scale)/2;
   const x=ox+(-180-minx)*scale,y=600-oy-(90-miny)*scale;
   const width=360*scale,height=180*scale;
-  const imageAt=xx=>'<image class="country-relief-image" href="/assets/andrik-earth-atmos-2048-20261215.jpg" x="'+xx+'" y="'+y+'" width="'+width+'" height="'+height+'" preserveAspectRatio="none"/>';
-  return '<defs><clipPath id="andrik-country-relief-clip"><path clip-rule="evenodd" d="'+shape.path+'"/></clipPath></defs><g clip-path="url(#andrik-country-relief-clip)" pointer-events="none">'+imageAt(x)+(shape.shifted?imageAt(x+width):'')+'</g>';
+  const imageAt=xx=>'<image class="country-relief-image country-relief-fallback" href="/assets/andrik-earth-atmos-2048-20261215.jpg" x="'+xx+'" y="'+y+'" width="'+width+'" height="'+height+'" preserveAspectRatio="none"/>';
+  const pieces=[];
+  function detail(west,east,shift){
+    if(east-west<.001)return;
+    const south=Math.max(-90,miny),north=Math.min(90,maxy);
+    if(north<=south)return;
+    const dx=east-west,dy=north-south;
+    const res=Math.min(1536/dx,1024/dy);
+    const iw=Math.max(16,Math.round(dx*res)),ih=Math.max(16,Math.round(dy*res));
+    const q=new URLSearchParams({SERVICE:'WMS',VERSION:'1.1.1',REQUEST:'GetMap',LAYERS:'BlueMarble_ShadedRelief_Bathymetry',STYLES:'',SRS:'EPSG:4326',BBOX:[west,south,east,north].map(v=>v.toFixed(5)).join(','),WIDTH:String(iw),HEIGHT:String(ih),FORMAT:'image/jpeg'});
+    const url='https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?'+q;
+    pieces.push('<image class="country-relief-image country-relief-hd" href="'+esc(url)+'" x="'+(ox+(west+shift-minx)*scale)+'" y="'+(600-oy-(north-miny)*scale)+'" width="'+(dx*scale)+'" height="'+(dy*scale)+'" preserveAspectRatio="none"/>');
+  }
+  detail(Math.max(-180,minx),Math.min(180,maxx),0);
+  if(maxx>180)detail(Math.max(-180,minx-360),Math.min(180,maxx-360),360);
+  return '<defs><clipPath id="andrik-country-relief-clip"><path clip-rule="evenodd" d="'+shape.path+'"/></clipPath></defs><g clip-path="url(#andrik-country-relief-clip)" pointer-events="none">'+imageAt(x)+(shape.shifted?imageAt(x+width):'')+pieces.join('')+'</g>';
 }
 
 function ensureOverlay() {
@@ -247,14 +262,17 @@ const [x,y] = projectPoint(shape, point.lon, point.lat);
 if (!(x >= 0 && x <= 1000 && y >= 0 && y <= 600)) return '';
 const r = point.context?9:8 + Math.round((Math.max(0,point.value)/max)*7);
 const rawLabel = String(point.label || point.city || point.region || '').trim();
-const label = esc(rawLabel || 'Город / регион');
+const label = esc(displayCityNameR367(rawLabel));
 const valueNumber = Math.max(0, Number(point.value || 0));
 const value = fmt(valueNumber);
 const hitR = Math.max(22, r + 12);
-const labelY=y-19,labelX=x;
-const canLabel=labelPositions.length<5 && !labelPositions.some(([px,py])=>Math.abs(px-labelX)<125&&Math.abs(py-labelY)<36);
-if(canLabel)labelPositions.push([labelX,labelY]);
-const caption=canLabel?'<text class="country-relief-city-name" x="'+labelX.toFixed(1)+'" y="'+labelY.toFixed(1)+'" text-anchor="middle">'+esc(displayCityNameR367(rawLabel))+'</text>':'';
+const text=displayCityNameR367(rawLabel);
+const half=Math.min(170,Math.max(28,text.length*6.4));
+const labelX=Math.max(half+7,Math.min(993-half,x));
+const labelY=[y-23,y+32,y-49].find(yy=>yy>45&&yy<555&&!labelPositions.some(p=>Math.abs(p.x-labelX)<p.h+half+8&&Math.abs(p.y-yy)<30));
+const canLabel=labelPositions.length<12&&Number.isFinite(labelY);
+if(canLabel)labelPositions.push({x:labelX,y:labelY,h:half,text});
+const caption='';
 return `<g class="country-city-marker-r360${point.context?' country-reference-marker':''}" data-scope="${point.context?'reference':'layer'}" data-city="${label}" data-value="${valueNumber}" data-index="${index}" tabindex="0" focusable="true" role="button" aria-label="${label}${point.context?' · история проекта':': '+value+' включений'}">
             <title>${label}${point.context?' · история проекта':': '+value}</title><circle class="country-city-hit-r369" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${hitR.toFixed(1)}"/>
             <circle class="country-city-halo-r360" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(r+11).toFixed(1)}"/>
@@ -263,12 +281,13 @@ return `<g class="country-city-marker-r360${point.context?' country-reference-ma
 }).join('');
 if (!dots) dots = '';
 const countryViewBox = code === 'RU' ? '45 135 910 330' : '0 0 1000 600';
-svg = `<svg viewBox="${countryViewBox}" role="img" aria-label="Карта страны ${esc(country)}"><path class="country-shape-r352" fill-rule="evenodd" d="${shape.path}"/>${reliefMarkup(shape)}<path class="country-relief-outline" fill-rule="evenodd" d="${shape.path}"/>${dots}</svg>
+const labels=labelPositions.map(p=>'<text class="country-relief-city-name" x="'+p.x.toFixed(1)+'" y="'+p.y.toFixed(1)+'" text-anchor="middle">'+esc(p.text)+'</text>').join('');
+svg = `<svg viewBox="${countryViewBox}" role="img" aria-label="Карта страны ${esc(country)}"><path class="country-shape-r352" fill-rule="evenodd" d="${shape.path}"/>${reliefMarkup(shape)}<path class="country-relief-outline" fill-rule="evenodd" d="${shape.path}"/>${dots}<g pointer-events="none">${labels}</g></svg>
           <div class="country-city-stat-r365" hidden aria-live="polite"></div>`;
 } else {
 svg = `<svg viewBox="0 0 1000 600" role="img" aria-label="Карта страны ${esc(country)}"><rect x="90" y="80" width="820" height="440" rx="80" fill="rgba(20,58,78,.55)" stroke="#92dbff" stroke-width="4" stroke-dasharray="12 12"/></svg>`;
 }
-overlay.innerHTML = svg+(sourceNote?'<div class="country-relief-note">'+esc(sourceNote)+'</div>':'');
+overlay.innerHTML = svg+(sourceNote?'<div class="country-relief-note">'+esc(sourceNote)+'</div>':'')+(shape?.path?'<span class="country-relief-credit">NASA Blue Marble / GIBS</span>':'');
 overlay.dataset.signature = signature;
 delete overlay.dataset.selectedCity;
 }
@@ -311,7 +330,7 @@ function displayCityNameR367(raw){
 const original=String(raw||'').trim();
 if(!original) return 'Город / регион';
 const key=original.toLocaleLowerCase('ru').replace(/\s+/g,' ').trim();
-return CITY_NAMES_R367.get(key)||original;
+return window.AndrikCityRu?.localize(original)||CITY_NAMES_R367.get(key)||original;
 }
 function flashCityNameR367(marker){
 const overlay=marker?.closest?.('.country-map-r352');

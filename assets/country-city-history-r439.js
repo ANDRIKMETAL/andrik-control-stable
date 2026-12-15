@@ -17,8 +17,8 @@ const REGION_RU_R881B=new Map(Object.entries({
 'Kuzbass':'Кузбасс','Krasnoyarsk Krai':'Красноярский край','St.-Petersburg':'Санкт-Петербург','St. Petersburg':'Санкт-Петербург',
 'Lower Saxony':'Нижняя Саксония','North Rhine-Westphalia':'Северный Рейн — Вестфалия','Hesse':'Гессен','Saxony':'Саксония'
 }));
-const localizeCityR881B=v=>CITY_RU_R881B.get(String(v||'').trim())||String(v||'').trim();
-const localizeRegionR881B=v=>REGION_RU_R881B.get(String(v||'').trim())||String(v||'').trim();
+const localizeCityR881B=v=>window.AndrikCityRu?.localize(v)||CITY_RU_R881B.get(String(v||'').trim())||String(v||'').trim();
+const localizeRegionR881B=v=>REGION_RU_R881B.get(String(v||'').trim())||window.AndrikCityRu?.localize(v)||String(v||'').trim();
 const key=()=>{try{return localStorage.getItem('andrik-comments-admin-key-persistent')||sessionStorage.getItem('andrik-comments-admin-key')||''}catch(_){return''}};
 const selectedButton=()=>list.querySelector('.world-country-button.is-selected,.world-country-selected-card.is-selected,[aria-pressed="true"]');
 const selectedName=()=>String(runtime.getSelection?.()||map.dataset.focusCountry||'').trim();

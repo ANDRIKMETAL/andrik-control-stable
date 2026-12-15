@@ -361,3 +361,13 @@ body.analytics-admin-page #worldMap .country-map-r352 .country-relief-outline{fi
 body.analytics-admin-page #worldMap .country-map-r352 .country-reference-marker .country-city-point-r360{fill:#0c2432!important;stroke:#b7ebff!important;stroke-width:3px!important;filter:drop-shadow(0 0 5px #b7ebff)}
 body.analytics-admin-page #worldMap .country-map-r352 .country-reference-marker .country-city-halo-r360,body.analytics-admin-page #worldMap .country-map-r352 .country-reference-marker .country-city-native-halo-r372{stroke:#b7ebff!important;fill:none!important;opacity:.38!important}
 body.analytics-admin-page #worldMap .country-map-r352 .country-relief-note{font-size:10px!important;bottom:55px!important}
+
+/* High resolution country raster and readable, collision-aware labels. */
+body.analytics-admin-page #worldMap .country-map-r352::before{opacity:.13!important}
+body.analytics-admin-page #worldMap .country-map-r352 .country-relief-fallback{filter:brightness(1.7) saturate(1.25) contrast(1.2)!important}
+body.analytics-admin-page #worldMap .country-map-r352 .country-relief-hd{filter:brightness(1.12) saturate(1.16) contrast(1.12)!important;opacity:1!important;mix-blend-mode:normal!important}
+body.analytics-admin-page #worldMap .country-map-r352 .country-relief-outline{stroke:#b9e8ed!important;stroke-width:1.2!important}
+body.analytics-admin-page #worldMap .country-map-r352 .country-relief-city-name{fill:#fff!important;opacity:1!important;stroke:#05101a!important;stroke-width:5px!important;paint-order:stroke!important;font-size:23px!important;font-weight:800!important;filter:none!important}
+body.analytics-admin-page #worldMap .country-map-r352 .country-city-point-r360{opacity:1!important}
+body.analytics-admin-page #worldMap .country-map-r352[data-layer="youtube"] .country-reference-marker{display:inline!important}
+body.analytics-admin-page #worldMap .country-map-r352 .country-relief-credit{position:absolute;right:9px;top:51px;color:#a6b9c3;font:8px/1.1 system-ui;pointer-events:none;z-index:2}

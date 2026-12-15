@@ -16,7 +16,7 @@ const fmt=n=>new Intl.NumberFormat('ru-RU').format(Math.max(0,Number(n||0)));
 const cityName=raw=>{
 const original=String(raw||'').trim();
 if(!original)return 'Город / регион';
-return CITY_NAMES.get(original.toLocaleLowerCase('ru'))||original;
+return window.AndrikCityRu?.localize(original)||CITY_NAMES.get(original.toLocaleLowerCase('ru'))||original;
 };
 const countWord=value=>{
 const n=Math.abs(Math.trunc(Number(value||0))),n10=n%10,n100=n%100;
