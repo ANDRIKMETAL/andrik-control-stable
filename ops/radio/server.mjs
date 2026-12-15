@@ -767,7 +767,7 @@ const DISABLED_ALBUM_PREFIXES = Object.freeze([]);
 
 const state = {
   service: 'ANDRIK Metal Radio 24/7',
-  version: 'R1640-SELECTABLE-ROTATION+R1639-SYNC+R1479-ALBUM+R1643-DIAG-PACING',
+  version: 'R1640-SELECTABLE-ROTATION+R1639-SYNC+R1479-ALBUM+R1643-DIAG-PACING+R1646-MP3-CACHE',
   cpuHeadroomProfileR794:'R796-LIVE-FAST-SCALE-COMPACT-EQ-FINITE-FADE-PRESCALED-STATIC',
   cpuHeadroomProfileR1129:CPU_HEADROOM_PROFILE_R1129,
   liveClipPrepThrottleR1277:'READRATE-0.35+NICE19+THREAD1',
@@ -10599,10 +10599,37 @@ async function visualLoopOffsetR735(visual){
   return 0;
 }
 
+// R1646: verified ticker-baked MP3 bed. Original source identity is retained by
+// the feeder owner; cache selection happens only when a new feeder is spawned.
+function readyMp3ScrollCacheR1646(sourcePath){
+  try{
+    if(!visualControlsR1442.tickerEnabled||visualControlsR1442.albumStyle!=='scroll'||MP3_TICKER_DISABLED_R1269)return '';
+    if(!String(sourcePath).startsWith(VISUAL_CACHE_DIR+'/'))return '';
+    const name=String(sourcePath).split('/').pop();
+    const m=/^album-background-r1211-(illusion|ocean|trika|beyond|silent|no-one-to-become|extras)\.jpg$/.exec(name);
+    const v=/^album-loop-(?:r1442-(illusion|ocean|trika|beyond|silent|no-one-to-become|extras)|r1473-(illusion|ocean|trika|beyond|silent|no-one-to-become|extras)-[a-f0-9]{16})\.mp4$/.exec(name);
+    const slot=m?.[1]||v?.[1]||v?.[2];if(!slot)return '';
+    const path=VISUAL_CACHE_DIR+'/album-scroll-r1646-'+slot+(m?'-image':'-video')+'.mp4';
+    const meta=JSON.parse(readFileSync(path+'.json','utf8')),src=statSync(sourcePath),out=statSync(path);
+    if(meta.revision!=='R1646'||meta.cacheName!==path.split('/').pop()||meta.source?.name!==name||
+       meta.source?.size!==src.size||meta.source?.mtime!==Math.trunc(src.mtimeMs)||
+       meta.outputSize!==out.size||out.size<32000||out.size>350*1024*1024||
+       !Number.isInteger(meta.frames)||meta.frames<25||meta.frames>5600||
+       Math.abs(Number(meta.speed)/110-1)>0.0200001||
+       meta.tickerTextHash!==createHash('sha256').update(tickerTextR1434()).digest('hex'))return '';
+    if(!/^r1436-emoji-[a-f0-9]+-\d+\.png$/.test(meta.ticker?.name||''))return '';
+    const png=statSync(CACHE_DIR+'/'+meta.ticker.name);
+    if(meta.ticker.size!==png.size||meta.ticker.mtime!==Math.trunc(png.mtimeMs))return '';
+    return path;
+  }catch(_){return ''}
+}
+
 function normalVideoFeederArgsR721(visualPath,eqPath,{fadeIn=false,fadeInSeconds=CLIP_TO_TRACK_FADE_IN_SECONDS_R753,endFadeToBlack=false,trackDuration=0,visualOffsetSeconds=0,previewReload=false,boundaryTitleSwitchAt=0,mp3Boundary=false}={}){
   const visualSeek=Number(visualOffsetSeconds)>0.05?['-ss',Number(visualOffsetSeconds).toFixed(3)]:[];
   const fullWidthTickerR1213=isAlbumBackgroundR1213(visualPath);
-  const preparedAlbumBedR1277=isPreparedAlbumBedR1277(visualPath);
+  const scrollCacheR1646=readyMp3ScrollCacheR1646(visualPath);
+  if(scrollCacheR1646)visualPath=scrollCacheR1646;
+  const preparedAlbumBedR1277=Boolean(scrollCacheR1646)||isPreparedAlbumBedR1277(visualPath);
   const studioAlbumBedR1321=isStudioAlbumBedR1321(visualPath);
   let studioUiReadyR1386=false;
   try{studioUiReadyR1386=Boolean(studioAlbumBedR1321&&existsSync(LIVE_STUDIO_UI_FILE_R1386)&&statSync(LIVE_STUDIO_UI_FILE_R1386).size>5000)}catch(_){studioUiReadyR1386=false}
@@ -10621,9 +10648,9 @@ function normalVideoFeederArgsR721(visualPath,eqPath,{fadeIn=false,fadeInSeconds
   // R1255: normalized album JPGs are already exactly 1920x1080. Their one decoded
   // frame is looped at exact 25fps by the realtime filter below, so do not add an
   // fps conversion or geometry scaler that can reintroduce bursty frame delivery.
-  const fastProfileR1132=staticBackgroundR1214
-    ? {...probedProfileR1214,geometryExact:true,fpsExact:true}
-    : probedProfileR1214;
+  const fastProfileR1132=scrollCacheR1646
+    ? {...probedProfileR1214,geometryExact:true,fpsExact:true,pix420:true}
+    : (staticBackgroundR1214?{...probedProfileR1214,geometryExact:true,fpsExact:true}:probedProfileR1214);
 
   // R1277 prepared album bed already owns the ticker. The old QR input was not
   // composited by the MP3 graph at all, so do not decode it needlessly. Keep only
@@ -10676,6 +10703,7 @@ function normalVideoFeederArgsR721(visualPath,eqPath,{fadeIn=false,fadeInSeconds
     clipCtaOnMp3R1275:'SUBSCRIBE@20S-THEN-ALTERNATE-EVERY-120S-8S-FADE035',
     path:effectiveVisualPathR1224,
     preparedAlbumBedR1277,
+    bakedScrollCacheR1646:scrollCacheR1646||null,
     studioAlbumBedR1321,
     albumSourceModeR1274:studioAlbumBedR1321?'R1321-STUDIO-BED-8S-RE-STREAMLOOP':(preparedAlbumBedR1277?'R1277-PREPARED-BED-RE-STREAMLOOP':(fullWidthTickerR1213&&!staticBackgroundR1214?'WARMED-REALVIDEO-RE-STREAMLOOP':'OTHER')),
     tickerBakedFullFrameR1224:studioAlbumBedR1321?false:(preparedAlbumBedR1277?true:tickerBakedFullFrameR1224),
@@ -15279,7 +15307,7 @@ function publicStatus(){
     streamLayoutR1446:{revision:'R1446',masterTicker:false,currentTitle:{master:'compact-bottom',clip:'r1441-bottom-red',album:'compact-top'},previous:false,next:'center-cyan',studio:'unchanged',legacyClipTitleBand:false,classicClipR1447:true},
     albumPingPongR1473:albumPingPongR1473.status(),
     visualControlsR1442:{...visualControlsR1442.status(),extrasLoopRevision:'R1456'},
-    albumTickerModeR1526:state.visualCpuLowR1132?.tickerModeR1246||null,
+    albumTickerModeR1526:state.visualCpuLowR1132?.bakedScrollCacheR1646?'R1646-OFFLINE-SCROLL-CACHE':(state.visualCpuLowR1132?.tickerModeR1246||null),
     videoPipeline:`R1321 STUDIO 8S LOOP / R1277 FALLBACK -> RAW YUV420P -> QUEUE${VIDEO_INPUT_QUEUE_PACKETS_R732} -> ONE H264 GOP50 MASTER -> ${DIRECT_YOUTUBE_MASTER_R1335?'DIRECT TEE/FIFO RTMPS A+B':'RTMPS RELAYS'}`,
     outputTimeshiftSeconds:OUTPUT_TIMESHIFT_SECONDS,
     youtubeDualIngestEnabled:Boolean(DUAL_INGEST_ENABLED_R792),
