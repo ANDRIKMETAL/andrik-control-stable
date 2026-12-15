@@ -1093,6 +1093,55 @@ body.control-home-page.control-menu-visible .control-menu-page .andrik-ai-shortc
  body.control-home-page.control-menu-visible .control-menu-page .andrik-ai-shortcut-bottom{margin:5px auto 0!important;max-width:calc(100vw - 150px)!important;min-height:32px!important;white-space:nowrap!important}
 }
 </style>
+<style id="andrik-home-clear-dock-20261215">
+@media screen and (orientation:portrait){
+ body.control-home-page.control-menu-visible .control-menu-page .control-swipe-page-inner{
+   position:relative!important;
+   box-sizing:border-box!important;
+   padding:2px 0 calc(103px + env(safe-area-inset-bottom))!important;
+   justify-content:flex-start!important;
+ }
+ body.control-home-page.control-menu-visible .control-menu-page .control-menu-heading{margin:0 auto 2px!important}
+ body.control-home-page.control-menu-visible .control-menu-page .admin-hub-globe-r418{
+   flex:1 1 0%!important;min-height:44px!important;width:min(55vw,205px)!important;
+   max-width:205px!important;margin:0 auto 5px!important;
+   grid-template-rows:minmax(0,1fr)!important;align-items:center!important;align-content:center!important;
+ }
+ body.control-home-page.control-menu-visible .control-menu-page .admin-hub-globe-sphere-r418{
+   --home-globe-size:min(100%,clamp(42px,calc(100dvh - 520px),202px));
+   align-self:center!important;
+ }
+ @supports (width:1cqh){
+   body.control-home-page.control-menu-visible .control-menu-page .admin-hub-globe-sphere-r418{
+     --home-globe-size:min(100cqw,max(38px,calc(100cqh - 6px)),202px);
+   }
+ }
+ body.control-home-page.control-menu-visible .control-menu-page .admin-hub-globe-halo-r418{
+   width:var(--home-globe-size,100%)!important;max-width:202px!important;margin:0!important;
+ }
+ body.control-home-page.control-menu-visible .control-menu-page .control-home-menu{
+   --home-card-height:clamp(34px,5.1dvh,42px);gap:clamp(3px,.55dvh,5px)!important;
+ }
+ body.control-home-page.control-menu-visible .control-menu-page .control-home-menu-card>span{
+   width:clamp(26px,4.2dvh,33px)!important;height:clamp(26px,4.2dvh,33px)!important;
+ }
+ body.control-home-page.control-menu-visible .control-menu-page .admin-hub-quick-r418{margin:4px auto 0!important;flex:0 0 auto!important}
+ body.control-home-page.control-menu-visible .control-menu-page .admin-hub-quick-r418 a{min-height:29px!important}
+ body.control-home-page.control-menu-visible .control-menu-page .andrik-ai-shortcut-bottom{
+   position:absolute!important;bottom:calc(10px + env(safe-area-inset-bottom))!important;
+   left:50%!important;right:auto!important;top:auto!important;transform:translateX(-50%)!important;
+   margin:0!important;max-width:calc(100vw - 164px)!important;min-height:32px!important;
+   z-index:5!important;
+ }
+}
+@media screen and (orientation:portrait) and (max-height:620px){
+ body.control-home-page.control-menu-visible .control-menu-page .control-home-menu{--home-card-height:32px;gap:3px!important}
+ body.control-home-page.control-menu-visible .control-menu-page .control-home-menu-card{padding:2px 9px!important}
+ body.control-home-page.control-menu-visible .control-menu-page .control-home-menu-card>span{width:24px!important;height:24px!important}
+ body.control-home-page.control-menu-visible .control-menu-page .control-home-menu-card strong{font-size:.82rem!important}
+ body.control-home-page.control-menu-visible .control-menu-page .control-home-menu-card small{font-size:.51rem!important}
+}
+</style>
 </head>
 <body class="trika-standalone-page comments-admin-page control-page control-home-page r137-eye-motion-page">
 <nav class="topbar control-topbar control-home-topbar"><div class="wrap nav-shell control-home-topbar-minimal"><a class="control-center-logo" id="controlCenterLogo" href="https://andrikmetal.com/" aria-label="Открыть главный сайт ANDRIK"><img class="logo-ok" src="/assets/control-topbar-eye-triangle.jpg?v=55.00-r129" alt=""/><img class="logo-error" src="/assets/andrik-control-red-triangle-192.png" alt=""/></a></div></nav>
@@ -1130,7 +1179,6 @@ body.control-home-page.control-menu-visible .control-menu-page .andrik-ai-shortc
               <span class="admin-hub-globe-shade-r418"></span>
               <span class="admin-hub-globe-dot-r418" id="adminHubGlobeDotR418"></span>
             </span>
-            <strong>Карта</strong>
           </a>
           <section class="control-home-menu" aria-label="Главное меню Live Web AI">
             <a class="control-home-menu-card is-radio" href="/radio-control-admin.html?v=55.00-r1262"><span>🔴</span><div><small>24/7 эфир</small><strong>Радио</strong><p>Запуск, остановка, YouTube Stream, TikTok, Facebook, режим ведущего и живая строка.</p></div><b>›</b></a>
