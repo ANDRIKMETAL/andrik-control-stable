@@ -31,9 +31,9 @@ jobs:
               try:
                   d=json.loads(get('/api/control/country-city-history?map=1&layer=all&country='+country))
                   pts=d.get('points',[])
-                  print('CITY_MAP',country,json.dumps({'ok':d.get('ok'),'points':len(pts),'period':d.get('period'),'valid':all(-90<=p['lat']<=90 and -180<=p['lon']<=180 for p in pts),'topCities':[p['city'] for p in pts[:5]]},ensure_ascii=False),flush=True)
+                  print('CITY_MAP',country,json.dumps({'ok':d.get('ok'),'points':len(pts),'period':d.get('period'),'valid':all(-90<=p['lat']<=90 and -180<=p['lon']<=180 for p in pts),'topCities':[p['city'] for p in pts[:8]],'reference':sum(bool(p.get('reference')) for p in pts)},ensure_ascii=False),flush=True)
               except Exception as e:print('CITY_MAP',country,type(e).__name__,flush=True)
           try:
-              print('PUBLISHED',b'country-relief-image' in get('/assets/country-map-r352.js?v=relief-cities-20261215'),flush=True)
+              print('PUBLISHED',b'country-reference-marker' in get('/assets/country-map-r352.js?v=relief-cityfix-2'),flush=True)
           except Exception as e:print('PUBLISHED',type(e).__name__,flush=True)
           PY
