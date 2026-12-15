@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build a bounded, ticker-baked MP3 visual cache on the CI runner, not the live VPS."""
-import os, sys, json, re, hashlib, subprocess, tempfile, pathlib, math, time
+import os, sys, json, re, hashlib, subprocess, tempfile, pathlib, math, time, urllib.request
 from pathlib import Path
 SLOTS=('illusion','ocean','trika','beyond','silent','no-one-to-become','extras')
 ROOT='/var/cache/andrik-radio-r622'
@@ -14,13 +14,19 @@ def remote(code, payload=None, output=None):
         import base64
         code='PAYLOAD='+repr(base64.b64encode(payload).decode())+'\n'+code
     return subprocess.run(ssh,input=code.encode(),stdout=output if output is not None else subprocess.PIPE,check=True,timeout=180).stdout
+def settings():
+    request=urllib.request.Request('https://andrikmetal.com/api/radio/visual-settings-r1442',headers={'User-Agent':'ANDRIK-owner-storage-audit','Cache-Control':'no-cache'})
+    with urllib.request.urlopen(request,timeout=20) as r:v=json.load(r)
+    assert v['ticker']['enabled'] is True and v['ticker']['albumStyle']=='scroll'
+    return v
+configured=settings()
 inventory=r'''
 import os,json,re,hashlib,stat,urllib.request
 from pathlib import Path
 root=Path('/var/cache/andrik-radio-r622'); visual=root/'visuals'
 slot=SLOT
 with urllib.request.urlopen('http://127.0.0.1:8080/status',timeout=5) as r:s=json.load(r)
-with urllib.request.urlopen('https://andrikmetal.com/api/radio/visual-settings-r1442',timeout=15) as r:v=json.load(r)
+v=CONFIGURED
 assert s.get('transportHealthy') is True and s.get('publisherRunning') is True
 assert v['ticker']['enabled'] is True and v['ticker']['albumStyle']=='scroll'
 text=' '.join((root/'live-ticker.txt').read_text().split())
@@ -53,7 +59,7 @@ image=visual/('album-background-r1211-'+slot+'.jpg')
 if (slot=='extras' or v['albums'][slot]['kind']=='image') and image.is_file():sources.append(image)
 print(json.dumps({'sources':[sig(p) for p in sources if p.is_file() and not p.is_symlink()],'ticker':sig(png),'tickerTextHash':hashlib.sha256(text.encode()).hexdigest(),'publisher':s['runtimeMetricsR1160K']['publisherPid']}))
 '''
-info=json.loads(remote('SLOT='+repr(slot)+'\n'+inventory))
+info=json.loads(remote('SLOT='+repr(slot)+'\nCONFIGURED='+repr(configured)+'\n'+inventory))
 print('INVENTORY',slot,[(x['name'],x['size']) for x in info['sources']],flush=True)
 if not info['sources']:raise SystemExit('No verified source for '+slot)
 def download(entry, directory, dest):
@@ -106,7 +112,7 @@ def valid():
  assert src.parent==directory and png.parent==root and not src.is_symlink() and not png.is_symlink()
  assert sig(src)==META['source'] and sig(png)==META['ticker']
  assert hashlib.sha256(' '.join((root/'live-ticker.txt').read_text().split()).encode()).hexdigest()==META['tickerTextHash']
- with urllib.request.urlopen('https://andrikmetal.com/api/radio/visual-settings-r1442',timeout=15) as r:v=json.load(r)
+ v=CONFIGURED
  assert v['ticker']['enabled'] is True and v['ticker']['albumStyle']=='scroll'
 valid()
 assert shutil.disk_usage('/').free>=5*1024**3+META['outputSize']
@@ -147,7 +153,9 @@ finally:Path(tmp).unlink(missing_ok=True)
     try:
         with open(path,'rb') as f:
             subprocess.run(ssh[:-1]+['umask 077; cat > '+shlex.quote(stage)],stdin=f,check=True,timeout=180)
-        receipt=remote('META='+repr(meta)+'\nSLOT='+repr(slot)+'\nSTAGE='+repr(stage)+'\n'+receiver)
+        current=settings()
+        if current['albums'][slot]!=configured['albums'][slot]:raise RuntimeError('Album settings changed during preparation')
+        receipt=remote('META='+repr(meta)+'\nSLOT='+repr(slot)+'\nSTAGE='+repr(stage)+'\nCONFIGURED='+repr(current)+'\n'+receiver)
         print(receipt.decode().strip(),flush=True)
     finally:
         subprocess.run(ssh[:-1]+['rm -f -- '+shlex.quote(stage)],check=False,timeout=20)
