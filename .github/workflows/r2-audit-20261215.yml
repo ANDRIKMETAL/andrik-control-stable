@@ -1,0 +1,57 @@
+name: ANDRIK R2 - read-only inventory audit
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/r2-audit-20261215.yml
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare live media catalogues and exact object inventory
+        env:
+          ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
+          COMMENTS_ADMIN_KEY: ${{ secrets.COMMENTS_ADMIN_KEY }}
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request,urllib.error,subprocess,re,collections
+          def log(label,value):
+              print(label,json.dumps(value,ensure_ascii=False),flush=True)
+          def fetch(path,key=None):
+              req=urllib.request.Request('https://andrikmetal.com'+path,headers={'User-Agent':'ANDRIK-owner-storage-audit','Cache-Control':'no-cache',**({'Authorization':'Bearer '+key} if key else {})})
+              with urllib.request.urlopen(req,timeout=25) as r:return json.load(r)
+          radio=fetch('/api/music/radio-clips-r691')
+          public=fetch('/api/music/clips-r965')
+          log('RADIO',[(x.get('key'),x.get('title')) for x in radio['clips']+radio.get('builtIn',[])])
+          log('PUBLIC',[(x.get('key'),x.get('title'),x.get('size')) for x in public['clips']])
+          inventory=None
+          for name in ('ADMIN_KEY','COMMENTS_ADMIN_KEY'):
+              token=os.environ.get(name,'').strip()
+              if not token:continue
+              try:
+                  d=fetch('/api/control/r2-storage-r922',token)
+                  if d.get('ok') and isinstance(d.get('files'),list):
+                      inventory=d;break
+              except urllib.error.HTTPError as e:log('AUTH_STATUS',e.code)
+          if inventory is None:
+              log('ADMIN_INVENTORY','not available through configured repository credentials')
+              raise SystemExit(0)
+          rkeys={x['key'] for x in radio['clips']+radio.get('builtIn',[])}
+          pkeys={x['key'] for x in public['clips']}
+          log('TOTAL', {k:inventory.get(k) for k in ('count','totalBytes','bucketTotalBytes','bucketObjectCount')})
+          groups=collections.defaultdict(list)
+          for x in inventory['files']:
+              k=x['key']
+              if x.get('etag'):groups[(x['etag'],x['size'])].append(k)
+              if x['kind']=='video':
+                  # Static references are additional evidence; dynamic catalogues still take precedence.
+                  p=subprocess.run(['git','grep','-l','-F','--',k],capture_output=True,text=True)
+                  refs=[z for z in p.stdout.splitlines() if not z.startswith('.github/')]
+                  log('VIDEO',{'key':k,'size':x['size'],'title':x.get('title'),'protected':x.get('protected'),'radio':k in rkeys,'public':k in pkeys,'refs':refs[:20]})
+          for (etag,size),keys in groups.items():
+              if len(keys)>1:log('EXACT_ETAG_DUPLICATES',{'size':size,'keys':keys})
+          PY
