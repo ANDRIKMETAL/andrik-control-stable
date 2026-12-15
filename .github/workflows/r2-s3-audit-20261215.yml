@@ -1,0 +1,71 @@
+name: ANDRIK R2 - check existing S3 access
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/r2-s3-audit-20261215.yml
+permissions:
+  contents: read
+concurrency:
+  group: andrik-radio-production
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Configure existing verified SSH connection
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do test -n "${!v}" || exit 1; done
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
+      - name: Read R2 inventory via existing configured AWS CLI only
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' <<'PY'
+          import os,json,shutil,subprocess,re,configparser
+          from pathlib import Path
+          def log(k,v):print(k,json.dumps(v,ensure_ascii=False),flush=True)
+          aws=shutil.which('aws')
+          if not aws:log('R2_ACCESS','AWS CLI not installed');raise SystemExit(0)
+          # Use only the existing AWS CLI configuration, without reading or exporting credentials.
+          cfg=Path(os.environ.get('AWS_CONFIG_FILE',str(Path.home()/'.aws/config')))
+          c=configparser.ConfigParser();c.read(cfg)
+          profiles=['default']+[s[8:] for s in c.sections() if s.startswith('profile ')]
+          for profile in profiles:
+              section='default' if profile=='default' else 'profile '+profile
+              endpoint=c.get(section,'endpoint_url',fallback='').strip()
+              if not endpoint:
+                  service=c.get(section,'services',fallback='')
+                  val=c.get('services '+service,'s3',fallback='') if service else ''
+                  m=re.search(r'endpoint_url\s*=\s*(\S+)',val)
+                  if m:endpoint=m.group(1)
+              if not endpoint:
+                  endpoint=os.environ.get('AWS_ENDPOINT_URL_S3') or os.environ.get('AWS_ENDPOINT_URL') or ''
+              if not re.fullmatch(r'https://[a-fA-F0-9]{32}\.r2\.cloudflarestorage\.com/?',endpoint):
+                  continue
+              env={**os.environ,'AWS_PAGER':'','AWS_MAX_ATTEMPTS':'1'}
+              p=subprocess.run([aws,'--profile',profile,'--endpoint-url',endpoint,'s3api','list-objects-v2','--bucket','andrik-music','--output','json','--cli-connect-timeout','8','--cli-read-timeout','15'],capture_output=True,text=True,env=env,timeout=30)
+              if p.returncode:
+                  log('R2_ACCESS','Configured profile cannot list andrik-music');continue
+              data=json.loads(p.stdout)
+              items=data.get('Contents',[])
+              if data.get('IsTruncated'):raise RuntimeError('Incomplete object inventory')
+              log('TOTAL',{'count':len(items),'size':sum(x['Size'] for x in items)})
+              for x in items:log('OBJECT',{'key':x['Key'],'size':x['Size'],'etag':x.get('ETag'),'modified':x.get('LastModified')})
+              log('R2_ACCESS','Music bucket listing succeeded using existing configuration')
+              break
+          else:log('R2_ACCESS','No working configured Cloudflare R2 endpoint/profile for music bucket')
+          PY
