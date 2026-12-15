@@ -36,7 +36,18 @@ set('observabilityEvents',fmt(counts.total));
 const list=document.getElementById('observabilityIssues');
 if(!list)return;
 const rows=data.recentIssues||[];
-list.innerHTML=rows.length?rows.map(item=>{const repeats=Math.max(1,Number(item.repeats||1));return `<article class="observability-issue is-${escapeHtml(item.level||'warning')}"><div><strong>${item.level==='error'?'Ошибка':'Предупреждение'} · ${escapeHtml(item.scope||'system')}${repeats>1?` · ×${fmt(repeats)}`:''}</strong><small>${escapeHtml(item.message||item.event||'Без описания')}</small></div><time>${escapeHtml(formatDate(item.createdAt))}</time></article>`}).join(''):'<div class="observability-empty-good">✅ Активных ошибок и предупреждений за последние 2 часа нет.</div>';
+const expanded=new Set(Array.from(list.querySelectorAll('details[open]')).map(el=>el.dataset.issueKey));
+list.innerHTML=rows.length?rows.map(item=>{
+ const repeats=Math.max(1,Number(item.repeats||1)),level=item.level==='error'?'error':'warning',scope=String(item.scope||'system');
+ const raw=String(item.message||item.event||'Без описания');
+ const key=[scope,item.event,raw].join('|');
+ const names={automation:'Автоматика',api:'API',system:'Система',youtube:'YouTube'};
+ let short=raw.replace(/\bR\d{3,}\b\s*/g,'').trim();
+ if(/promise was created by a request/i.test(raw))short='YouTube: ошибка жизненного цикла запроса';
+ else if(/facebookMetrics.*(expired|validating access token)/i.test(raw))short='Facebook: истёк токен доступа';
+ else if(/Cron.*maintenance.*сообщил об ошибке/i.test(raw))short='Обслуживание: ошибка задачи';
+ return `<details class="observability-issue is-${level}" data-issue-key="${escapeHtml(key)}"${expanded.has(key)?' open':''}><summary><span class="monitor-issue-copy"><strong>${level==='error'?'Ошибка':'Предупреждение'} · ${escapeHtml(names[scope]||scope)}${repeats>1?' · ×'+fmt(repeats):''}</strong><small>${escapeHtml(short)}</small></span><time>${escapeHtml(formatTime(item.createdAt))}</time></summary><div class="monitor-issue-detail"><time>${escapeHtml(formatDate(item.createdAt))}</time><p>${escapeHtml(raw)}</p></div></details>`;
+}).join(''):'<div class="observability-empty-good">Нет ошибок за 2 часа.</div>';
 }
 function renderQuota(quota={}){
 const data=quota.dataApi||{};
@@ -50,7 +61,7 @@ const bar=document.getElementById('observabilityQuotaBar');
 if(bar)bar.style.width=`${Math.max(0,Math.min(100,Number(data.percent||0)))}%`;
 set('observabilityQuotaPercent',`${Number(data.percent||0).toLocaleString('ru-RU')}%`);
 const note=document.getElementById('observabilityQuotaNote');
-if(note)note.textContent=quota.trackedSince?`Учёт включён с ${formatDate(quota.trackedSince)}. Значение приблизительное, но безопасно показывает реальный расход запросов Control.`:'Учёт начинается после установки этой версии. Значение приблизительное.';
+if(note)note.textContent=quota.trackedSince?`Учёт включён с ${formatDate(quota.trackedSince)}. Расход запросов Control, не официальный счётчик.`:'Оценка расхода API.';
 }
 function renderHealthEndpoint(external={}){
 const input=document.getElementById('observabilityHealthUrl');
