@@ -125,7 +125,7 @@
     if (!container) return;
     const points = ctx.points.filter(point => point.minute >= span.start && point.minute <= span.end);
     const values = kind === 'viewers' ? points.filter(p => p.online != null).map(p => p.online) : kind === 'views' ? points.filter(p=>p.views!=null).map(p=>p.views) : bucketsFor(ctx, span).buckets.map(bucket => bucket.value);
-    const any = kind === 'viewers' || kind === 'views' ? values.length : points.some(point => point.launches != null);
+    const any = kind === 'viewers' || kind === 'views' ? values.length : bucketsFor(ctx,span).total!=null;
     if (!any) {
       const problem=collectorMessageR1484(data?.collector?.warning);
       const message=!ctx.points.length?(isToday()?(problem?problem:'Ещё не получен первый замер YouTube.'):'За этот день нет замеров.'):
@@ -160,7 +160,7 @@
         plot += `<path class="viewer-line" d="${line}"/>`;
       }
       const known = points.filter(point => (kind==='views'?point.views:point.online) != null);
-      plot += known.filter((point,index)=>index===0||index===known.length-1||((kind==='views'?point.views:point.online)!==(kind==='views'?known[index-1].views:known[index-1].online))).map((point, index, visible) => `<circle class="viewer-point${index===visible.length-1?' current':''}" cx="${a.x(point.minute)}" cy="${a.y(kind==='views'?point.views:point.online)}" r="${index===visible.length-1?4.8:2.1}"><title>${esc(Number.isFinite(point.at)?fullTimeFormatter.format(new Date(point.at)):point.minute)} · ${number(kind==='views'?point.views:point.online)} ${kind==='views'?'просмотров LIVE':'зр.'}</title></circle>`).join('');
+      plot += known.filter((point,index)=>index===0||index===known.length-1||point.videoId!==known[index-1].videoId||point.minute-known[index-1].minute>10||((kind==='views'?point.views:point.online)!==(kind==='views'?known[index-1].views:known[index-1].online))).map((point, index, visible) => `<circle class="viewer-point${index===visible.length-1?' current':''}" cx="${a.x(point.minute)}" cy="${a.y(kind==='views'?point.views:point.online)}" r="${index===visible.length-1?4.8:2.1}"><title>${esc(Number.isFinite(point.at)?fullTimeFormatter.format(new Date(point.at)):point.minute)} · ${number(kind==='views'?point.views:point.online)} ${kind==='views'?'просмотров LIVE':'зр.'}</title></circle>`).join('');
       const last=known.at(-1);
       if(last){const value=kind==='views'?last.views:last.online,px=a.x(last.minute),py=a.y(value);annotation=`<text class="r1642-latest" x="${Math.min(width-20,Math.max(a.left+30,px))}" y="${Math.max(16,py-14)}" text-anchor="end">${number(value)}</text>`;if(known.every(p=>(kind==='views'?p.views:p.online)===value))note='За выбранный период значение не менялось.';}
       if (selected && selected.minute >= span.start && selected.minute <= span.end && (kind==='views'?selected.views:selected.online) != null) plot += `<line class="selected-line" x1="${a.x(selected.minute)}" y1="${a.top}" x2="${a.x(selected.minute)}" y2="${a.top+a.plotH}"/><circle class="selected-dot" cx="${a.x(selected.minute)}" cy="${a.y(kind==='views'?selected.views:selected.online)}" r="5"/>`;
@@ -298,7 +298,15 @@
     const x = (event.clientX-rect.left)/rect.width*Number(svg.dataset.svgWidth);
     const minute = span.start + (x-Number(svg.dataset.plotLeft))/Number(svg.dataset.plotWidth)*span.width;
     const points = ctx.points.filter(point => point.minute >= span.start && point.minute <= span.end && (svg.dataset.audienceSvg === 'viewers' ? point.online != null : svg.dataset.audienceSvg === 'views' ? point.views != null : true));
-    if (!points.length || x < Number(svg.dataset.plotLeft) || x > Number(svg.dataset.plotLeft)+Number(svg.dataset.plotWidth)) return;
+    if (x < Number(svg.dataset.plotLeft) || x > Number(svg.dataset.plotLeft)+Number(svg.dataset.plotWidth)) return;
+    if(svg.dataset.audienceSvg==='launches'){
+      const bucket=bucketsFor(ctx,span).buckets.find(b=>minute>=b.start&&minute<b.end);
+      const message=bucket?.value==null?'В этом интервале нет замеров прироста.':label(bucket.start,ctx)+'–'+label(bucket.end,ctx,true)+' → API +'+number(bucket.value);
+      text('radioAudiencePointR1483',message);
+      modal?.querySelectorAll('[data-audience-readout]').forEach(el=>{el.textContent=message;});
+      return;
+    }
+    if(!points.length)return;
     selected = points.reduce((nearest,point)=>Math.abs(point.minute-minute)<Math.abs(nearest.minute-minute)?point:nearest,points[0]);
     const stamp = Number.isFinite(selected.at) ? fullTimeFormatter.format(new Date(selected.at)) : label(selected.minute,ctx);
     let message = `${stamp} → онлайн ${selected.online==null?'нет данных':number(selected.online)} · всего LIVE ${selected.views==null?'—':number(selected.views)} · прирост API ${selected.launches==null?'—':'+'+number(selected.launches)}`;
