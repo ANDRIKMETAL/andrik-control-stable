@@ -354,3 +354,10 @@ body.analytics-admin-page.analytics-v54-46-page .analytics-map-pane .analytics-c
 .country-map-r352 .country-shape-r352.country-relief-outline{fill:none!important;stroke-width:1.6!important;filter:none!important;pointer-events:none}
 .country-map-r352 .country-relief-city-name{fill:#fff;stroke:#05121c;stroke-width:4px;paint-order:stroke;stroke-linejoin:round;font-size:23px;font-weight:800;pointer-events:none}
 .country-map-r352 .country-relief-note{position:absolute;bottom:57px;left:8px;right:8px;text-align:center;color:#c3dbe6;font-size:10px;pointer-events:none;z-index:3;text-shadow:0 1px 5px #000}
+
+/* Brighter genuine satellite imagery, unobscured by legacy country fill. */
+body.analytics-admin-page #worldMap .country-map-r352 .country-relief-image{opacity:1!important;visibility:visible!important;filter:brightness(1.65) saturate(1.26) contrast(1.12)!important;mix-blend-mode:normal!important}
+body.analytics-admin-page #worldMap .country-map-r352 .country-relief-outline{fill:none!important;stroke:#9dd6e9!important;stroke-width:1.6!important;vector-effect:non-scaling-stroke;pointer-events:none}
+body.analytics-admin-page #worldMap .country-map-r352 .country-reference-marker .country-city-point-r360{fill:#0c2432!important;stroke:#b7ebff!important;stroke-width:3px!important;filter:drop-shadow(0 0 5px #b7ebff)}
+body.analytics-admin-page #worldMap .country-map-r352 .country-reference-marker .country-city-halo-r360,body.analytics-admin-page #worldMap .country-map-r352 .country-reference-marker .country-city-native-halo-r372{stroke:#b7ebff!important;fill:none!important;opacity:.38!important}
+body.analytics-admin-page #worldMap .country-map-r352 .country-relief-note{font-size:10px!important;bottom:55px!important}

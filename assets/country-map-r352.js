@@ -57,7 +57,7 @@ const s = state();
 if (!s || !country) return 0;
 if (layer === 'all') {
 const b = s.breakdown instanceof Map ? s.breakdown.get(country) : null;
-return Math.max(0, Number(b?.youtube || 0) + Number(b?.site || 0) + Number(b?.music || 0) + Number(b?.push || 0));
+return Math.max(0, Number(b?.youtube || 0) + Number(b?.site || 0) + Number(b?.instagram || 0) + Number(b?.music || 0) + Number(b?.push || 0));
 }
 return layerRows(s, layer).filter(row => translate(row?.country || row?.name || '') === country)
 .reduce((sum, row) => sum + Math.max(0, Number(row?.value ?? row?.views ?? row?.activeUsers ?? 0)), 0);
@@ -115,7 +115,7 @@ function cityGeoFallback(code,layer){
     .then(async r=>{const d=await r.json();if(!r.ok||!d.ok)throw Error('city geography');return d})
     .then(d=>cityGeoCache.set(k,{at:Date.now(),points:Array.isArray(d.points)?d.points:[],period:d.period||'30d'}))
     .catch(()=>cityGeoCache.set(k,{at:Date.now(),points:[],error:true}))
-    .finally(()=>{cityGeoPending.delete(k);if(isDeep()&&selectedCode()===code&&activeLayer()===layer)requestAnimationFrame(renderCountryMap)});
+    .finally(()=>{cityGeoPending.delete(k);if(isDeep()&&selectedCode()===code&&(activeLayer()===layer||layer==='all'))requestAnimationFrame(renderCountryMap)});
   }
   return cached||null;
 }
@@ -212,16 +212,31 @@ const weekly = weeklyValue(code, layer);
 const total = countryTotal(country, layer);
 let points = pointsFor(country, layer);
 const fallback=cityGeoFallback(code,layer);
+const names={all:'Вся экосистема',site:'Сайт',technical:'Технический трафик',youtube:'YouTube',instagram:'Instagram',music:'Music',push:'Push'};
 let sourceNote='';
-if(fallback?.points?.length){
-  const seen=new Set(points.map(p=>String(p.city||p.label||'').trim().toLowerCase()));
-  const extra=fallback.points.filter(p=>p.city && p.lat!=null && p.lon!=null && Number.isFinite(Number(p.lat))&&Number.isFinite(Number(p.lon))&&!seen.has(String(p.city).trim().toLowerCase())).map(p=>({...p,lat:Number(p.lat),lon:Number(p.lon),label:p.city,history:true}));
-  if(extra.length){points=[...points,...extra].slice(0,40);sourceNote=fallback.period==='all'?'Доп. точки: сохранённая история':'Доп. точки: события за 30 дней';}
+function appendPoints(data,context=false){
+ if(!data?.points?.length)return;
+ const seen=new Set(points.map(p=>String(p.city||p.label||'').trim().toLowerCase()));
+ for(const p of data.points){
+  const key=String(p.city||'').trim().toLowerCase();
+  if(!key||seen.has(key)||p.lat==null||p.lon==null||!Number.isFinite(Number(p.lat))||!Number.isFinite(Number(p.lon)))continue;
+  seen.add(key);
+  points.push({...p,lat:Number(p.lat),lon:Number(p.lon),label:p.city,history:true,context:context||p.reference===true});
+ }
+ points=points.slice(0,40);
 }
-if(!points.length)sourceNote=cityGeoPending.has(code+'|'+layer)?'Загрузка городов…':fallback?.error?'География временно недоступна':'Нет координат городов для этого слоя';
+appendPoints(fallback);
+if(fallback?.points?.some(p=>p.reference))sourceNote='◌ Справочные точки из истории проекта';
+if(!points.length&&layer!=='all'){
+ const context=cityGeoFallback(code,'all');
+ appendPoints(context,true);
+ if(points.length)sourceNote='◌ Города проекта · не статистика '+(names[layer]||layer);
+ else if(cityGeoPending.has(code+'|all'))sourceNote='Загрузка городов…';
+}
+if(!points.length&&!sourceNote)sourceNote=cityGeoPending.has(code+'|'+layer)?'Загрузка городов…':fallback?.error?'География временно недоступна':'Нет сохранённых координат городов';
 overlay.dataset.layer = layer;
 overlay.dataset.code = code;
-const signature = JSON.stringify([code,layer,weekly,total,points.map(p=>[p.lat,p.lon,p.value,p.label||p.city||p.region||'',p.history]),sourceNote]);
+const signature = JSON.stringify([code,layer,weekly,total,points.map(p=>[p.lat,p.lon,p.value,p.label||p.city||p.region||'',p.history,p.context]),sourceNote]);
 if (overlay.dataset.signature !== signature) {
 let svg='';
 if (shape?.path) {
@@ -230,7 +245,7 @@ const labelPositions=[];
 let dots = points.map((point,index) => {
 const [x,y] = projectPoint(shape, point.lon, point.lat);
 if (!(x >= 0 && x <= 1000 && y >= 0 && y <= 600)) return '';
-const r = 7 + Math.round((Math.max(0,point.value)/max)*8);
+const r = point.context?9:8 + Math.round((Math.max(0,point.value)/max)*7);
 const rawLabel = String(point.label || point.city || point.region || '').trim();
 const label = esc(rawLabel || 'Город / регион');
 const valueNumber = Math.max(0, Number(point.value || 0));
@@ -240,15 +255,15 @@ const labelY=y-19,labelX=x;
 const canLabel=labelPositions.length<5 && !labelPositions.some(([px,py])=>Math.abs(px-labelX)<125&&Math.abs(py-labelY)<36);
 if(canLabel)labelPositions.push([labelX,labelY]);
 const caption=canLabel?'<text class="country-relief-city-name" x="'+labelX.toFixed(1)+'" y="'+labelY.toFixed(1)+'" text-anchor="middle">'+esc(displayCityNameR367(rawLabel))+'</text>':'';
-return `<g class="country-city-marker-r360" data-city="${label}" data-value="${valueNumber}" data-index="${index}" tabindex="0" focusable="true" role="button" aria-label="${label}: ${value} включений">
-            <title>${label}: ${value}</title><circle class="country-city-hit-r369" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${hitR.toFixed(1)}"/>
+return `<g class="country-city-marker-r360${point.context?' country-reference-marker':''}" data-scope="${point.context?'reference':'layer'}" data-city="${label}" data-value="${valueNumber}" data-index="${index}" tabindex="0" focusable="true" role="button" aria-label="${label}${point.context?' · история проекта':': '+value+' включений'}">
+            <title>${label}${point.context?' · история проекта':': '+value}</title><circle class="country-city-hit-r369" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${hitR.toFixed(1)}"/>
             <circle class="country-city-halo-r360" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(r+11).toFixed(1)}"/>
             <circle class="country-point-r352 country-city-point-r360" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}"/>${caption}
           </g>`;
 }).join('');
 if (!dots) dots = '';
 const countryViewBox = code === 'RU' ? '45 135 910 330' : '0 0 1000 600';
-svg = `<svg viewBox="${countryViewBox}" role="img" aria-label="Карта страны ${esc(country)}"><path class="country-shape-r352" fill-rule="evenodd" d="${shape.path}"/>${reliefMarkup(shape)}<path class="country-shape-r352 country-relief-outline" fill-rule="evenodd" d="${shape.path}"/>${dots}</svg>
+svg = `<svg viewBox="${countryViewBox}" role="img" aria-label="Карта страны ${esc(country)}"><path class="country-shape-r352" fill-rule="evenodd" d="${shape.path}"/>${reliefMarkup(shape)}<path class="country-relief-outline" fill-rule="evenodd" d="${shape.path}"/>${dots}</svg>
           <div class="country-city-stat-r365" hidden aria-live="polite"></div>`;
 } else {
 svg = `<svg viewBox="0 0 1000 600" role="img" aria-label="Карта страны ${esc(country)}"><rect x="90" y="80" width="820" height="440" rx="80" fill="rgba(20,58,78,.55)" stroke="#92dbff" stroke-width="4" stroke-dasharray="12 12"/></svg>`;
@@ -258,7 +273,7 @@ overlay.dataset.signature = signature;
 delete overlay.dataset.selectedCity;
 }
 if (totalNode) totalNode.textContent = fmt(total);
-if (period) period.textContent = `${country} · ${layer === 'youtube' ? 'YouTube' : layer === 'site' ? 'Сайт' : layer === 'music' ? 'Music' : layer === 'push' ? 'Push' : 'Вся экосистема'} · активность за 7 дней.`;
+if (period) period.textContent = `${country} · ${names[layer]||layer}`;
 }
 function cityCountWord(value){
 const n=Math.abs(Math.trunc(Number(value||0)));
@@ -341,7 +356,7 @@ const city=displayCityNameR367(marker.dataset.city||'Город / регион')
 const value=Math.max(0,Number(marker.dataset.value||0));
 const panel=overlay.querySelector('.country-city-stat-r365');
 if(panel){
-panel.textContent=`${city} · ${fmt(value)} ${cityCountWord(value)}`;
+panel.textContent=marker.dataset.scope==='reference'?`${city} · история проекта`:`${city} · ${fmt(value)} ${cityCountWord(value)}`;
 panel.hidden=false;
 }
 overlay.dataset.selectedCity=city;

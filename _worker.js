@@ -1480,9 +1480,28 @@ if(url.searchParams.get('map')==='1'){
       AND (${where}) ${recent?"AND datetime(created_at)>=datetime('now','-30 days')":""}
     GROUP BY city,region ORDER BY value DESC LIMIT 50
   `).bind(country).all();
-  let result=await queryPoints(true),period='30d';
-  if(layer==='all'&&!(result.results||[]).length){result=await queryPoints(false);period='all';}
-  return json({ok:true,country,layer,period,points:(result.results||[]).map(r=>({city:cleanPlainText(r.city,120),region:cleanPlainText(r.region,120),lat:Number(r.lat),lon:Number(r.lon),value:Math.max(0,Number(r.value||0))}))});
+  const result=await queryPoints(true),period='30d';
+  const normalize=r=>({city:cleanPlainText(r.city,120),region:cleanPlainText(r.region,120),lat:Number(r.lat),lon:Number(r.lon),value:Math.max(0,Number(r.value||0))});
+  const points=(result.results||[]).map(normalize);
+  if(layer==='all'){
+    const seen=new Set(points.map(p=>p.city.toLowerCase()));
+    const historical=await queryPoints(false).catch(()=>({results:[]}));
+    for(const row of historical.results||[]){const p=normalize(row),k=p.city.toLowerCase();if(!seen.has(k)){seen.add(k);points.push({...p,reference:true})}}
+    // Verified public city-centre coordinates, only for actual saved city rows.
+    // GeoNames: Ukraine largest cities, Kodyma 705493; Lokhvytsia Wikipedia coordinates.
+    // Never infer ambiguous settlements or invent activity counts.
+    const gazetteer=country==='UA'?{
+      kyiv:[50.455,30.524],kiev:[50.455,30.524],dnipro:[48.467,35.041],
+      odesa:[46.486,30.744],odessa:[46.486,30.744],zhytomyr:[50.2623,28.6791],
+      lokhvytsya:[50.359754,33.272266],lokhvytsia:[50.359754,33.272266],
+      kodyma:[48.10306,29.12598]
+    }:{};
+    if(Object.keys(gazetteer).length){
+      const hist=await db.prepare(`SELECT city,region,SUM(opens) AS value FROM country_city_daily_history WHERE country=?1 AND city<>'' AND opens>0 GROUP BY city,region ORDER BY value DESC LIMIT 100`).bind(country).all().catch(()=>({results:[]}));
+      for(const row of hist.results||[]){const k=String(row.city||'').trim().toLowerCase(),geo=gazetteer[k];if(!geo||seen.has(k))continue;seen.add(k);points.push({city:cleanPlainText(row.city,120),region:cleanPlainText(row.region,120),lat:geo[0],lon:geo[1],value:Math.max(0,Number(row.value||0)),reference:true,coordinateSource:'public-city-centre'})}
+    }
+  }
+  return json({ok:true,country,layer,period,points:points.slice(0,50)});
 }
 
 await ensureCountryCityHistoryBackfillR418(db).catch(() => {});

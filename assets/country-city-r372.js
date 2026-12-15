@@ -43,7 +43,7 @@ const node=labelNode();
 map.querySelectorAll('.country-city-marker-r360.is-city-selected-r372')
 .forEach(el=>el.classList.remove('is-city-selected-r372'));
 marker.classList.add('is-city-selected-r372');
-node.textContent=`${name} · ${fmt(value)} ${countWord(value)}`;
+node.textContent=marker.dataset.scope==='reference'?`${name} · история проекта`:`${name} · ${fmt(value)} ${countWord(value)}`;
 node.hidden=false;
 node.classList.remove('is-hiding-r372');
 requestAnimationFrame(()=>node.classList.add('is-visible-r372'));
