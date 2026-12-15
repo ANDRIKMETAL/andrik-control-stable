@@ -5,7 +5,7 @@ window.__ANDRIK_PLANET_MAP_TRANSITION_R450__=true;
 const K_RECT='andrik-portal-globe-rect-r450';
 const K_OPEN='andrik-portal-map-open-r450';
 const K_RETURN='andrik-portal-return-r450';
-const MAP_URL='/assets/andrik-world-relief-20261215.svg?v=relief-dock-2';
+const MAP_URL='/assets/andrik-world-relief-mercator-20261215.svg?v=1';
 const MAP_NAV_URL='/analytics-admin.html?page=map&source=admin-globe&v=map-fast-20261215';
 const now=()=>Date.now();
 const wait=ms=>new Promise(r=>setTimeout(r,ms));

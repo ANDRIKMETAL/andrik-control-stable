@@ -32,6 +32,8 @@ const text=String(sourceAuthText?.textContent||'Проверяем доступ�
 if(mirrorText)mirrorText.textContent=text;
 const ok=/подтвержд|доступ разреш|подключен/i.test(text)&&!/провер|ошиб|нет доступа|требует/i.test(text);
 mirrorAuth?.classList.toggle('is-ok',ok);
+const error=!ok&&/ключ не принят|ошиб|нет доступа|требует|не авториз|сервер отвечает медленно/i.test(text);
+mirrorAuth?.classList.toggle('is-access-error',error);
 }
 const authObserver=new MutationObserver(syncAuth);
 if(sourceAuth){

@@ -31,7 +31,7 @@
 }
 .andrik-map-portal-map-r450{
   position:absolute;inset:-1px;z-index:4;border-radius:50%;overflow:hidden;
-  background:#06141d url('/assets/andrik-world-relief-20261215.svg?v=relief-dock-2') center/cover no-repeat;
+  background:#06141d url('/assets/andrik-world-relief-mercator-20261215.svg?v=1') center/cover no-repeat;
   opacity:0;transform:scale(1.05);will-change:opacity,transform;backface-visibility:hidden;
 }
 .andrik-map-portal-flare-r450{
