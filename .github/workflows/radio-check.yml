@@ -1,4 +1,4 @@
-name: ANDRIK Radio - install R1640 selectable rotation
+name: ANDRIK Radio - install R1640 preserving local agent
 on:
   push:
     branches: [main]
