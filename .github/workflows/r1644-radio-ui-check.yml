@@ -1,0 +1,61 @@
+name: ANDRIK Radio - verify hybrid menu R1644
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/r1644-radio-ui-check.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+      - name: Validate markup and preserved controls
+        run: |
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          import subprocess,re,collections
+          current=Path('radio-control-admin.html').read_text()
+          previous=subprocess.check_output(['git','show','54d6e1da8b4fcd1b516f6100d233a63fe410b137^:radio-control-admin.html'],text=True)
+          class Inspect(HTMLParser):
+              def __init__(self):
+                  super().__init__();self.ids=[];self.forms={};self.stack=[];self.main=False
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if 'id' in a:self.ids.append(a['id'])
+                  if tag in ('button','input','select','textarea') and 'id' in a:self.forms[a['id']]=(tag,{k:v for k,v in a.items() if k not in ('style','class')})
+                  if tag=='main':self.main=True
+                  if self.main and tag in ('main','section','details','nav'):self.stack.append(tag)
+              def handle_endtag(self,tag):
+                  if self.main and tag in ('main','section','details','nav'):
+                      assert self.stack and self.stack[-1]==tag,(tag,self.stack)
+                      self.stack.pop()
+                  if tag=='main':self.main=False
+          a=Inspect();a.feed(previous);b=Inspect();b.feed(current)
+          assert not b.stack
+          assert set(a.ids)<=set(b.ids)
+          assert not [k for k,v in collections.Counter(b.ids).items() if v>collections.Counter(a.ids)[k] and v>1]
+          assert a.forms==b.forms, 'Form control attributes changed'
+          pattern=r'<script\b[^>]*>[\s\S]*?</script>'
+          assert re.findall(pattern,previous)==re.findall(pattern,current)
+          assert all(x in b.ids for x in ('rh-streams','rh-controls','rh-media','rh-service'))
+          print('MARKUP_VERIFIED',len(a.ids),'original ids',len(a.forms),'form controls, all scripts unchanged')
+          PY
+      - name: Check published Control page
+        run: |
+          python3 - <<'PY'
+          import urllib.request,urllib.error,time
+          for host in ('https://control.andrikmetal.com','https://andrikmetal.com'):
+              try:
+                  request=urllib.request.Request(host+'/radio-control-admin.html?v=r1644-'+str(int(time.time())),headers={'Cache-Control':'no-cache','User-Agent':'ANDRIK-R1644-verify'})
+                  with urllib.request.urlopen(request,timeout=12) as r:
+                      body=r.read(2000000).decode('utf-8','replace')
+                      print('PUBLICATION',host,'HTTP',r.status,'hybrid marker', 'radio-hybrid-r1644-css' in body,flush=True)
+              except urllib.error.HTTPError as e:print('PUBLICATION',host,'HTTP',e.code,flush=True)
+              except Exception as e:print('PUBLICATION',host,type(e).__name__,flush=True)
+          PY
