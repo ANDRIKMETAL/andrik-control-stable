@@ -1,0 +1,107 @@
+name: ANDRIK VPS - read-only clip cache audit
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/vps-clip-audit-20261215.yml
+permissions:
+  contents: read
+concurrency:
+  group: andrik-radio-production
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Configure existing verified SSH connection
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do test -n "${!v}" || exit 1; done
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
+      - name: Read current catalogue, radio state and allocated cache sizes
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' <<'PY'
+          import os, stat, time, re, hashlib, json, shutil, unicodedata
+          from pathlib import Path
+          from urllib.request import urlopen, Request
+          def log(label, value):
+              print(label,json.dumps(value,ensure_ascii=False),flush=True)
+          def fetch(url):
+              with urlopen(Request(url,headers={'User-Agent':'ANDRIK-Radio-R918-All-Clips'}),timeout=20) as r:
+                  return json.load(r)
+          s=fetch('http://127.0.0.1:8080/status')
+          m=s['runtimeMetricsR1160K']
+          audit=m['rotationAudit']
+          log('LIVE',{'version':s.get('version'),'healthy':s.get('transportHealthy'),'publisher':m.get('publisherPid'),'clips':audit.get('clips'),'film':audit.get('film'),'preparation':audit.get('preparation')})
+          pid=m.get('nodePid')
+          env={}
+          if pid and str(pid).isdigit():
+              for x in Path('/proc',str(pid),'environ').read_bytes().split(b'\0'):
+                  k,sep,v=x.partition(b'=')
+                  if sep and k in (b'RADIO_CACHE_DIR',b'RADIO_CLIPS_URL_R691',b'JOY_OF_BEING_CLIP_URL',b'YA_EST_CLIP_URL_R724',b'JOY_OF_BEING_CLIP_ENABLED'):
+                      env[k.decode()]=v.decode()
+          root=Path(env.get('RADIO_CACHE_DIR','/var/cache/andrik-radio-r622'))/'clips'
+          joy=env.get('JOY_OF_BEING_CLIP_URL','https://music.andrikmetal.com/clips/joy-of-being-official-2026.mp4')
+          ya=env.get('YA_EST_CLIP_URL_R724','https://music.andrikmetal.com/clips/ya-est-official-2026.mp4')
+          url=env.get('RADIO_CLIPS_URL_R691','https://andrikmetal.com/api/music/radio-clips-r691')
+          data=fetch(url+('&' if '?' in url else '?')+'ts='+str(int(time.time()*1000)))
+          if not isinstance(data.get('clips'),list): raise RuntimeError('Invalid catalogue')
+          builtin=[{'key':'clips/ya-est-official-2026.mp4','title':'Я ЕСТЬ','url':ya}]
+          if env.get('JOY_OF_BEING_CLIP_ENABLED','1').strip()!='0':
+              builtin.insert(0,{'key':'clips/joy-of-being-official-2026.mp4','title':'JOY OF BEING','url':joy})
+          if isinstance(data.get('builtIn'),list):
+              allowed={x.get('key') for x in data['builtIn']}
+              builtin=[x for x in builtin if x['key'] in allowed]
+          dynamic=[x for x in data['clips'] if re.search(r'^https://',str(x.get('url','')),re.I) and re.search(r'\.mp4(?:$|\?)',str(x.get('url','')),re.I)]
+          def stem(x):
+              u=x.get('url','')
+              if u==joy:return 'joy-of-being-official-2026'
+              b=re.sub(r'\.mp4$','',str(x.get('key') or x.get('title') or 'clip').split('/')[-1],flags=re.I)
+              b=re.sub(r'[^a-zA-Z0-9_-]+','-',unicodedata.normalize('NFKD',b))
+              b=re.sub('-+','-',b).strip('-')[:56] or 'clip'
+              return b+'-'+hashlib.sha1(str(u or x.get('key') or x.get('title') or b).encode()).hexdigest()[:10]
+          expected={}
+          seen=set()
+          for x in builtin+dynamic:
+              if x['url'] in seen: continue
+              seen.add(x['url'])
+              k=stem(x)
+              expected[k]=x.get('title') or x.get('name') or x.get('key')
+              log('CATALOGUE',{'title':expected[k],'key':x.get('key'),'stem':k,'size':x.get('sizeBytes',x.get('bytes',x.get('size'))),'bumper':x.get('bumperSlot'),'special30':x.get('special30min'),'special60':x.get('special60min')})
+          opened=set()
+          for p in Path('/proc').iterdir():
+              if not p.name.isdigit():continue
+              try:
+                  for f in (p/'fd').iterdir():
+                      try:
+                          t=f.stat();opened.add((t.st_dev,t.st_ino))
+                      except OSError:pass
+              except OSError:pass
+          total=0;unknown=0;inodes=set();unknown_inodes=set()
+          for p in sorted(root.iterdir()):
+              t=p.lstat()
+              if not stat.S_ISREG(t.st_mode):
+                  log('OTHER',{'file':p.name,'type':stat.S_IFMT(t.st_mode)});continue
+              inode=(t.st_dev,t.st_ino)
+              alloc=t.st_blocks*512
+              if inode not in inodes:total+=alloc;inodes.add(inode)
+              k=next((x for x in sorted(expected,key=len,reverse=True) if p.name==x+'.mp4' or p.name.startswith(x+'.')),None)
+              kind='catalogue' if k else ('retired-film' if 'awakening' in p.name.lower() else 'unmatched')
+              if not k and inode not in unknown_inodes:unknown+=alloc;unknown_inodes.add(inode)
+              log('FILE',{'file':p.name,'kind':kind,'title':expected.get(k),'bytes':t.st_size,'allocated':alloc,'inode':t.st_ino,'links':t.st_nlink,'open':inode in opened,'mtime':time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime(t.st_mtime))})
+          log('SUMMARY',{'catalogue_count':len(expected),'allocated':total,'unmatched_including_film':unknown,'disk_free':shutil.disk_usage('/').free,'read_only':True})
+          PY
