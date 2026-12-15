@@ -6,7 +6,6 @@ import os
 import pathlib
 import shutil
 import stat
-import subprocess
 import sys
 import tempfile
 
@@ -38,7 +37,7 @@ def main():
     original = TARGET.read_text(encoding="utf-8")
     candidate = original
     for old, new in EDITS:
-        if candidate.count(new) == 1 and candidate.count(old) == 0:
+        if candidate.count(new) == 1:
             continue
         if candidate.count(old) != 1:
             raise SystemExit("Installed WATCH differs from expected anchors; no changes made.")
