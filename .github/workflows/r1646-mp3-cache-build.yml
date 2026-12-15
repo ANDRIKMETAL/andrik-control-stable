@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/r1646-mp3-cache-build.yml
+      - ops/radio/build-mp3-cache-r1646.py
   workflow_dispatch:
 permissions:
   contents: read
