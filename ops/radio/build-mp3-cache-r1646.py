@@ -116,12 +116,16 @@ fd,tmp=tempfile.mkstemp(prefix='.'+name+'.part-',dir=directory)
 h=hashlib.sha256();n=0
 try:
  with os.fdopen(fd,'wb') as f:
-  while True:
-   b=sys.stdin.buffer.read(1024*1024)
-   if not b:break
-   n+=len(b)
-   if n>META['outputSize']:raise RuntimeError('oversize')
-   h.update(b);f.write(b)
+  stage=Path(STAGE)
+  assert stage.parent==Path('/tmp') and stage.name.startswith('andrik-r1646-') and not stage.is_symlink()
+  with stage.open('rb') as source:
+   assert stat.S_ISREG(os.fstat(source.fileno()).st_mode)
+   while True:
+    b=source.read(1024*1024)
+    if not b:break
+    n+=len(b)
+    if n>META['outputSize']:raise RuntimeError('oversize')
+    h.update(b);f.write(b)
   f.flush();os.fsync(f.fileno());os.fchmod(f.fileno(),0o644)
  assert n==META['outputSize'] and h.hexdigest()==META['outputSha256']
  valid()
@@ -134,17 +138,19 @@ try:
  print('CACHE_STAGED',name,n,flush=True)
 finally:Path(tmp).unlink(missing_ok=True)
 '''
-    # sudo policy already permits Python -I - --apply, so use a small Python
-    # bootstrap plus base64 segments with each payload encoded into a single script.
-    # CI runs no live FFmpeg; the VPS only receives and validates the bytes.
+    # Use the same authorized sudo command as the existing VPS maintenance tasks.
+    # Transfer to a random, private file as the SSH user, then verify as root.
     import shlex
     meta['cacheName']=name
-    # Keep bytes out of workflow logs; remote Python parses a data literal from its stdin script.
-    # Limit runner and VPS memory: use gzip-free raw streaming via python -c where allowed.
-    cmd='sudo -n /usr/bin/python3 -I -c '+shlex.quote('META='+repr(meta)+'\nSLOT='+repr(slot)+'\n'+receiver)
-    args=ssh[:-1]+[cmd]
-    with open(path,'rb') as f:
-        subprocess.run(args,stdin=f,check=True,timeout=180)
+    stage=subprocess.check_output(ssh[:-1]+['umask 077; mktemp /tmp/andrik-r1646-XXXXXXXXXXXX'],timeout=20).decode().strip()
+    if not re.fullmatch(r'/tmp/andrik-r1646-[A-Za-z0-9]+',stage):raise RuntimeError('Unexpected staging path')
+    try:
+        with open(path,'rb') as f:
+            subprocess.run(ssh[:-1]+['umask 077; cat > '+shlex.quote(stage)],stdin=f,check=True,timeout=180)
+        receipt=remote('META='+repr(meta)+'\nSLOT='+repr(slot)+'\nSTAGE='+repr(stage)+'\n'+receiver)
+        print(receipt.decode().strip(),flush=True)
+    finally:
+        subprocess.run(ssh[:-1]+['rm -f -- '+shlex.quote(stage)],check=False,timeout=20)
 with tempfile.TemporaryDirectory() as d:
     p=Path(d);png=p/'ticker.png';download(info['ticker'],ROOT,png)
     width=int.from_bytes(png.read_bytes()[16:20],'big')
