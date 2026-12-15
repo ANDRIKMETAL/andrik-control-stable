@@ -55,4 +55,40 @@ async function checks(){
   clipLibrary=[];queue=rebalanceClipRotationR905(buildQueue());
   assert(queue.length&&queue.every(x=>x.type==='track'));
   console.log('Rotation (800 items), catalogue removal and disabled film passed');
+  for(const mix of [{mp3:2,clips:2},{mp3:1,clips:5},{mp3:10,clips:1},{mp3:1,clips:1}]){
+    rotationActiveR1640=mix;tracksSinceVideo=0;clipsInBlockR1640=0;
+    library=Array.from({length:37},(_,i)=>({type:'track',title:'Song '+i,url:'https://example.com/'+i+'.mp3'}));
+    clipLibrary=Array.from({length:7},(_,i)=>clip(i));
+    clipBagR1451=[];clipKnownIdsR1456=new Set();playedCycleSongsR1456.clear();
+    recentTrackIdsR726.length=0;recentSongKeysR1451.length=0;lastSongKeyR1451='';lastClipIdentityR726='';
+    queue=[];queueIndex=0;
+    const tracksSeen=new Set(),clipsSeen=new Set();
+    for(let i=0;i<300;i++){
+      if(queueIndex>=queue.length){queue=rebalanceClipRotationR905(buildQueue());queueIndex=0;}
+      sanitizeBoundaryQueueR1469();fixAdjacentSongsR1451(queue,queueIndex);
+      const item=queue[queueIndex++],expected=i%(mix.mp3+mix.clips)<mix.mp3?'track':'clip';
+      assert.equal(item?.type,expected,JSON.stringify(mix)+' position '+i);
+      const bag=item.type==='clip'?clipsSeen:tracksSeen;
+      assert(!bag.has(item.title),'Repeated '+item.title);
+      bag.add(item.title);
+      if(bag.size===(item.type==='clip'?7:37))bag.clear();
+      if(item.type==='clip'){rememberSongR1451(item);commitPlayedClipR1456(item);}else rememberTrackR726(item);
+    }
+  }
+  assert(validRotationMixR1640({mp3:1,clips:5}));
+  assert(!validRotationMixR1640({mp3:0,clips:1}));
+  assert(!validRotationMixR1640({mp3:2,clips:6}));
+  assert(!validRotationMixR1640({mp3:3.5,clips:1}));
+  const requested={mp3:3,clips:2};
+  rotationActiveR1640={mp3:1,clips:1};tracksSinceVideo=0;clipsInBlockR1640=0;
+  playedCycleSongsR1456.clear();clipBagR1451=[];clipKnownIdsR1456=new Set();
+  const announced=library[3],manual={...library[4],__manualPriorityNextR1155:true};
+  queue=[announced,manual];queueIndex=0;
+  const readDesired=desiredRotationMixR1640;desiredRotationMixR1640=()=>requested;
+  assert.equal(applyRotationAtBoundaryR1640(),true);
+  assert.deepEqual(rotationActiveR1640,requested);
+  assert.equal(queue[0],announced);assert.equal(queue[1],manual);
+  assert.equal(applyRotationAtBoundaryR1640(),false);
+  desiredRotationMixR1640=readDesired;
+  console.log('R1640: 1200 additional cadence/no-repeat checks and boundary owner picks passed');
 }

@@ -1,0 +1,28 @@
+name: ANDRIK R1640 rotation tests (no production deployment)
+on:
+  push:
+    branches: [fix/r1640-selectable-rotation-20261215, main]
+    paths:
+      - .github/workflows/r1640-rotation-test.yml
+      - ops/radio/server.mjs
+      - ops/radio/test-rotation.mjs
+      - radio247/vm-lite/andrik-radio-web-agent-r803.mjs
+      - assets/radio-rotation-r1640.js
+      - _worker.js
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate code and regression tests (no SSH)
+        run: |
+          set -euo pipefail
+          node --input-type=module --check < _worker.js
+          node --check ops/radio/server.mjs
+          node --check radio247/vm-lite/andrik-radio-web-agent-r803.mjs
+          node --check assets/radio-rotation-r1640.js
+          node --test .github/tests/awakening.cjs .github/tests/r1633.cjs .github/tests/r1639.cjs
+          node ops/radio/test-rotation.mjs
