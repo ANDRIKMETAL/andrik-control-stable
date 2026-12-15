@@ -84,7 +84,7 @@
     document.querySelectorAll('[data-audience-zoom="out"]').forEach(button => { button.disabled = span.width >= ctx.length; });
   }
   function axes(ctx, span, width, height, values) {
-    const left = 40, right = 24, top = 36, bottom = 48, plotW = width - left - right, plotH = height - top - bottom;
+    const left = 34, right = 15, top = 21, bottom = 38, plotW = width - left - right, plotH = height - top - bottom;
     const largest = Math.max(2, ...values), ideal = Math.ceil(largest / 4);
     const step = [1,2,5,10,20,50,100,200,500,1000,2000,5000].find(value => value >= ideal) || ideal;
     const max = Math.ceil(largest / step) * step;
@@ -92,12 +92,12 @@
     const tickStep = span.width <= 60 ? 10 : span.width <= 180 ? 30 : span.width <= 360 ? 60 : span.width <= 720 ? 120 : 240;
     const ticks = [span.start];
     for (let m = Math.ceil(span.start / tickStep) * tickStep; m < span.end; m += tickStep) {
-      if (x(m) - left >= 74 && width - right - x(m) >= 74 && x(m) - x(ticks[ticks.length - 1]) >= 74) ticks.push(m);
+      if (x(m) - left >= 57 && width - right - x(m) >= 57 && x(m) - x(ticks[ticks.length - 1]) >= 57) ticks.push(m);
     }
     ticks.push(span.end);
-    let markup = ticks.map((m, i) => `<line class="grid" x1="${x(m)}" y1="${top}" x2="${x(m)}" y2="${top+plotH}"/><text class="axis-text" x="${x(m)}" y="${height-24}" text-anchor="${i===0?'start':i===ticks.length-1?'end':'middle'}">${label(m, ctx, true)}</text>`).join('');
+    let markup = ticks.map((m, i) => `<line class="grid" x1="${x(m)}" y1="${top}" x2="${x(m)}" y2="${top+plotH}"/><text class="axis-text" x="${x(m)}" y="${height-18}" text-anchor="${i===0?'start':i===ticks.length-1?'end':'middle'}">${label(m, ctx, true)}</text>`).join('');
     for (let value = 0; value <= max; value += step) markup += `<line class="grid" x1="${left}" y1="${y(value)}" x2="${width-right}" y2="${y(value)}"/><text class="axis-text axis-y" x="${left-6}" y="${y(value)+4}" text-anchor="end">${number(value)}</text>`;
-    markup += `<path class="axis-line" fill="none" d="M ${left} ${top} V ${top+plotH} H ${width-right}"/><text class="axis-caption" x="${width-right}" y="${height-5}" text-anchor="end">Время · Bratislava</text>`;
+    markup += `<path class="axis-line" fill="none" d="M ${left} ${top} V ${top+plotH} H ${width-right}"/><text class="axis-caption" x="${width-right}" y="${height-3}" text-anchor="end">Братислава</text>`;
     return {left,right,top,bottom,plotW,plotH,x,y,max,markup};
   }
   function bucketSize(span) { return span.width <= 60 ? 5 : span.width <= 180 ? 10 : span.width <= 360 ? 15 : span.width <= 720 ? 30 : 60; }
@@ -132,52 +132,71 @@
         kind==='viewers'&&!ctx.points.some(p=>p.online!=null)?'YouTube пока не сообщает число зрителей онлайн. График просмотров LIVE ниже доступен независимо.':kind==='views'?'YouTube пока не вернул viewCount для этого интервала.':'Пока нет двух замеров для вычисления прироста. Общий счётчик LIVE смотри на следующем графике.';
       container.innerHTML='<div class="r1156-chart-empty">'+esc(message)+'</div>';return;
     }
-    const width = Math.max(260, Math.round(container.getBoundingClientRect().width || 360));
-    const height = expanded ? Math.max(185, Math.min(560, window.innerHeight - 265)) : Math.max(280, Math.min(380, Math.round(width * .52)));
-    const a = axes(ctx, span, width, height, values), suffix = `${kind}-${expanded?'large':'inline'}`, gradient = `r1483Gradient-${suffix}`, clip = `r1483Clip-${suffix}`;
-    const depth=6, floor=a.top+a.plotH;
-    let annotation='', note='';
-    let plot = '', definitions = `<clipPath id="${clip}"><rect x="${a.left}" y="${a.top-14}" width="${a.plotW+depth}" height="${a.plotH+15}"/></clipPath>`;
-    if (kind === 'viewers' || kind === 'views') {
-      const tone=kind==='views'?'#65d8f4':'#ff657d';
-      definitions += `<linearGradient id="${gradient}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${tone}" stop-opacity=".35"/><stop offset="100%" stop-color="${tone}" stop-opacity=".025"/></linearGradient>`;
-      const segments = []; let segment = [], previousPoint = null;
-      for (const point of points) {
-        const value = kind==='views'?point.views:point.online;
-        const gap = previousPoint && (point.minute - previousPoint.minute > 10 || point.videoId !== previousPoint.videoId || (kind==='views'?previousPoint.views:previousPoint.online) == null);
-        if (value == null || gap) { if (segment.length) segments.push(segment); segment = []; }
-        if (value != null) segment.push(point);
-        previousPoint = point;
+    const width = Math.max(240, Math.round(container.getBoundingClientRect().width || 360));
+    const height = expanded ? Math.max(225, Math.min(560, window.innerHeight - 265)) : Math.max(225, Math.min(345, Math.round(width * .68)));
+    const a = axes(ctx, span, width, height, values), suffix = kind+'-'+(expanded?'large':'inline'), gradient = 'audienceFill-'+suffix, clip = 'audienceClip-'+suffix;
+    const floor=a.top+a.plotH, tone=kind==='views'?'#65d8f4':kind==='launches'?'#f8ce70':'#ff657d';
+    const valueOf=p=>kind==='views'?p.views:p.online;
+    let plot='', annotation='', note='', headline='';
+    let definitions='<clipPath id="'+clip+'"><rect x="'+a.left+'" y="'+(a.top-9)+'" width="'+a.plotW+'" height="'+(a.plotH+13)+'"/></clipPath><linearGradient id="'+gradient+'" x1="0" y1="0" x2="0" y2="1"><stop stop-color="'+tone+'" stop-opacity="'+(kind==='launches'?1:.22)+'"/><stop offset="100%" stop-color="'+tone+'" stop-opacity="'+(kind==='launches'?.55:.015)+'"/></linearGradient>';
+    const elapsed=isToday()?Math.max(0,Math.min(ctx.length,(Date.now()-ctx.start)/60000)):ctx.length;
+    const futureX=a.x(Math.max(span.start,elapsed));
+    const future=isToday()&&elapsed<span.end?'<rect class="audience-future" x="'+futureX+'" y="'+a.top+'" width="'+Math.max(0,a.x(span.end)-futureX)+'" height="'+a.plotH+'"/>'+((a.x(span.end)-futureX)>55?'<text class="audience-future-label" x="'+((futureX+a.x(span.end))/2)+'" y="'+(a.top+13)+'" text-anchor="middle">Впереди</text>':''):'';
+    if(kind==='viewers'||kind==='views'){
+      const segments=[];let segment=[],previousPoint=null;
+      for(const point of points){
+        const value=valueOf(point);
+        const gap=previousPoint&&(point.minute-previousPoint.minute>10||point.videoId!==previousPoint.videoId||valueOf(previousPoint)==null);
+        if(value==null||gap){if(segment.length)segments.push(segment);segment=[];}
+        if(value!=null)segment.push(point);
+        previousPoint=point;
       }
-      if (segment.length) segments.push(segment);
-      for (const group of segments) {
-        const line = group.map((point, i) => `${i?'L':'M'} ${a.x(point.minute).toFixed(2)} ${a.y(kind==='views'?point.views:point.online).toFixed(2)}`).join(' ');
-        if (group.length > 1) plot += `<path fill="url(#${gradient})" d="${line} L ${a.x(group[group.length-1].minute)} ${a.top+a.plotH} L ${a.x(group[0].minute)} ${a.top+a.plotH} Z"/>`;
+      if(segment.length)segments.push(segment);
+      const known=points.filter(p=>valueOf(p)!=null),last=known.at(-1),peak=known.reduce((best,p)=>!best||valueOf(p)>valueOf(best)?p:best,null);
+      for(const group of segments){
+        const line=group.map((p,i)=>(i?'L':'M')+' '+a.x(p.minute).toFixed(2)+' '+a.y(valueOf(p)).toFixed(2)).join(' ');
         if(group.length>1){
-          const rear=group.slice().reverse().map(point=>`L ${(a.x(point.minute)+depth).toFixed(2)} ${(a.y(kind==='views'?point.views:point.online)-depth).toFixed(2)}`).join(' ');
-          plot+=`<path class="r1642-line-depth" fill="${tone}" fill-opacity=".27" d="${line} ${rear} Z"/><path class="r1642-line-back" stroke="${tone}" transform="translate(${depth} ${-depth})" d="${line}"/>`;
+          plot+='<path fill="url(#'+gradient+')" d="'+line+' L '+a.x(group.at(-1).minute)+' '+floor+' L '+a.x(group[0].minute)+' '+floor+' Z"/>';
+          plot+='<path class="viewer-line" d="'+line+'"/>';
         }
-        plot += `<path class="viewer-line" d="${line}"/>`;
+        // Only isolated samples and actual value changes need a marker; do not clutter confirmed zero runs.
+        group.forEach((p,i)=>{
+          const val=valueOf(p);
+          if(p===last||p===peak)return;
+          if(group.length>1&&(val===0||i>0&&val===valueOf(group[i-1])))return;
+          plot+='<circle class="audience-sample'+(val===0?' is-zero':'')+'" cx="'+a.x(p.minute)+'" cy="'+a.y(val)+'" r="'+(val===0?1.5:2)+'"><title>'+esc(label(p.minute,ctx))+' · '+number(val)+'</title></circle>';
+        });
       }
-      const known = points.filter(point => (kind==='views'?point.views:point.online) != null);
-      const endpoints=new Set(segments.flatMap(group=>[group[0],group.at(-1)]));
-      plot += known.filter((point,index)=>endpoints.has(point)||index===0||index===known.length-1||((kind==='views'?point.views:point.online)!==(kind==='views'?known[index-1].views:known[index-1].online))).map((point, index, visible) => `<circle class="viewer-point${index===visible.length-1?' current':''}" cx="${a.x(point.minute)}" cy="${a.y(kind==='views'?point.views:point.online)}" r="${index===visible.length-1?4.8:2.1}"><title>${esc(Number.isFinite(point.at)?fullTimeFormatter.format(new Date(point.at)):point.minute)} · ${number(kind==='views'?point.views:point.online)} ${kind==='views'?'просмотров LIVE':'зр.'}</title></circle>`).join('');
-      const last=known.at(-1);
-      if(last){const value=kind==='views'?last.views:last.online,px=a.x(last.minute),py=a.y(value);annotation=`<text class="r1642-latest" x="${Math.min(width-20,Math.max(a.left+30,px))}" y="${Math.max(16,py-14)}" text-anchor="end">${number(value)}</text>`;if(known.length===1)note='В выбранном интервале только один замер.';else if(known.every(p=>(kind==='views'?p.views:p.online)===value))note='Все доступные замеры за выбранный период имеют одинаковое значение.';}
-      if (selected && selected.minute >= span.start && selected.minute <= span.end && (kind==='views'?selected.views:selected.online) != null) plot += `<line class="selected-line" x1="${a.x(selected.minute)}" y1="${a.top}" x2="${a.x(selected.minute)}" y2="${a.top+a.plotH}"/><circle class="selected-dot" cx="${a.x(selected.minute)}" cy="${a.y(kind==='views'?selected.views:selected.online)}" r="5"/>`;
-    } else {
-      definitions += `<linearGradient id="${gradient}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffe69d"/><stop offset="100%" stop-color="#d18722"/></linearGradient>`;
-      const {buckets,peak,total} = bucketsFor(ctx, span), max = peak??0;
-      if(total===0)note='За выбранный период новых просмотров API не зафиксировал. Нулевые замеры отмечены точками.';
-      for (const bucket of buckets) if(bucket.value===0){
-        plot+=`<circle class="r1642-zero" cx="${a.x((bucket.start+bucket.end)/2)}" cy="${floor-2}" r="2.3"><title>${label(bucket.start,ctx)}–${label(bucket.end,ctx,true)} · 0 новых просмотров</title></circle>`;
-      }else if (bucket.value > 0) {
-        const x = a.x(bucket.start) + 2, barWidth = Math.max(2, a.x(bucket.end) - a.x(bucket.start) - 5), y = a.y(bucket.value), center = x + barWidth / 2, d=Math.min(depth,barWidth*.55), right=x+barWidth;
-        plot += `<g class="r1642-bar"><title>${label(bucket.start,ctx)}–${label(bucket.end,ctx,true)} · +${number(bucket.value)}</title><path fill="#936023" d="M ${right} ${y} L ${right+d} ${y-d} L ${right+d} ${floor-d} L ${right} ${floor} Z"/><rect fill="url(#${gradient})" x="${x}" y="${y}" width="${barWidth}" height="${floor-y}"/><path fill="#fff0ad" d="M ${x} ${y} L ${x+d} ${y-d} L ${right+d} ${y-d} L ${right} ${y} Z"/></g>`;
-        if (buckets.length <= 15 || bucket.value === max) annotation += `<text class="launch-value" x="${center}" y="${Math.max(14,y-10)}" text-anchor="middle">+${number(bucket.value)}</text>`;
+      if(peak&&kind==='viewers'&&peak!==last&&valueOf(peak)>0){
+        plot+='<circle class="audience-peak" cx="'+a.x(peak.minute)+'" cy="'+a.y(valueOf(peak))+'" r="4"><title>Пик '+number(valueOf(peak))+' · '+label(peak.minute,ctx)+'</title></circle>';
       }
+      if(last){
+        const val=valueOf(last),px=a.x(last.minute),py=a.y(val);
+        plot+='<circle class="audience-last-halo" cx="'+px+'" cy="'+py+'" r="7"/><circle class="viewer-point current" cx="'+px+'" cy="'+py+'" r="4"><title>'+label(last.minute,ctx)+' · '+number(val)+'</title></circle>';
+        const labelX=Math.min(width-16,Math.max(a.left+8,px)),labelY=Math.max(14,py-10);
+        annotation='<text class="audience-latest" x="'+labelX+'" y="'+labelY+'" text-anchor="middle">'+number(val)+'</text>';
+        headline='<span>Последний <b>'+number(val)+'</b> · '+label(last.minute,ctx)+'</span>';
+        if(kind==='viewers'&&peak)headline+='<span>Пик <b>'+number(valueOf(peak))+'</b> · '+label(peak.minute,ctx)+'</span>';
+        if(known.length===1)note='В интервале только один замер.';
+      }
+      if(selected&&selected.minute>=span.start&&selected.minute<=span.end&&valueOf(selected)!=null)plot+='<line class="selected-line" x1="'+a.x(selected.minute)+'" y1="'+a.top+'" x2="'+a.x(selected.minute)+'" y2="'+floor+'"/><circle class="selected-dot" cx="'+a.x(selected.minute)+'" cy="'+a.y(valueOf(selected))+'" r="5"/>';
+    }else{
+      const {buckets,peak,total,size}=bucketsFor(ctx,span);
+      headline='<span>За интервал <b>'+number(total)+'</b></span><span>Шаг '+size+' мин</span>';
+      for(const bucket of buckets){
+        const center=a.x((bucket.start+bucket.end)/2);
+        if(bucket.value===0){
+          plot+='<circle class="audience-zero" cx="'+center+'" cy="'+(floor-1.5)+'" r="2"><title>'+label(bucket.start,ctx)+'–'+label(bucket.end,ctx,true)+' · 0 просмотров</title></circle>';
+        }else if(bucket.value>0){
+          const full=a.x(bucket.end)-a.x(bucket.start),barWidth=Math.max(2,Math.min(28,full*.67)),y=a.y(bucket.value);
+          plot+='<rect class="audience-bar" fill="url(#'+gradient+')" x="'+(center-barWidth/2)+'" y="'+y+'" width="'+barWidth+'" height="'+(floor-y)+'" rx="'+Math.min(3,barWidth/3)+'"><title>'+label(bucket.start,ctx)+'–'+label(bucket.end,ctx,true)+' · +'+number(bucket.value)+'</title></rect>';
+          if(buckets.length<=15||bucket.value===peak)annotation+='<text class="launch-value" x="'+center+'" y="'+Math.max(13,y-7)+'" text-anchor="middle">+'+number(bucket.value)+'</text>';
+        }
+      }
+      if(total===0)note='Новых просмотров в этом интервале не зафиксировано.';
     }
-    container.innerHTML = `<svg class="r1483-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${kind==='viewers'?'Одновременные зрители':kind==='views'?'Всего просмотров LIVE по YouTube API':'Новые просмотры'} · ${label(span.start,ctx)}–${label(span.end,ctx,true)}" tabindex="0" data-audience-svg="${kind}" data-plot-left="${a.left}" data-plot-width="${a.plotW}" data-svg-width="${width}"><defs>${definitions}</defs><g class="r1642-plot-depth" aria-hidden="true"><path d="M ${a.left} ${floor} L ${a.left+depth} ${floor-depth} H ${width-a.right+depth} L ${width-a.right} ${floor} Z"/><path d="M ${width-a.right} ${a.top} L ${width-a.right+depth} ${a.top-depth} V ${floor-depth} L ${width-a.right} ${floor} Z"/></g>${a.markup}<g clip-path="url(#${clip})">${plot}</g>${annotation}<rect class="sample-hit" x="${a.left}" y="${a.top}" width="${a.plotW}" height="${a.plotH}"/></svg>${note?`<p class="r1642-chart-note">${esc(note)}</p>`:''}`;
+    const previousReadout=container.querySelector('.audience-local-readout')?.textContent;
+    container.innerHTML='<div class="audience-plot-shell" style="--audience-tone:'+tone+'"><div class="audience-plot-summary">'+headline+'</div><svg class="r1483-chart audience-flat-chart" viewBox="0 0 '+width+' '+height+'" role="img" aria-label="'+(kind==='viewers'?'Одновременные зрители':kind==='views'?'Всего просмотров LIVE':'Новые просмотры')+' · '+label(span.start,ctx)+'–'+label(span.end,ctx,true)+'" tabindex="0" data-audience-svg="'+kind+'" data-plot-left="'+a.left+'" data-plot-width="'+a.plotW+'" data-svg-width="'+width+'"><defs>'+definitions+'</defs>'+future+a.markup+'<g clip-path="url(#'+clip+')">'+plot+'</g>'+annotation+'<rect class="sample-hit" x="'+a.left+'" y="'+a.top+'" width="'+a.plotW+'" height="'+a.plotH+'"/></svg><div class="audience-local-readout" aria-live="polite">'+esc(selected&&previousReadout?previousReadout:'Нажмите на график для точного значения')+'</div><div class="audience-plot-key"><span><i></i>'+(kind==='launches'?'Прирост API':kind==='views'?'Счётчик LIVE':'Замеры зрителей')+'</span><span>Пусто — нет данных</span></div></div>'+(note?'<p class="r1642-chart-note">'+esc(note)+'</p>':'');
   }
   function renderGraphs() {
     if (!data) return;
@@ -300,9 +319,12 @@
     const minute = span.start + (x-Number(svg.dataset.plotLeft))/Number(svg.dataset.plotWidth)*span.width;
     const points = ctx.points.filter(point => point.minute >= span.start && point.minute <= span.end && (svg.dataset.audienceSvg === 'viewers' ? point.online != null : svg.dataset.audienceSvg === 'views' ? point.views != null : true));
     if (x < Number(svg.dataset.plotLeft) || x > Number(svg.dataset.plotLeft)+Number(svg.dataset.plotWidth)) return;
+    const showLocal=message=>{const el=svg.closest('.audience-plot-shell')?.querySelector('.audience-local-readout');if(el)el.textContent=message;};
+    if(isToday()&&minute>(Date.now()-ctx.start)/60000){showLocal('Этот период ещё не наступил.');return;}
     if(svg.dataset.audienceSvg==='launches'){
       const bucket=bucketsFor(ctx,span).buckets.find(b=>minute>=b.start&&minute<b.end);
       const message=bucket?.value==null?'В этом интервале нет замеров прироста.':label(bucket.start,ctx)+'–'+label(bucket.end,ctx,true)+' → API +'+number(bucket.value);
+      showLocal(message);
       text('radioAudiencePointR1483',message);
       modal?.querySelectorAll('[data-audience-readout]').forEach(el=>{el.textContent=message;});
       return;
@@ -315,13 +337,14 @@
     text('radioAudiencePointR1483',message);
     modal?.querySelectorAll('[data-audience-readout]').forEach(el => { el.textContent = message; });
     // Keep the pointer's SVG in place: replacing it on every mousemove loses focus.
-    document.querySelectorAll('[data-audience-svg="viewers"]').forEach(plot => {
+    document.querySelectorAll('[data-audience-svg="viewers"],[data-audience-svg="views"]').forEach(plot => {
       plot.querySelectorAll('.selected-line,.selected-dot').forEach(el => el.remove());
-      if (selected.online == null) return;
+      const value=plot.dataset.audienceSvg==='views'?selected.views:selected.online;
+      if (value == null) return;
       const height = plot.viewBox.baseVal.height, width = plot.viewBox.baseVal.width;
-      const values = ctx.points.filter(point=>point.minute>=span.start&&point.minute<=span.end&&point.online!=null).map(point=>point.online);
+      const values = ctx.points.filter(point=>point.minute>=span.start&&point.minute<=span.end&&(plot.dataset.audienceSvg==='views'?point.views:point.online)!=null).map(point=>plot.dataset.audienceSvg==='views'?point.views:point.online);
       const a = axes(ctx,span,width,height,values), group = plot.querySelector('[clip-path]');
-      group?.insertAdjacentHTML('beforeend',`<line class="selected-line" x1="${a.x(selected.minute)}" y1="${a.top}" x2="${a.x(selected.minute)}" y2="${a.top+a.plotH}"/><circle class="selected-dot" cx="${a.x(selected.minute)}" cy="${a.y(selected.online)}" r="5"/>`);
+      group?.insertAdjacentHTML('beforeend',`<line class="selected-line" x1="${a.x(selected.minute)}" y1="${a.top}" x2="${a.x(selected.minute)}" y2="${a.top+a.plotH}"/><circle class="selected-dot" cx="${a.x(selected.minute)}" cy="${a.y(value)}" r="5"/>`);
     });
   }
   streamInput?.addEventListener('change',()=>{chosenVideoId=streamInput.value==='all'?'all':/^[A-Za-z0-9_-]{11}$/.test(streamInput.value)?streamInput.value:'';followLatest=true;selected=null;load(dateInput.value||'')});
