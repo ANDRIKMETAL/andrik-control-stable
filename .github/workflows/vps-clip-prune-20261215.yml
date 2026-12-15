@@ -1,0 +1,170 @@
+name: ANDRIK VPS - remove approved obsolete clip cache
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/vps-clip-prune-20261215.yml
+permissions:
+  contents: read
+concurrency:
+  group: andrik-radio-production
+  cancel-in-progress: false
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Configure existing verified SSH connection
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do test -n "${!v}" || exit 1; done
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
+      - name: Revalidate and delete only 153 approved obsolete cache files
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' <<'PY'
+          import os, stat, time, re, hashlib, json, shutil, unicodedata, fcntl
+          from pathlib import Path
+          from urllib.request import urlopen, Request
+          def log(label, value):
+              print(label,json.dumps(value,ensure_ascii=False),flush=True)
+          def fetch(url):
+              with urlopen(Request(url,headers={'User-Agent':'ANDRIK-Radio-R918-All-Clips'}),timeout=20) as r:
+                  return json.load(r)
+          if os.geteuid()!=0: raise RuntimeError('Root required')
+          lock=os.open('/run/lock/andrik-radio-deploy.lock',os.O_CREAT|os.O_WRONLY|os.O_NOFOLLOW,0o600)
+          fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+          s=fetch('http://127.0.0.1:8080/status')
+          m=s['runtimeMetricsR1160K']
+          audit=m['rotationAudit']
+          log('LIVE',{'version':s.get('version'),'healthy':s.get('transportHealthy'),'publisher':m.get('publisherPid'),'clips':audit.get('clips'),'film':audit.get('film'),'preparation':audit.get('preparation')})
+          pid=m.get('nodePid')
+          env={}
+          if pid and str(pid).isdigit():
+              for x in Path('/proc',str(pid),'environ').read_bytes().split(b'\0'):
+                  k,sep,v=x.partition(b'=')
+                  if sep and k in (b'RADIO_CACHE_DIR',b'RADIO_CLIPS_URL_R691',b'JOY_OF_BEING_CLIP_URL',b'YA_EST_CLIP_URL_R724',b'JOY_OF_BEING_CLIP_ENABLED'):
+                      env[k.decode()]=v.decode()
+          root=Path(env.get('RADIO_CACHE_DIR','/var/cache/andrik-radio-r622'))/'clips'
+          joy=env.get('JOY_OF_BEING_CLIP_URL','https://music.andrikmetal.com/clips/joy-of-being-official-2026.mp4')
+          ya=env.get('YA_EST_CLIP_URL_R724','https://music.andrikmetal.com/clips/ya-est-official-2026.mp4')
+          url=env.get('RADIO_CLIPS_URL_R691','https://andrikmetal.com/api/music/radio-clips-r691')
+          data=fetch(url+('&' if '?' in url else '?')+'ts='+str(int(time.time()*1000)))
+          if not isinstance(data.get('clips'),list): raise RuntimeError('Invalid catalogue')
+          builtin=[{'key':'clips/ya-est-official-2026.mp4','title':'Я ЕСТЬ','url':ya}]
+          if env.get('JOY_OF_BEING_CLIP_ENABLED','1').strip()!='0':
+              builtin.insert(0,{'key':'clips/joy-of-being-official-2026.mp4','title':'JOY OF BEING','url':joy})
+          if isinstance(data.get('builtIn'),list):
+              allowed={x.get('key') for x in data['builtIn']}
+              builtin=[x for x in builtin if x['key'] in allowed]
+          dynamic=[x for x in data['clips'] if re.search(r'^https://',str(x.get('url','')),re.I) and re.search(r'\.mp4(?:$|\?)',str(x.get('url','')),re.I)]
+          def stem(x):
+              u=x.get('url','')
+              if u==joy:return 'joy-of-being-official-2026'
+              b=re.sub(r'\.mp4$','',str(x.get('key') or x.get('title') or 'clip').split('/')[-1],flags=re.I)
+              b=re.sub(r'[^a-zA-Z0-9_-]+','-',unicodedata.normalize('NFKD',b))
+              b=re.sub('-+','-',b).strip('-')[:56] or 'clip'
+              return b+'-'+hashlib.sha1(str(u or x.get('key') or x.get('title') or b).encode()).hexdigest()[:10]
+          expected={}
+          seen=set()
+          for x in builtin+dynamic:
+              if x['url'] in seen: continue
+              seen.add(x['url'])
+              k=stem(x)
+              expected[k]=x.get('title') or x.get('name') or x.get('key')
+              log('CATALOGUE',{'title':expected[k],'key':x.get('key'),'stem':k,'size':x.get('sizeBytes',x.get('bytes',x.get('size'))),'bumper':x.get('bumperSlot'),'special30':x.get('special30min'),'special60':x.get('special60min')})
+          
+          planned=json.loads("[[\"1000381070-e2567a8b1a.mp4\",818290,221332779,1,\"2026-09-17T11:20:55Z\",221339648],[\"1000381070-e2567a8b1a.r787-ready.mp4\",851111,194898057,1,\"2026-09-17T17:06:28Z\",194899968],[\"1000381070-e2567a8b1a.r787-ready.mp4.ticker.txt\",851110,194,1,\"2026-09-17T17:01:18Z\",4096],[\"1000381070-e2567a8b1a.r787-ready.mp4.title.txt\",851108,38,1,\"2026-09-17T17:01:18Z\",4096],[\"1000381526-459dc2a968.mp4\",818301,279701393,1,\"2026-09-17T11:21:09Z\",279707648],[\"1000381526-459dc2a968.r787-ready.mp4\",851103,245429130,1,\"2026-09-17T16:47:21Z\",245432320],[\"1000381526-459dc2a968.r787-ready.mp4.ticker.txt\",851100,194,1,\"2026-09-17T16:38:27Z\",4096],[\"1000381526-459dc2a968.r787-ready.mp4.title.txt\",851096,38,1,\"2026-09-17T16:38:27Z\",4096],[\"andrik-clip-1788811005653-e652d9433f.mp4\",818293,263864441,1,\"2026-09-17T11:20:58Z\",263872512],[\"andrik-clip-1788811005653-e652d9433f.r787-ready.mp4\",790807,314131795,2,\"2026-12-06T15:09:26Z\",314138624],[\"andrik-clip-1788811005653-e652d9433f.r787-ready.mp4.avsync-r1637-zero\",790807,314131795,2,\"2026-12-06T15:09:26Z\",314138624],[\"andrik-clip-1788811005653-e652d9433f.r787-ready.mp4.avsync-r1637.json.restored-1797323500275613095\",818582,134,1,\"2026-12-15T08:00:15Z\",4096],[\"andrik-clip-1788811005653-e652d9433f.r787-ready.mp4.music-r1135-avsync-zero-pts\",851033,75,1,\"2026-12-06T15:09:27Z\",4096],[\"andrik-clip-1788811005653-e652d9433f.r787-ready.mp4.ticker-applied-r1436.txt\",819152,270,1,\"2026-12-06T15:09:27Z\",4096],[\"andrik-clip-1788811005653-e652d9433f.r787-ready.mp4.ticker.txt\",851026,236,1,\"2026-12-06T14:01:34Z\",4096],[\"andrik-clip-1788811005653-e652d9433f.r787-ready.mp4.title.txt\",851022,54,1,\"2026-12-06T14:01:34Z\",4096],[\"andrik-clip-1788839707491-862fca08ca.mp4\",818298,108804573,1,\"2026-09-17T11:20:40Z\",108810240],[\"andrik-clip-1788839707491-862fca08ca.r787-ready.mp4\",790810,164484498,2,\"2026-12-04T23:46:32Z\",164491264],[\"andrik-clip-1788839707491-862fca08ca.r787-ready.mp4.avsync-r1637-zero\",790810,164484498,2,\"2026-12-04T23:46:32Z\",164491264],[\"andrik-clip-1788839707491-862fca08ca.r787-ready.mp4.avsync-r1637.json.restored-1797323500282919354\",818584,134,1,\"2026-12-15T08:00:29Z\",4096],[\"andrik-clip-1788839707491-862fca08ca.r787-ready.mp4.music-r1135-avsync-zero-pts\",851037,75,1,\"2026-12-04T23:46:32Z\",4096],[\"andrik-clip-1788839707491-862fca08ca.r787-ready.mp4.ticker-applied-r1436.txt\",818375,270,1,\"2026-12-04T23:46:32Z\",4096],[\"andrik-clip-1788839707491-862fca08ca.r787-ready.mp4.ticker.txt\",818379,236,1,\"2026-12-04T23:11:13Z\",4096],[\"andrik-clip-1788839707491-862fca08ca.r787-ready.mp4.title.txt\",818329,44,1,\"2026-12-04T23:11:13Z\",4096],[\"andrik-clip-1789084482497-1279277816.mp4\",818299,288228823,1,\"2026-09-17T11:21:07Z\",288235520],[\"andrik-clip-1789084482497-1279277816.r787-ready.mp4\",851021,209714714,1,\"2026-09-17T14:24:55Z\",209715200],[\"andrik-clip-1789084482497-1279277816.r787-ready.mp4.ticker.txt\",850996,194,1,\"2026-09-17T14:12:42Z\",4096],[\"andrik-clip-1789084482497-1279277816.r787-ready.mp4.title.txt\",850994,44,1,\"2026-09-17T14:12:42Z\",4096],[\"andrik-clip-1789256350953-a78761d246.mp4\",818295,190638984,1,\"2026-09-17T11:20:53Z\",190644224],[\"andrik-clip-1789256350953-a78761d246.r787-ready.mp4\",850993,285976204,1,\"2026-09-17T13:44:24Z\",285978624],[\"andrik-clip-1789256350953-a78761d246.r787-ready.mp4.ticker.txt\",850992,194,1,\"2026-09-17T13:28:37Z\",4096],[\"andrik-clip-1789256350953-a78761d246.r787-ready.mp4.title.txt\",850989,52,1,\"2026-09-17T13:28:37Z\",4096],[\"andrik-clip-1789400757945-65e679f6c1.mp4\",818297,389084388,1,\"2026-09-17T11:21:18Z\",389091328],[\"andrik-clip-1789400757945-65e679f6c1.r787-ready.mp4\",850988,290545871,1,\"2026-09-17T13:28:36Z\",290553856],[\"andrik-clip-1789400757945-65e679f6c1.r787-ready.mp4.ticker.txt\",850987,194,1,\"2026-09-17T13:08:30Z\",4096],[\"andrik-clip-1789400757945-65e679f6c1.r787-ready.mp4.title.txt\",850977,58,1,\"2026-09-17T13:08:30Z\",4096],[\"andrik-clip-1789745730879-7ff313cf5c.mp4\",851008,449458826,1,\"2026-09-18T15:44:28Z\",449466368],[\"andrik-clip-1789745730879-7ff313cf5c.r787-ready.mp4\",851056,289332849,1,\"2026-09-18T16:09:25Z\",289337344],[\"andrik-clip-1789745730879-7ff313cf5c.r787-ready.mp4.ticker.txt\",851046,194,1,\"2026-09-18T15:52:11Z\",4096],[\"andrik-clip-1789745730879-7ff313cf5c.r787-ready.mp4.title.txt\",851045,59,1,\"2026-09-18T15:52:11Z\",4096],[\"andrik-clip-1789884401394-052dc8821a.mp4\",851215,450554358,1,\"2026-09-20T06:13:58Z\",450560000],[\"andrik-clip-1789884401394-052dc8821a.r787-ready.mp4\",790382,279469686,2,\"2026-11-27T08:36:36Z\",279474176],[\"andrik-clip-1789884401394-052dc8821a.r787-ready.mp4.avsync-r1637-zero\",790382,279469686,2,\"2026-11-27T08:36:36Z\",279474176],[\"andrik-clip-1789884401394-052dc8821a.r787-ready.mp4.avsync-r1637.json.restored-1797323500293829052\",818586,134,1,\"2026-12-15T08:00:53Z\",4096],[\"andrik-clip-1789884401394-052dc8821a.r787-ready.mp4.music-r1135-avsync-zero-pts\",851211,75,1,\"2026-11-27T08:36:37Z\",4096],[\"andrik-clip-1789884401394-052dc8821a.r787-ready.mp4.ticker-applied-r1436.txt\",816907,270,1,\"2026-11-27T08:36:37Z\",4096],[\"andrik-clip-1789884401394-052dc8821a.r787-ready.mp4.ticker.txt\",851218,236,1,\"2026-11-27T07:36:22Z\",4096],[\"andrik-clip-1789884401394-052dc8821a.r787-ready.mp4.title.txt\",851217,53,1,\"2026-11-27T07:36:22Z\",4096],[\"andrik-clip-1789935732676-807b09dc8e.mp4\",851260,409889690,1,\"2026-09-20T20:28:17Z\",409894912],[\"andrik-clip-1789935732676-807b09dc8e.r787-ready.mp4\",851312,251080020,2,\"2026-09-22T07:26:31Z\",251080704],[\"andrik-clip-1789935732676-807b09dc8e.r787-ready.mp4.avsync-r1637-zero\",851312,251080020,2,\"2026-09-22T07:26:31Z\",251080704],[\"andrik-clip-1789935732676-807b09dc8e.r787-ready.mp4.avsync-r1637.json.restored-1797323500305109387\",818589,134,1,\"2026-12-15T08:01:18Z\",4096],[\"andrik-clip-1789935732676-807b09dc8e.r787-ready.mp4.music-r1135-avsync-zero-pts\",851267,75,1,\"2026-09-22T07:26:31Z\",4096],[\"andrik-clip-1789935732676-807b09dc8e.r787-ready.mp4.ticker.txt\",851266,194,1,\"2026-09-22T07:17:07Z\",4096],[\"andrik-clip-1789935732676-807b09dc8e.r787-ready.mp4.title.txt\",851265,64,1,\"2026-09-22T07:17:07Z\",4096],[\"andrik-clip-1791488645298-e1db57e573.mp4\",819532,211444470,1,\"2026-10-08T19:48:47Z\",211451904],[\"andrik-clip-1791488645298-e1db57e573.r787-ready.mp4\",812118,158648422,2,\"2026-11-26T03:46:44Z\",158654464],[\"andrik-clip-1791488645298-e1db57e573.r787-ready.mp4.avsync-r1637-zero\",812118,158648422,2,\"2026-11-26T03:46:44Z\",158654464],[\"andrik-clip-1791488645298-e1db57e573.r787-ready.mp4.avsync-r1637.json.restored-1797323500313920179\",818588,134,1,\"2026-12-15T08:01:32Z\",4096],[\"andrik-clip-1791488645298-e1db57e573.r787-ready.mp4.music-r1135-avsync-zero-pts\",819550,75,1,\"2026-11-26T03:46:45Z\",4096],[\"andrik-clip-1791488645298-e1db57e573.r787-ready.mp4.ticker-applied-r1436.txt\",818349,270,1,\"2026-11-26T03:46:45Z\",4096],[\"andrik-clip-1791488645298-e1db57e573.r787-ready.mp4.ticker.txt\",819547,236,1,\"2026-11-26T03:12:39Z\",4096],[\"andrik-clip-1791488645298-e1db57e573.r787-ready.mp4.title.txt\",819546,49,1,\"2026-11-26T03:12:39Z\",4096],[\"andrik-clip-1791492225920-f2fbfde151.mp4\",819549,422239990,1,\"2026-10-08T20:48:29Z\",422244352],[\"andrik-clip-1791492225920-f2fbfde151.r787-ready.mp4\",790804,313951122,2,\"2026-11-25T22:02:27Z\",313958400],[\"andrik-clip-1791492225920-f2fbfde151.r787-ready.mp4.avsync-r1637-zero\",790804,313951122,2,\"2026-11-25T22:02:27Z\",313958400],[\"andrik-clip-1791492225920-f2fbfde151.r787-ready.mp4.avsync-r1637.json.restored-1797323500326300185\",818594,134,1,\"2026-12-15T08:01:57Z\",4096],[\"andrik-clip-1791492225920-f2fbfde151.r787-ready.mp4.music-r1135-avsync-zero-pts\",819558,75,1,\"2026-11-25T22:02:28Z\",4096],[\"andrik-clip-1791492225920-f2fbfde151.r787-ready.mp4.ticker-applied-r1436.txt\",818364,270,1,\"2026-11-25T22:02:28Z\",4096],[\"andrik-clip-1791492225920-f2fbfde151.r787-ready.mp4.ticker.txt\",819552,236,1,\"2026-11-25T20:54:37Z\",4096],[\"andrik-clip-1791492225920-f2fbfde151.r787-ready.mp4.title.txt\",819544,51,1,\"2026-11-25T20:54:37Z\",4096],[\"andrik-clip-1791492684749-46b6b54c15.mp4\",819542,288228823,1,\"2026-10-08T20:58:25Z\",288235520],[\"andrik-clip-1791492684749-46b6b54c15.r787-ready.mp4\",790805,209717081,2,\"2026-11-24T12:11:05Z\",209723392],[\"andrik-clip-1791492684749-46b6b54c15.r787-ready.mp4.avsync-r1637-zero\",790805,209717081,2,\"2026-11-24T12:11:05Z\",209723392],[\"andrik-clip-1791492684749-46b6b54c15.r787-ready.mp4.avsync-r1637.json.restored-1797323500342306095\",818579,134,1,\"2026-12-15T08:02:38Z\",4096],[\"andrik-clip-1791492684749-46b6b54c15.r787-ready.mp4.music-r1135-avsync-zero-pts\",819567,75,1,\"2026-11-24T12:11:05Z\",4096],[\"andrik-clip-1791492684749-46b6b54c15.r787-ready.mp4.ticker-applied-r1436.txt\",818353,270,1,\"2026-11-24T12:11:05Z\",4096],[\"andrik-clip-1791492684749-46b6b54c15.r787-ready.mp4.ticker.txt\",819565,236,1,\"2026-11-24T11:25:50Z\",4096],[\"andrik-clip-1791492684749-46b6b54c15.r787-ready.mp4.title.txt\",819564,44,1,\"2026-11-24T11:25:50Z\",4096],[\"andrik-clip-1791636078821-e0d4889e65.mp4\",819612,334552098,1,\"2026-10-10T12:48:09Z\",334557184],[\"andrik-clip-1791636078821-e0d4889e65.r787-ready.mp4\",819047,254453626,2,\"2026-11-23T03:35:29Z\",254459904],[\"andrik-clip-1791636078821-e0d4889e65.r787-ready.mp4.avsync-r1637-zero\",819047,254453626,2,\"2026-11-23T03:35:29Z\",254459904],[\"andrik-clip-1791636078821-e0d4889e65.r787-ready.mp4.avsync-r1637.json.restored-1797323500352759735\",818557,134,1,\"2026-12-15T08:03:01Z\",4096],[\"andrik-clip-1791636078821-e0d4889e65.r787-ready.mp4.music-r1135-avsync-zero-pts\",819625,75,1,\"2026-11-23T03:35:30Z\",4096],[\"andrik-clip-1791636078821-e0d4889e65.r787-ready.mp4.ticker-applied-r1436.txt\",790279,270,1,\"2026-11-23T03:35:30Z\",4096],[\"andrik-clip-1791636078821-e0d4889e65.r787-ready.mp4.ticker.txt\",819621,236,1,\"2026-11-23T02:40:34Z\",4096],[\"andrik-clip-1791636078821-e0d4889e65.r787-ready.mp4.title.txt\",819618,55,1,\"2026-11-23T02:40:34Z\",4096],[\"i-run-away-b6161c4c37.mp4\",818306,409638128,1,\"2026-09-17T11:21:17Z\",409645056],[\"i-run-away-b6161c4c37.r787-ready.mp4\",790381,304433156,1,\"2026-12-07T03:34:27Z\",304439296],[\"i-run-away-b6161c4c37.r787-ready.mp4.music-r1135-avsync-zero-pts\",851346,75,1,\"2026-12-07T03:34:29Z\",4096],[\"i-run-away-b6161c4c37.r787-ready.mp4.ticker-applied-r1436.txt\",819242,270,1,\"2026-12-07T03:34:29Z\",4096],[\"i-run-away-b6161c4c37.r787-ready.mp4.ticker.txt\",851345,236,1,\"2026-12-07T02:28:40Z\",4096],[\"i-run-away-b6161c4c37.r787-ready.mp4.title.txt\",851344,34,1,\"2026-12-07T02:28:40Z\",4096],[\"monument-to-the-great-void-02501d28e0.mp4\",818305,397847461,1,\"2026-09-17T11:21:12Z\",397852672],[\"monument-to-the-great-void-02501d28e0.r787-ready.mp4\",851330,297270049,1,\"2026-09-22T09:56:23Z\",297271296],[\"monument-to-the-great-void-02501d28e0.r787-ready.mp4.music-r1135-avsync-zero-pts\",851332,75,1,\"2026-09-22T09:56:23Z\",4096],[\"monument-to-the-great-void-02501d28e0.r787-ready.mp4.ticker.txt\",851329,194,1,\"2026-09-22T09:45:53Z\",4096],[\"monument-to-the-great-void-02501d28e0.r787-ready.mp4.title.txt\",851328,50,1,\"2026-09-22T09:45:53Z\",4096],[\"no-choice-80e0bdad73.mp4\",818296,336154331,1,\"2026-09-17T11:21:17Z\",336158720],[\"no-choice-80e0bdad73.r787-ready.mp4\",818374,288765864,1,\"2026-12-08T08:51:11Z\",288772096],[\"no-choice-80e0bdad73.r787-ready.mp4.music-r1135-avsync-zero-pts\",851102,75,1,\"2026-12-08T08:51:11Z\",4096],[\"no-choice-80e0bdad73.r787-ready.mp4.ticker-applied-r1436.txt\",819153,270,1,\"2026-12-08T08:51:11Z\",4096],[\"no-choice-80e0bdad73.r787-ready.mp4.ticker.txt\",851074,236,1,\"2026-12-08T07:48:54Z\",4096],[\"no-choice-80e0bdad73.r787-ready.mp4.title.txt\",851071,33,1,\"2026-12-08T07:48:54Z\",4096],[\"radio-bumper-1-256d532243.mp4\",818294,3882369,1,\"2026-09-17T11:20:10Z\",3883008],[\"radio-bumper-1-256d532243.r787-ready.mp4\",818314,6058194,1,\"2026-09-17T11:21:26Z\",6062080],[\"radio-bumper-1-256d532243.r787-ready.mp4.station-r917b-avsync-zero-pts\",818309,70,1,\"2026-09-17T11:21:28Z\",4096],[\"radio-bumper-1-256d532243.r787-ready.mp4.ticker.txt\",818311,194,1,\"2026-09-17T11:20:18Z\",4096],[\"radio-bumper-1-256d532243.r787-ready.mp4.title.txt\",818303,18,1,\"2026-09-17T11:20:18Z\",4096],[\"radio-bumper-2-09edb76139.mp4\",818291,7234752,1,\"2026-09-17T11:20:11Z\",7237632],[\"radio-bumper-2-09edb76139.r787-ready.mp4\",818321,7070041,1,\"2026-09-17T11:24:02Z\",7073792],[\"radio-bumper-2-09edb76139.r787-ready.mp4.station-r917b-avsync-zero-pts\",818322,70,1,\"2026-09-17T11:24:03Z\",4096],[\"radio-bumper-2-09edb76139.r787-ready.mp4.ticker.txt\",818320,194,1,\"2026-09-17T11:22:56Z\",4096],[\"radio-bumper-2-09edb76139.r787-ready.mp4.title.txt\",818319,18,1,\"2026-09-17T11:22:56Z\",4096],[\"radio-bumper-2-c2dd89cb55.mp4\",851259,2423327,1,\"2026-09-20T20:27:52Z\",2424832],[\"radio-bumper-2-c2dd89cb55.r787-ready.mp4\",851263,4334240,1,\"2026-09-20T20:28:45Z\",4337664],[\"radio-bumper-2-c2dd89cb55.r787-ready.mp4.station-r917b-avsync-zero-pts\",851264,70,1,\"2026-09-20T20:28:46Z\",4096],[\"radio-bumper-2-c2dd89cb55.r787-ready.mp4.ticker.txt\",851262,194,1,\"2026-09-20T20:28:02Z\",4096],[\"radio-bumper-2-c2dd89cb55.r787-ready.mp4.title.txt\",851261,18,1,\"2026-09-20T20:28:02Z\",4096],[\"radio-bumper-3-d4f28b8341.mp4\",818292,9024932,1,\"2026-09-17T11:20:11Z\",9027584],[\"radio-bumper-3-d4f28b8341.r787-ready.mp4\",818325,7057536,1,\"2026-09-17T11:24:36Z\",7061504],[\"radio-bumper-3-d4f28b8341.r787-ready.mp4.station-r917b-avsync-zero-pts\",818326,70,1,\"2026-09-17T11:24:37Z\",4096],[\"radio-bumper-3-d4f28b8341.r787-ready.mp4.ticker.txt\",818324,194,1,\"2026-09-17T11:24:08Z\",4096],[\"radio-bumper-3-d4f28b8341.r787-ready.mp4.title.txt\",818323,18,1,\"2026-09-17T11:24:08Z\",4096],[\"radio-special-30min-07894d2431.mp4\",818289,8532546,1,\"2026-09-17T11:20:10Z\",8536064],[\"radio-special-30min-07894d2431.r787-ready.mp4\",818317,6846292,1,\"2026-09-17T11:22:50Z\",6848512],[\"radio-special-30min-07894d2431.r787-ready.mp4.station-r917b-avsync-zero-pts\",818318,70,1,\"2026-09-17T11:22:51Z\",4096],[\"radio-special-30min-07894d2431.r787-ready.mp4.ticker.txt\",818316,194,1,\"2026-09-17T11:21:34Z\",4096],[\"radio-special-30min-07894d2431.r787-ready.mp4.title.txt\",818315,18,1,\"2026-09-17T11:21:34Z\",4096],[\"radio-special-60min-0602805dc5.mp4\",818256,5444058,1,\"2026-09-23T07:05:43Z\",5447680],[\"radio-special-60min-0602805dc5.r787-ready.mp4\",818260,5850693,1,\"2026-09-23T07:06:00Z\",5853184],[\"radio-special-60min-0602805dc5.r787-ready.mp4.station-r917b-avsync-zero-pts\",818261,70,1,\"2026-09-23T07:06:02Z\",4096],[\"radio-special-60min-0602805dc5.r787-ready.mp4.ticker.txt\",818259,194,1,\"2026-09-23T07:05:47Z\",4096],[\"radio-special-60min-0602805dc5.r787-ready.mp4.title.txt\",818258,18,1,\"2026-09-23T07:05:47Z\",4096],[\"radio-special-60min-35e4a2343e.mp4\",818288,70144500,1,\"2026-09-17T11:20:28Z\",70148096],[\"radio-special-60min-35e4a2343e.r787-ready.mp4\",851112,37981383,1,\"2026-09-17T17:07:21Z\",37982208],[\"radio-special-60min-35e4a2343e.r787-ready.mp4.station-r917b-avsync-zero-pts\",851113,70,1,\"2026-09-17T17:07:22Z\",4096],[\"radio-special-60min-35e4a2343e.r787-ready.mp4.ticker.txt\",818328,194,1,\"2026-09-17T17:06:29Z\",4096],[\"radio-special-60min-35e4a2343e.r787-ready.mp4.title.txt\",818327,18,1,\"2026-09-17T17:06:29Z\",4096],[\"radio-special-60min-544dad022e.mp4\",819560,2423327,1,\"2026-10-08T21:09:54Z\",2424832],[\"radio-special-60min-544dad022e.r787-ready.mp4\",819577,4413858,1,\"2026-10-08T22:06:51Z\",4415488],[\"radio-special-60min-544dad022e.r787-ready.mp4.station-r917b-avsync-zero-pts\",819578,70,1,\"2026-10-08T22:06:51Z\",4096],[\"radio-special-60min-544dad022e.r787-ready.mp4.ticker.txt\",819576,199,1,\"2026-10-08T22:06:43Z\",4096],[\"radio-special-60min-544dad022e.r787-ready.mp4.title.txt\",819575,18,1,\"2026-10-08T22:06:43Z\",4096],[\"radio-special-60min-bfe7615796.mp4\",851196,18707051,1,\"2026-09-19T22:18:17Z\",18710528],[\"radio-special-60min-bfe7615796.r787-ready.mp4\",851199,19288551,1,\"2026-09-19T22:19:28Z\",19292160],[\"radio-special-60min-bfe7615796.r787-ready.mp4.station-r917b-avsync-zero-pts\",851200,70,1,\"2026-09-19T22:19:29Z\",4096],[\"radio-special-60min-bfe7615796.r787-ready.mp4.ticker.txt\",851198,194,1,\"2026-09-19T22:18:21Z\",4096],[\"radio-special-60min-bfe7615796.r787-ready.mp4.title.txt\",851197,18,1,\"2026-09-19T22:18:21Z\",4096],[\"you-are-already-that-dcd6eb0e0f.mp4\",818307,192453605,1,\"2026-09-17T11:20:46Z\",192458752],[\"you-are-already-that-dcd6eb0e0f.r787-ready.mp4\",851107,334253243,1,\"2026-09-17T17:01:18Z\",334254080],[\"you-are-already-that-dcd6eb0e0f.r787-ready.mp4.ticker.txt\",851106,194,1,\"2026-09-17T16:47:22Z\",4096],[\"you-are-already-that-dcd6eb0e0f.r787-ready.mp4.title.txt\",851105,44,1,\"2026-09-17T16:47:22Z\",4096]]")
+          audited_stems=set(json.loads("[\"joy-of-being-official-2026\",\"ya-est-official-2026-1bdb274d89\",\"andrik-clip-1797191341278-33390dcf8e\",\"andrik-clip-1797191237238-d7d4881a8e\",\"andrik-clip-1797191106726-26ece49a75\",\"andrik-clip-1797190979977-e72846bfdf\",\"andrik-clip-1797190827554-0c2edc34c3\",\"andrik-clip-1797190689711-34ef244402\",\"nothing-to-become-f37056db0b\",\"andrik-clip-1797190373818-4a2f324f57\",\"andrik-clip-1797190239598-1fad6e95bb\",\"the-lost-ring-bb9202fb33\",\"i-am-not-my-mind-b912c88839\",\"beneath-the-skin-28207c5603\",\"radio-special-60min-f7cb59e487\",\"radio-special-30min-d0c32515fc\",\"radio-bumper-3-07c88ffaf5\",\"radio-bumper-2-7f0baf276b\",\"radio-bumper-1-11812cac39\",\"andrik-clip-1791492540024-a561f11464\",\"mind-is-a-trap-3972be4a98\",\"you-are-already-that-fc67576e84\",\"dance-of-death-583aea5d56\",\"andrik-clip-1788563451059-138d931f8f\"]"))
+          audited_titles=set(json.loads("[\"JOY OF BEING\",\"Я ЕСТЬ\",\"Последний свет\",\"Подвальный грохот\",\"Битва теней\",\"Бескрайняя любовь\",\"Ом ( Я океан)\",\"Здесь и Сейчас\",\"Nothing to Become\",\"Бездна это ТЫ\",\"Вечность\",\"The Lost Ring\",\"I am not my Mind\",\"BENEATH THE SKIN\",\"Весь мир прахом\",\"Mind Is A Trap\",\"You Are Already That\",\"DANCE OF DEATH\",\"Луна\"]"))
+          def healthy(status):
+              m=status['runtimeMetricsR1160K']
+              a=m['rotationAudit']
+              if not status.get('publisherRunning') or status.get('transportHealthy') is not True or not m.get('publisherPid'):
+                  raise RuntimeError('Radio not healthy')
+              if set(x['title'] for x in a['clips'])!=audited_titles or not all(x['ready'] for x in a['clips']):
+                  raise RuntimeError('Live rotation differs from approved audit')
+              if a.get('film',{}).get('filmPlaying') or not a.get('film',{}).get('disabled'):
+                  raise RuntimeError('Film status changed')
+              if a.get('preparation',{}).get('current'):
+                  raise RuntimeError('Clip preparation currently active')
+              return (m['publisherPid'],m['audioBytesSubmitted'],m['actualVideoFramesSubmitted'])
+          initial=healthy(s)
+          if set(expected)!=audited_stems or root!=Path('/var/cache/andrik-radio-r622/clips') or root.resolve()!=root:
+              raise RuntimeError('Catalogue or directory changed')
+          def identity(t):
+              return (t.st_ino,t.st_size,t.st_nlink,time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime(t.st_mtime)),t.st_blocks*512)
+          def open_inodes():
+              result=set()
+              for proc in Path('/proc').iterdir():
+                  if not proc.name.isdigit():continue
+                  try:
+                      for fd in (proc/'fd').iterdir():
+                          try:
+                              t=fd.stat();result.add((t.st_dev,t.st_ino))
+                          except OSError:pass
+                  except OSError:pass
+              return result
+          protected={}
+          for stem in expected:
+              for suffix in ('.mp4','.r787-ready.mp4'):
+                  p=root/(stem+suffix)
+                  t=p.lstat()
+                  if not stat.S_ISREG(t.st_mode) or t.st_size<=0:raise RuntimeError('Missing active media')
+                  protected[p]=(t.st_dev,t.st_ino,t.st_size,t.st_mtime_ns)
+          protected_inodes={(v[0],v[1]) for v in protected.values()}
+          opened=open_inodes()
+          approved=[]
+          for name,ino,size,links,mtime,allocated in planned:
+              if Path(name).name!=name or any(name==k+'.mp4' or name.startswith(k+'.') for k in expected):
+                  raise RuntimeError('Approved file now matches catalogue')
+              p=root/name
+              t=p.lstat()
+              if not stat.S_ISREG(t.st_mode) or identity(t)!=(ino,size,links,mtime,allocated):
+                  raise RuntimeError('Approved file changed: '+name)
+              if (t.st_dev,t.st_ino) in opened or (t.st_dev,t.st_ino) in protected_inodes:
+                  raise RuntimeError('Approved file in use or protected: '+name)
+              approved.append((p,t))
+          # Refresh catalogue a second time and refuse any change before deletion.
+          data2=fetch(url+('&' if '?' in url else '?')+'ts='+str(int(time.time()*1000)))
+          def signature(d):
+              return json.dumps({'clips':d.get('clips'),'builtIn':d.get('builtIn')},sort_keys=True,ensure_ascii=False)
+          if signature(data)!=signature(data2):raise RuntimeError('Catalogue changed during verification')
+          healthy(fetch('http://127.0.0.1:8080/status'))
+          opened=open_inodes()
+          for p,t in approved:
+              if identity(p.lstat())!=identity(t) or (t.st_dev,t.st_ino) in opened:
+                  raise RuntimeError('Concurrent file change or use: '+p.name)
+          before=shutil.disk_usage('/').free
+          log('BEFORE',{'free':before,'approved':len(approved),'protected_media_files':len(protected)})
+          # Only the explicit verified file names; never recursive deletion, never R2.
+          removed=0
+          for p,t in approved:
+              now=p.lstat()
+              if (now.st_dev,now.st_ino,now.st_size,now.st_mtime_ns)!=(t.st_dev,t.st_ino,t.st_size,t.st_mtime_ns):
+                  raise RuntimeError('File changed during deletion: '+p.name)
+              p.unlink();removed+=1
+              log('REMOVED',p.name)
+          after=shutil.disk_usage('/').free
+          log('RESULT',{'removed':removed,'free_before':before,'free_after':after,'net_freed':after-before,'cache_allocated':sum(t.st_blocks*512 for p,t in approved if t.st_nlink==1)+sum(next(t.st_blocks*512 for p,t in approved if t.st_ino==ino) for ino in set(t.st_ino for p,t in approved if t.st_nlink>1))})
+          for p,stamp in protected.items():
+              t=p.lstat()
+              if (t.st_dev,t.st_ino,t.st_size,t.st_mtime_ns)!=stamp:raise RuntimeError('Active file changed')
+          time.sleep(2)
+          final=healthy(fetch('http://127.0.0.1:8080/status'))
+          if final[0]!=initial[0] or final[1]<=initial[1] or final[2]<=initial[2]:
+              raise RuntimeError('Live continuity not confirmed')
+          log('VERIFIED',{'same_publisher':True,'audio_video_advancing':True,'all_19_clips_ready':True,'all_5_station_inserts_preserved':True,'no_restart':True})
+          PY
