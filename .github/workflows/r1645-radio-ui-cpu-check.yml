@@ -1,0 +1,90 @@
+name: ANDRIK radio R1645 UI and read-only CPU check
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/r1645-radio-ui-cpu-check.yml
+permissions:
+  contents: read
+concurrency:
+  group: andrik-radio-production
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate embedded JavaScript and published visual menu
+        run: |
+          python3 - <<'PY'
+          import re,subprocess,urllib.request,time,tempfile
+          from pathlib import Path
+          s=Path('radio-visuals-admin.html').read_text()
+          for i,m in enumerate(re.finditer(r'<script\b([^>]*)>([\s\S]*?)</script>',s)):
+              if 'src=' in m[1]:continue
+              p=Path('/tmp')/f'visual-check-{i}.js';p.write_text(m[2]);subprocess.run(['node','--check',str(p)],check=True)
+          print('JS_VERIFIED')
+          for host in ('https://control.andrikmetal.com','https://andrikmetal.com'):
+              try:
+                  with urllib.request.urlopen(host+'/radio-visuals-admin.html?v=r1645-'+str(int(time.time())),timeout=15) as r:
+                      print('PUBLICATION',host,r.status,'radio-visual-hybrid-r1645' in r.read().decode('utf-8','replace'))
+              except Exception as e:print('PUBLICATION',host,type(e).__name__)
+          PY
+      - name: Configure existing verified SSH connection
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do test -n "${!v}" || exit 1; done
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
+      - name: Sample actual radio process CPU and filter graph types
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' <<'PY'
+          import os,time,json,re
+          from pathlib import Path
+          from urllib.request import urlopen
+          def log(k,v):print(k,json.dumps(v,ensure_ascii=False),flush=True)
+          def status():
+              with urlopen('http://127.0.0.1:8080/status',timeout=5) as r:return json.load(r)
+          def snapshot():
+              s=status();m=s['runtimeMetricsR1160K']
+              pids={}
+              for p in Path('/proc').iterdir():
+                  if not p.name.isdigit():continue
+                  try:
+                      comm=(p/'comm').read_text().strip()
+                      if comm not in ('ffmpeg','node'):continue
+                      args=(p/'cmdline').read_bytes().decode('utf-8','replace').split('\0')
+                      stat=(p/'stat').read_text().rsplit(')',1)[1].split()
+                      # Report only process role and filter types; do not log input URLs or credentials.
+                      if comm=='ffmpeg':
+                          graph=' '.join(args[i+1] for i,x in enumerate(args[:-1]) if x in ('-vf','-filter_complex','-af'))
+                          filters={k:len(re.findall(r'(?<![a-z_])'+k+r'=',graph)) for k in ('scale','fps','overlay','drawtext','drawbox','format','crop','zoompan','addroi','eq')}
+                          role='master' if int(p.name)==m.get('publisherPid') else ('visual/clip feeder' if 'rawvideo' in args else ('audio decoder' if 's16le' in args else 'other ffmpeg'))
+                          input_count=args.count('-i')
+                          threads=[args[i+1] for i,x in enumerate(args[:-1]) if x in ('-threads','-filter_threads','-filter_complex_threads')]
+                      else:filters={};role='node';input_count=0;threads=[]
+                      pids[int(p.name)]=(int(stat[11])+int(stat[12]),role,filters,input_count,threads)
+                  except (OSError,ValueError,IndexError):pass
+              total=sum(map(int,Path('/proc/stat').read_text().splitlines()[0].split()[1:9]))
+              return s,m,pids,total
+          for _ in range(3):
+              s,m,p,t=snapshot();time.sleep(2);s2,m2,q,t2=snapshot()
+              if t2<=t:continue
+              values=[]
+              for pid,(ticks,role,filters,inputs,threads) in q.items():
+                  if pid in p:values.append({'pid':pid,'role':role,'cpu':round(100*(ticks-p[pid][0])/(t2-t),1),'filters':filters,'inputs':inputs,'thread_options':threads})
+              log('SAMPLE',{'current':str(s2.get('current',{}).get('title','') if isinstance(s2.get('current'),dict) else '')[:120],'clip':s2.get('clipRunning',s2.get('clip')),'healthy':s2.get('transportHealthy'),'publisher':m2.get('publisherPid'),'processes':values})
+          PY
