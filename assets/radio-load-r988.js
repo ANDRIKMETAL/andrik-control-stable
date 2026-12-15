@@ -10,7 +10,7 @@ async function wait(id,timeoutMs=30000){const until=Date.now()+timeoutMs;while(D
 function render(d){
 const cpuPct=Number(d?.cpu?.totalPct||0);const level=cpuPct>=90?'critical':cpuPct>=70?'high':'normal';const label=level==='critical'?'КРИТИЧЕСКАЯ':level==='high'?'ВЫСОКАЯ':'НОРМА';
 state.dataset.level=level;state.textContent=(level==='normal'?'🟢 ':level==='high'?'🟡 ':'🔴 ')+label;
-cpuName.textContent=`${d?.cpu?.model||'CPU'} · ${Number(d?.cpu?.cores||0)} vCPU · замер ${Number(d?.cpu?.sampleMs||0)} мс`;
+cpuName.textContent=`${Number(d?.cpu?.cores||0)} vCPU · ${Number(d?.cpu?.sampleMs||0)} мс`;
 txt('radioLoadCpuR988',`${cpuPct.toFixed(1)}%`);
 txt('radioLoadRamR988',`${Number(d?.memory?.ramUsedMB||0)} / ${Number(d?.memory?.ramTotalMB||0)} MB · ${Number(d?.memory?.ramPct||0).toFixed(1)}%`);
 txt('radioLoadSwapR988',`${Number(d?.memory?.swapUsedMB||0)} / ${Number(d?.memory?.swapTotalMB||0)} MB`);
@@ -24,9 +24,9 @@ txt('radioLoadNodeR988' ,`${Number(p.radioNode||0).toFixed(1)}%`);
 txt('radioLoadMp3R988',`${Number(p.mp3Decoder||0).toFixed(1)}%`);
 txt('radioLoadOtherR988',`${Number(p.otherFfmpeg||0).toFixed(1)}%`);
 const ver=$('radioLoadVersionR988');if(ver)ver.textContent=String(d?.version||'R1126');
-msg.textContent='R1126: Master Publisher и два R1125 RTMPS relay измеряются отдельно. Все значения — доля от 100% мощности VPS.';msg.dataset.kind='ok';
+msg.textContent='Замер выполнен.';msg.dataset.kind='ok';
 }
-async function sample(){if(!open||busy||document.hidden)return;busy=true;msg.textContent='Измеряю CPU и процессы за один интервал…';msg.dataset.kind='';try{const s=await send();const r=await wait(s?.command?.id||'');const m=String(r.output||'').match(/R988_LOAD\s+(\{[\s\S]*\})/);if(!r.ok||!m)throw new Error(String(r.output||'R988 load failed'));render(JSON.parse(m[1]));}catch(e){msg.textContent=e?.data?.error==='command-busy'?'VPS выполняет другую команду · попробую позже.':`❌ ${e.message||e}`;msg.dataset.kind='bad'}finally{busy=false}}
+async function sample(){if(!open||busy||document.hidden)return;busy=true;msg.textContent='Обновляю…';msg.dataset.kind='';try{const s=await send();const r=await wait(s?.command?.id||'');const m=String(r.output||'').match(/R988_LOAD\s+(\{[\s\S]*\})/);if(!r.ok||!m)throw new Error(String(r.output||'R988 load failed'));render(JSON.parse(m[1]));}catch(e){msg.textContent=e?.data?.error==='command-busy'?'VPS выполняет другую команду · попробую позже.':`❌ ${e.message||e}`;msg.dataset.kind='bad'}finally{busy=false}}
 function start(){if(timer)clearInterval(timer);sample();timer=setInterval(sample,15000)}function stop(){if(timer){clearInterval(timer);timer=null}}
 toggle.addEventListener('click',()=>{open=!open;panel.hidden=!open;toggle.setAttribute('aria-expanded',String(open));if(open)start();else stop()});
 document.addEventListener('visibilitychange',()=>{if(open){if(document.hidden)stop();else start()}});window.addEventListener('pagehide',stop);
