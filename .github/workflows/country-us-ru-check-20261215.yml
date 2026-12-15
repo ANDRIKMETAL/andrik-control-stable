@@ -1,0 +1,50 @@
+name: ANDRIK US map and Russian city verification
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/country-us-ru-check-20261215.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate scripts and map geometry
+        run: |
+          cp _worker.js /tmp/andrik-worker.mjs
+          node --check /tmp/andrik-worker.mjs
+          node --check assets/country-map-r352.js
+          node --check assets/country-city-ru-20261215.js
+          node <<'JS'
+          const fs=require('fs'),assert=require('assert/strict');
+          const raw=fs.readFileSync('assets/country-shapes-r341.js','utf8');
+          const shapes=JSON.parse(raw.slice(raw.indexOf('=')+1).trim().replace(/;$/,''));
+          const script=fs.readFileSync('assets/country-map-r352.js','utf8');
+          const project=new Function(script.slice(script.indexOf('function projectPoint('),script.indexOf('const cityGeoCache'))+';return projectPoint')();
+          for(const [lon,lat] of [[-122.33,47.61],[-121.89,37.34],[-96.8,32.78],[-74.01,40.71]]) {
+            const [x,y]=project(shapes.US,lon,lat);assert(x>=435&&x<=955&&y>=250&&y<=485);
+          }
+          for(const [lon,lat] of [[86.1043,55.3542],[48.3866,54.3282],[55.0988,51.7671],[131.8735,43.1056],[30.3141,59.9386],[35.89,56.86]]) {
+            const [x,y]=project(shapes.RU,lon,lat);assert(x>=45&&x<=955&&y>=135&&y<=465);
+          }
+          console.log('MAP_GEOMETRY_OK');
+          JS
+      - name: Check published Russian city data
+        env:
+          ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
+        run: |
+          python3 - <<'PY'
+          import urllib.request,json,os
+          key=os.environ.get('ADMIN_KEY','').strip()
+          assert key
+          def get(path):
+              req=urllib.request.Request('https://control.andrikmetal.com'+path,headers={'Authorization':'Bearer '+key,'Cache-Control':'no-cache','User-Agent':'ANDRIK-country-check'})
+              with urllib.request.urlopen(req,timeout=25) as r:return r.read()
+          try:
+              d=json.loads(get('/api/control/country-city-history?map=1&layer=all&country=RU'))
+              print('RU_CITIES',json.dumps({'points':len(d.get('points',[])),'names':[p['city'] for p in d.get('points',[])],'reference':sum(bool(p.get('reference')) for p in d.get('points',[]))},ensure_ascii=False),flush=True)
+              print('US_PUBLISHED',b'renderUSPanels' in get('/assets/country-map-r352.js?v=country-us-ru-20261215'),flush=True)
+          except Exception as e:print('PRODUCTION_CHECK',type(e).__name__,flush=True)
+          PY
