@@ -202,7 +202,8 @@ const upper = letters.filter(ch => ch === ch.toUpperCase() && ch !== ch.toLowerC
 if (letters.length > 25 && upper.length / letters.length > 0.72) score += 2;
 return score;
 }
-let commentsSchemaV4Promise = null;
+// Schema readiness is a completed boolean, never a request-owned Promise.
+let commentsSchemaV4Ready=false;
 async function ensureSecuritySchema(db) {
 const statements = [
 `CREATE TABLE IF NOT EXISTS security_events (
@@ -745,8 +746,8 @@ const salt = String(env.COMMENTS_HASH_SALT || 'andrik-comments');
 return sha256Hex(`${salt}:${purpose}:${token}`);
 }
 async function ensureCommentsV4Schema(db) {
-if (commentsSchemaV4Promise) return commentsSchemaV4Promise;
-commentsSchemaV4Promise = (async () => {
+if(commentsSchemaV4Ready)return;
+await (async()=>{
 const tableInfo = await db.prepare(`PRAGMA table_info(comments)`).all();
 const existingColumns = new Set((tableInfo.results || []).map(row => String(row.name || '')));
 const alterations = [
@@ -794,17 +795,12 @@ await db.prepare(`CREATE INDEX IF NOT EXISTS idx_comments_song_status ON comment
 await db.prepare(`CREATE INDEX IF NOT EXISTS idx_comments_created_dt_r638 ON comments(datetime(created_at) DESC)`).run().catch(() => {});
 await db.prepare(`CREATE INDEX IF NOT EXISTS idx_comment_likes_created_dt_r638 ON comment_likes(datetime(created_at) DESC)`).run().catch(() => {});
 })();
-try {
-await commentsSchemaV4Promise;
-} catch (error) {
-commentsSchemaV4Promise = null;
-throw error;
+commentsSchemaV4Ready=true;
 }
-}
-let lyricsSchemaV2Promise = null;
+let lyricsSchemaV2Ready=false;
 async function ensureLyricsV2Schema(db) {
-if (lyricsSchemaV2Promise) return lyricsSchemaV2Promise;
-lyricsSchemaV2Promise = (async () => {
+if(lyricsSchemaV2Ready)return;
+await (async()=>{
 await db.prepare(`
       CREATE TABLE IF NOT EXISTS lyrics (
         video_id TEXT PRIMARY KEY,
@@ -836,13 +832,12 @@ if (!/duplicate column|already exists/i.test(String(error?.message || error || '
 }
 await db.prepare(`CREATE INDEX IF NOT EXISTS idx_lyrics_source_refresh ON lyrics(source, source_refreshed_at DESC)`).run();
 })();
-try { await lyricsSchemaV2Promise; }
-catch (error) { lyricsSchemaV2Promise = null; throw error; }
+lyricsSchemaV2Ready=true;
 }
-let pushAutomationSchemaPromise = null;
+let pushAutomationSchemaReady=false;
 async function ensurePushAutomationSchema(db) {
-if (pushAutomationSchemaPromise) return pushAutomationSchemaPromise;
-pushAutomationSchemaPromise = (async () => {
+if(pushAutomationSchemaReady)return;
+await (async()=>{
 await db.prepare(`
       CREATE TABLE IF NOT EXISTS push_history (
         id TEXT PRIMARY KEY,
@@ -914,17 +909,12 @@ await db.prepare(`CREATE INDEX IF NOT EXISTS idx_push_subscribers_status_seen ON
 await db.prepare(`CREATE INDEX IF NOT EXISTS idx_push_subscribers_geo ON push_subscribers(status, country, region, city)`).run().catch(() => {});
 await db.prepare(`CREATE INDEX IF NOT EXISTS idx_push_subscribers_created_dt_r638 ON push_subscribers(status, source, datetime(created_at) DESC)`).run().catch(() => {});
 })();
-try {
-await pushAutomationSchemaPromise;
-} catch (error) {
-pushAutomationSchemaPromise = null;
-throw error;
+pushAutomationSchemaReady=true;
 }
-}
-let observabilitySchemaPromise = null;
+let observabilitySchemaReady=false;
 async function ensureObservabilitySchema(db) {
-if (observabilitySchemaPromise) return observabilitySchemaPromise;
-observabilitySchemaPromise = (async () => {
+if(observabilitySchemaReady)return;
+await (async()=>{
 await db.prepare(`
       CREATE TABLE IF NOT EXISTS observability_usage (
         date_key TEXT NOT NULL,
@@ -938,8 +928,7 @@ await db.prepare(`
     `).run();
 await db.prepare(`CREATE INDEX IF NOT EXISTS idx_observability_usage_updated ON observability_usage(updated_at DESC)`).run();
 })();
-try { await observabilitySchemaPromise; }
-catch (error) { observabilitySchemaPromise = null; throw error; }
+observabilitySchemaReady=true;
 }
 async function trackObservabilityUsage(env, service, units = 0, requests = 1, details = {}, fixedDateR1501='') {
 if (!env.COMMENTS_DB) return;
@@ -1036,10 +1025,10 @@ async function maybeSendYoutubeQuotaCriticalAlertR1510(env, db, dateKey='', usag
   return {ok:false,sent:false,error:cleanPlainText(error?.message || error,300)};
  }
 }
-let nativeMonitorSchemaPromise = null;
+let nativeMonitorSchemaReady=false;
 async function ensureNativeMonitorSchema(db) {
-if (nativeMonitorSchemaPromise) return nativeMonitorSchemaPromise;
-nativeMonitorSchemaPromise = (async () => {
+if(nativeMonitorSchemaReady)return;
+await (async()=>{
 await db.prepare(`
       CREATE TABLE IF NOT EXISTS control_monitor_samples (
         id TEXT PRIMARY KEY,
@@ -1078,8 +1067,7 @@ await db.prepare(`CREATE INDEX IF NOT EXISTS idx_control_monitor_samples_target_
 await db.prepare(`CREATE INDEX IF NOT EXISTS idx_control_monitor_incidents_dt_r638 ON control_monitor_incidents(datetime(started_at) DESC)`).run().catch(() => {});
 await db.prepare(`CREATE INDEX IF NOT EXISTS idx_control_monitor_incidents_target_dt_r638 ON control_monitor_incidents(target_id, datetime(started_at) DESC)`).run().catch(() => {});
 })();
-try { await nativeMonitorSchemaPromise; }
-catch (error) { nativeMonitorSchemaPromise = null; throw error; }
+nativeMonitorSchemaReady=true;
 }
 function getNativeMonitorTargets(env) {
 const publicOrigin = cleanPlainText(env.PUBLIC_SITE_ORIGIN || 'https://andrikmetal.com/', 300) || 'https://andrikmetal.com/';
@@ -1351,10 +1339,10 @@ if (!adminAuthorized(request, env)) return json({ ok:false, error:'unauthorized'
 const result = await runNativeMonitor(env, { sendNotifications:true, source:'manual-control' });
 return json(result, result.ok ? 200 : 207);
 }
-let siteMetricsSchemaPromise = null;
+let siteMetricsSchemaReady=false;
 async function ensureSiteMetricsSchema(db) {
-if (siteMetricsSchemaPromise) return siteMetricsSchemaPromise;
-siteMetricsSchemaPromise = (async () => {
+if(siteMetricsSchemaReady)return;
+await (async()=>{
 await db.prepare(`
       CREATE TABLE IF NOT EXISTS site_visit_events (
         id TEXT PRIMARY KEY,
@@ -1409,13 +1397,12 @@ await db.prepare(`CREATE INDEX IF NOT EXISTS idx_site_visit_type_date_country_vi
 await db.prepare(`CREATE INDEX IF NOT EXISTS idx_site_visit_type_date_path_visitor_r638 ON site_visit_events(event_type, local_date, path, visitor_hash)`).run().catch(() => {});
 await db.prepare(`CREATE INDEX IF NOT EXISTS idx_site_visit_type_date_device_visitor_r638 ON site_visit_events(event_type, local_date, device_category, visitor_hash)`).run().catch(() => {});
 })();
-try { await siteMetricsSchemaPromise; }
-catch (error) { siteMetricsSchemaPromise = null; throw error; }
+siteMetricsSchemaReady=true;
 }
-let countryCityHistorySchemaPromiseR418 = null;
+let countryCityHistorySchemaReadyR418=false;
 async function ensureCountryCityHistorySchemaR418(db) {
-if (countryCityHistorySchemaPromiseR418) return countryCityHistorySchemaPromiseR418;
-countryCityHistorySchemaPromiseR418 = (async () => {
+if(countryCityHistorySchemaReadyR418)return;
+await (async()=>{
 await db.prepare(`
       CREATE TABLE IF NOT EXISTS country_city_daily_history (
         local_date TEXT NOT NULL,
@@ -1430,8 +1417,7 @@ await db.prepare(`
     `).run();
 await db.prepare(`CREATE INDEX IF NOT EXISTS idx_country_city_history_country_date ON country_city_daily_history(country, local_date DESC, opens DESC)`).run().catch(() => {});
 })();
-try { await countryCityHistorySchemaPromiseR418; }
-catch (error) { countryCityHistorySchemaPromiseR418 = null; throw error; }
+countryCityHistorySchemaReadyR418=true;
 }
 const CITY_HISTORY_EVENT_TYPES_R418 = new Set([
 'visit','music-download','music-listen','telegram-open','youtube-open','radio-open',
@@ -1916,10 +1902,10 @@ liveCounter:live,
 updatedAt:new Date().toISOString()
 };
 }
-let controlV1SchemaPromise = null;
+let controlV1SchemaReady=false;
 async function ensureControlV1Schema(db) {
-if (controlV1SchemaPromise) return controlV1SchemaPromise;
-controlV1SchemaPromise = (async () => {
+if(controlV1SchemaReady)return;
+await (async()=>{
 await db.prepare(`
       CREATE TABLE IF NOT EXISTS release_history (
         video_id TEXT PRIMARY KEY,
@@ -1986,8 +1972,7 @@ await db.prepare(`
       )
     `).run();
 })();
-try { await controlV1SchemaPromise; }
-catch (error) { controlV1SchemaPromise = null; throw error; }
+controlV1SchemaReady=true;
 }
 async function upsertReleaseHistory(db, entry = {}) {
 await ensureControlV1Schema(db);
@@ -2139,21 +2124,21 @@ function radioAgentMeaningfulStateR1501(value={}) {
  const ff=String(value?.lastFfmpegLine||'');out.ffmpegFailure=/error|failed|timed? ?out|broken pipe|connection|invalid|corrupt|refused/i.test(ff)?ff:'';
  return JSON.stringify(out);
 }
-const d1KnownSchemaInventoryR1501=new WeakMap();
+const d1KnownSchemaInventoryR1501=new WeakSet();
 async function primeExistingD1SchemasR1501(db) {
- if(pushAutomationSchemaPromise&&controlV1SchemaPromise&&platformAnalyticsSchemaPromise&&observabilitySchemaPromise&&radioAudienceSchemaPromiseR1156)return;
- let work=d1KnownSchemaInventoryR1501.get(db);
- if(!work){work=(async()=>{
+ if(pushAutomationSchemaReady&&controlV1SchemaReady&&platformAnalyticsSchemaReady&&observabilitySchemaReady&&radioAudienceSchemaReadyR1156)return;
+ if(d1KnownSchemaInventoryR1501.has(db))return;
+ try{
   const result=await db.prepare(`SELECT name FROM sqlite_master WHERE type IN ('table','index')`).all();
   const names=new Set((result.results||[]).map(row=>row.name));
   const has=list=>list.every(name=>names.has(name));
-  if(has(['push_history','system_logs','push_subscribers','idx_push_subscribers_geo','idx_push_history_type_created_dt_r638','idx_system_logs_scope_created_dt_r638']))pushAutomationSchemaPromise=Promise.resolve();
-  if(has(['release_history','backup_history','backup_snapshots','youtube_oauth_tokens','tiktok_oauth_tokens','idx_release_history_published_dt_r638','idx_backup_history_created_dt_r638','idx_backup_snapshots_created_dt_r638']))controlV1SchemaPromise=Promise.resolve();
-  if(has(['youtube_event_seen','platform_accounts','platform_snapshots','idx_youtube_event_type_last_dt_r638','idx_platform_snapshots_platform_created_dt_r638']))platformAnalyticsSchemaPromise=Promise.resolve();
-  if(has(['observability_usage','idx_observability_usage_updated']))observabilitySchemaPromise=Promise.resolve();
-  if(has(['radio_audience_samples','idx_radio_audience_date_video_time_r1483','idx_radio_audience_video_time_r1156']))radioAudienceSchemaPromiseR1156=Promise.resolve();
- })();d1KnownSchemaInventoryR1501.set(db,work);}
- try{await work;}catch(_){d1KnownSchemaInventoryR1501.delete(db);}
+  if(has(['push_history','system_logs','push_subscribers','idx_push_subscribers_geo','idx_push_history_type_created_dt_r638','idx_system_logs_scope_created_dt_r638']))pushAutomationSchemaReady=true;
+  if(has(['release_history','backup_history','backup_snapshots','youtube_oauth_tokens','tiktok_oauth_tokens','idx_release_history_published_dt_r638','idx_backup_history_created_dt_r638','idx_backup_snapshots_created_dt_r638']))controlV1SchemaReady=true;
+  if(has(['youtube_event_seen','platform_accounts','platform_snapshots','idx_youtube_event_type_last_dt_r638','idx_platform_snapshots_platform_created_dt_r638']))platformAnalyticsSchemaReady=true;
+  if(has(['observability_usage','idx_observability_usage_updated']))observabilitySchemaReady=true;
+  if(has(['radio_audience_samples','idx_radio_audience_date_video_time_r1483','idx_radio_audience_video_time_r1156']))radioAudienceSchemaReadyR1156=true;
+ d1KnownSchemaInventoryR1501.add(db);
+ }catch(_){}
 }
 // End R1501 D1 write helpers.
 async function flushUsageR1501(env) {
@@ -3469,19 +3454,19 @@ return {...payload,d1Cache:{hit:false,updatedAt:payload.generatedAt}};
 }
 
 // R1502: existing statistics schemas are checked once before a cold read.
-const radioStatsSchemaInventoryR1502=new WeakMap();
+const radioStatsSchemaInventoryR1502=new WeakSet();
 async function primeRadioStatsSchemasR1502(db){
  await primeExistingD1SchemasR1501(db);
- if(siteMetricsSchemaPromise&&countryCityHistorySchemaPromiseR418)return;
- let work=radioStatsSchemaInventoryR1502.get(db);
- if(!work){work=(async()=>{
+ if(siteMetricsSchemaReady&&countryCityHistorySchemaReadyR418)return;
+ if(radioStatsSchemaInventoryR1502.has(db))return;
+ try{
   const rows=await db.prepare(`SELECT name FROM sqlite_master WHERE type IN ('table','index') AND name IN
    ('site_visit_events','idx_site_visit_traffic_r932','idx_site_visit_type_date_device_visitor_r638','country_city_daily_history','idx_country_city_history_country_date')`).all();
   const names=new Set((rows.results||[]).map(row=>row.name));
-  if(['site_visit_events','idx_site_visit_traffic_r932','idx_site_visit_type_date_device_visitor_r638'].every(name=>names.has(name)))siteMetricsSchemaPromise=Promise.resolve();
-  if(names.has('country_city_daily_history')&&names.has('idx_country_city_history_country_date'))countryCityHistorySchemaPromiseR418=Promise.resolve();
- })();radioStatsSchemaInventoryR1502.set(db,work);}
- try{await work;}catch(error){radioStatsSchemaInventoryR1502.delete(db);throw error;}
+  if(['site_visit_events','idx_site_visit_traffic_r932','idx_site_visit_type_date_device_visitor_r638'].every(name=>names.has(name)))siteMetricsSchemaReady=true;
+  if(names.has('country_city_daily_history')&&names.has('idx_country_city_history_country_date'))countryCityHistorySchemaReadyR418=true;
+ radioStatsSchemaInventoryR1502.add(db);
+ }catch(error){throw error;}
 }
 
 async function handleControlEcosystemMap(request, env) {
@@ -7390,10 +7375,10 @@ youtubeCaptionCache.set(cacheKey,{value,expiresAt:Date.now()+6*60*60*1000});
 return value;
 }
 function isoDateDaysAgo(days){const d=new Date();d.setUTCDate(d.getUTCDate()-days);return d.toISOString().slice(0,10)}
-let platformAnalyticsSchemaPromise = null;
+let platformAnalyticsSchemaReady=false;
 async function ensurePlatformAnalyticsSchema(db) {
-if (platformAnalyticsSchemaPromise) return platformAnalyticsSchemaPromise;
-platformAnalyticsSchemaPromise = (async () => {
+if(platformAnalyticsSchemaReady)return;
+await (async()=>{
 await db.prepare(`
       CREATE TABLE IF NOT EXISTS youtube_event_seen (
         event_key TEXT PRIMARY KEY,
@@ -7449,8 +7434,7 @@ await db.batch(accounts.map(row => db.prepare(`
       VALUES (?, ?, ?, ?, ?, datetime('now'))
     `).bind(...row)));
 })();
-try { await platformAnalyticsSchemaPromise; }
-catch (error) { platformAnalyticsSchemaPromise = null; throw error; }
+platformAnalyticsSchemaReady=true;
 }
 async function fetchWithAbortTimeoutR409(url, init = {}, timeoutMs = 8000, label = 'upstream-timeout') {
 const ms = Math.max(2500, Math.min(15000, Number(timeoutMs || 8000)));
@@ -8158,10 +8142,10 @@ setPushState(db,'youtube-comment-recent-sweep-last-result-r953',JSON.stringify(r
 ]);
 return result;
 }
-let radioAudienceSchemaPromiseR1156=null;
+let radioAudienceSchemaReadyR1156=false;
 async function ensureRadioAudienceSchemaR1156(db){
-if(radioAudienceSchemaPromiseR1156)return radioAudienceSchemaPromiseR1156;
-radioAudienceSchemaPromiseR1156=(async()=>{
+if(radioAudienceSchemaReadyR1156)return;
+await (async()=>{
 await db.prepare(`
       CREATE TABLE IF NOT EXISTS radio_audience_samples (
         id TEXT PRIMARY KEY,
@@ -8178,8 +8162,7 @@ await db.prepare(`CREATE INDEX IF NOT EXISTS idx_radio_audience_date_time_r1156 
 await db.prepare(`CREATE INDEX IF NOT EXISTS idx_radio_audience_date_video_time_r1483 ON radio_audience_samples(local_date, video_id, sampled_at ASC)`).run().catch(()=>{});
 await db.prepare(`CREATE INDEX IF NOT EXISTS idx_radio_audience_video_time_r1156 ON radio_audience_samples(video_id, sampled_at DESC)`).run().catch(()=>{});
 })();
-try{await radioAudienceSchemaPromiseR1156;}
-catch(error){radioAudienceSchemaPromiseR1156=null;throw error;}
+radioAudienceSchemaReadyR1156=true;
 }
 async function recordRadioAudienceSampleR1156(db,video={},source='youtube-r669'){
 const videoId=cleanPlainText(video?.videoId||'',80);
@@ -17022,11 +17005,11 @@ if (index < 2) await new Promise(resolve => setTimeout(resolve, 1100));
 }
 return { health:attempts[attempts.length - 1], attempts };
 }
-let siteUpdateRecoverySchemaPromise = null;
+let siteUpdateRecoverySchemaReady=false;
 async function ensureSiteUpdateRecoverySchema(env) {
 if (!env.COMMENTS_DB) return;
-if (siteUpdateRecoverySchemaPromise) return siteUpdateRecoverySchemaPromise;
-siteUpdateRecoverySchemaPromise = (async () => {
+if(siteUpdateRecoverySchemaReady)return;
+await (async()=>{
 await env.COMMENTS_DB.prepare(`
       CREATE TABLE IF NOT EXISTS site_update_known_good (
         slot TEXT PRIMARY KEY,
@@ -17037,8 +17020,8 @@ await env.COMMENTS_DB.prepare(`
         verified_at TEXT NOT NULL DEFAULT (datetime('now'))
       )
     `).run();
-})().finally(() => { siteUpdateRecoverySchemaPromise = null; });
-return siteUpdateRecoverySchemaPromise;
+})();
+siteUpdateRecoverySchemaReady=true;
 }
 async function siteUpdateGetKnownGood(env) {
 if (!env.COMMENTS_DB) return null;
@@ -21107,10 +21090,10 @@ async function handleControlTikTokIngestR1307(request,env){
 const TIKTOK_AUDIENCE_USERNAME_R1308='andrikmetal';
 const TIKTOK_AUDIENCE_SAMPLE_MS_R1308=30000;
 const TIKTOK_AUDIENCE_REFRESH_MS_R1308=12000;
-let tiktokAudienceSchemaPromiseR1308=null;
+let tiktokAudienceSchemaReadyR1308=false;
 async function ensureTikTokAudienceSchemaR1308(db){
-  if(tiktokAudienceSchemaPromiseR1308)return tiktokAudienceSchemaPromiseR1308;
-  tiktokAudienceSchemaPromiseR1308=(async()=>{
+  if(tiktokAudienceSchemaReadyR1308)return;
+  await (async()=>{
     await db.prepare(`CREATE TABLE IF NOT EXISTS tiktok_live_audience_state_r1308 (
       id TEXT PRIMARY KEY,
       unique_id TEXT NOT NULL DEFAULT '',
@@ -21134,8 +21117,8 @@ async function ensureTikTokAudienceSchemaR1308(db){
     )`).run();
     await db.prepare(`CREATE INDEX IF NOT EXISTS idx_tt_aud_r1308_time ON tiktok_live_audience_samples_r1308(sampled_at DESC)`).run().catch(()=>{});
     await db.prepare(`CREATE INDEX IF NOT EXISTS idx_tt_aud_r1308_room ON tiktok_live_audience_samples_r1308(room_id,sampled_at DESC)`).run().catch(()=>{});
-  })().catch(e=>{tiktokAudienceSchemaPromiseR1308=null;throw e});
-  return tiktokAudienceSchemaPromiseR1308;
+  })();
+  tiktokAudienceSchemaReadyR1308=true;
 }
 function finiteIntOrNullR1308(value){
   if(value===null||value===undefined||value==='')return null;
