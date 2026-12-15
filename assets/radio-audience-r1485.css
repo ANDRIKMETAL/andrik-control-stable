@@ -63,3 +63,11 @@
 .r1485-cumulative-card .viewer-point{fill:#67cde9!important;stroke:#e2fcff!important}
 #r1483ChartDialog .r1483-chart[data-audience-svg="views"] .viewer-line{stroke:#67cde9!important}
 #r1483ChartDialog .r1483-chart[data-audience-svg="views"] .viewer-point{fill:#67cde9!important}
+
+/* R1642: lightweight isometric SVG depth; front face retains the exact scale. */
+.r1483-chart .r1642-plot-depth{fill:#162638;stroke:#35475a;stroke-width:.7;opacity:.65}
+.r1483-chart .r1642-line-back{fill:none;stroke-width:1.2;opacity:.55;stroke-linejoin:round}
+.r1483-chart .r1642-line-depth{stroke:none;pointer-events:none}
+.r1483-chart .r1642-zero{fill:#bda678;opacity:.85}
+.r1483-chart .r1642-latest{fill:#e3f6ff;font:850 14px system-ui;paint-order:stroke;stroke:#080d15;stroke-width:4;stroke-linejoin:round}
+.r1642-chart-note{margin:0 6px 8px;padding:8px 10px;border:1px solid #293849;border-radius:9px;color:#a8bed5;font:600 11px/1.45 system-ui;background:#0b131e}
