@@ -1,0 +1,72 @@
+name: ANDRIK API recovery verification
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/api-recovery-check-20261215.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax and schema isolation
+        run: |
+          cp _worker.js /tmp/andrik-worker.mjs
+          node --check /tmp/andrik-worker.mjs
+          node --check assets/admin-service-r139.js
+          node --check assets/comments-admin-v51.js
+          node --check assets/control-home-r530.js
+          node <<'JS'
+          const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
+          const source=fs.readFileSync('_worker.js','utf8');
+          for(const [name,flag] of [['ensureControlV1Schema','controlV1SchemaReady'],['ensureObservabilitySchema','observabilitySchemaReady'],['ensureLyricsV2Schema','lyricsSchemaV2Ready']]){
+            const a=source.indexOf('async function '+name+'('), b=source.indexOf('\n}',source.indexOf(flag+'=true;',a))+2;
+            assert(a>=0&&b>a);
+            const c=vm.createContext({});vm.runInContext('let '+flag+'=false;\n'+source.slice(a,b)+'\nthis.run='+name,c);
+            let fail;const broken=new Promise((_,reject)=>{fail=reject});
+            const db1={prepare(){return{run:()=>broken}}};
+            const db2={prepare(){return{run:async()=>{},all:async()=>({results:[]})}}};
+            const first=c.run(db1).catch(e=>e.message);
+            Promise.race([c.run(db2),new Promise((_,reject)=>setTimeout(()=>reject(Error('Shared blocked promise')),1000))]).then(async()=>{fail(Error('request ended'));assert.equal(await first,'request ended');await c.run(db2);console.log('ISOLATION_OK',name)}).catch(e=>{console.error(e);process.exitCode=1;fail(e)});
+          }
+          JS
+      - name: Authenticated read-only production checks
+        env:
+          ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
+        run: |
+          python3 - <<'PY'
+          import urllib.request,urllib.error,concurrent.futures,os,json,time
+          key=os.environ['ADMIN_KEY'].strip()
+          assert key
+          def get(host,path):
+              q=urllib.request.Request('https://'+host+path,headers={'Authorization':'Bearer '+key,'User-Agent':'ANDRIK-owner-storage-audit','Cache-Control':'no-cache'})
+              with urllib.request.urlopen(q,timeout=25) as r:
+                  return r.status,r.read().decode()
+          checks=[('/api/control/access','access'),('/api/control/home','home'),('/api/comments/moderate?status=pending','comments'),('/api/control/youtube-oauth/status?verify=1','oauth'),('/api/control/search-console','search'),('/api/control/system','system'),('/api/backup/history','backup'),('/api/releases/history','releases')]
+          def probe(item):
+              p,n=item
+              try:
+                  st,body=get('control.andrikmetal.com',p)
+                  d=json.loads(body);result={'http':st,'ok':d.get('ok')}
+                  if n=='oauth':result.update({k:d.get(k) for k in ('connected','verified','canManageLive')})
+                  if n=='system':
+                      s=d.get('services',{})
+                      result.update({'counts':s.get('pushAudience',{}).get('counts'),'studio':s.get('youtube',{}).get('studioConfigured'),'partial':d.get('partial'),'readErrors':len(d.get('readErrors',[]))})
+                  if n=='search':
+                      sc=d.get('searchConsole',{});result.update({'connected':sc.get('connected'),'configured':sc.get('configured'),'stale':sc.get('stale')})
+                  if n=='home':result.update({'summary':bool(d.get('summary')),'activity':len(d.get('activity',[]))})
+                  return n,result
+              except urllib.error.HTTPError as e:return n,{'http':e.code}
+              except Exception as e:return n,{'error':type(e).__name__}
+          for round in range(2):
+              with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+                  for name,data in pool.map(probe,checks):print('LIVE',round,name,json.dumps(data),flush=True)
+          assets=[('/control-home.html','api-recovery-20261215'),('/admin-sections.html','api-recovery-20261215'),('/assets/admin-service-r139.js','ownerUnknown'),('/assets/comments-admin-v51.js','Сервер временно недоступен'),('/assets/control-home-r530.js','Не удалось обновить данные сервера')]
+          for path,marker in assets:
+              try:
+                  st,body=get('control.andrikmetal.com',path+'?check='+str(time.time_ns()))
+                  print('PUBLICATION',path,st,marker in body,flush=True)
+              except Exception as e:print('PUBLICATION',path,type(e).__name__,False,flush=True)
+          PY
