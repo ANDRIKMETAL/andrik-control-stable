@@ -1,0 +1,113 @@
+name: ANDRIK protection isolation and live CPU diagnostic
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/protection-cpu-check-20261215.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Worker syntax and request-local Guard
+        run: |
+          cp _worker.js /tmp/andrik-worker.mjs
+          node --check /tmp/andrik-worker.mjs
+          node <<'JS'
+          const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
+          const s=fs.readFileSync('_worker.js','utf8');
+          const a=s.indexOf('const guardStatusMemoryR211 ='),b=s.indexOf('async function handleControlProtectionStatus',a);
+          assert(a>=0&&b>a);
+          let resolveFirst,calls=0;
+          const stalled=new Promise(r=>resolveFirst=r);
+          const reply=()=>({ok:true,status:200,text:async()=>JSON.stringify({build:'ANDRIK Guard 2.2'})});
+          const c=vm.createContext({AbortController,setTimeout,clearTimeout,Date,JSON,String,cleanPlainText:x=>String(x),fetch:async()=>++calls===1?stalled:reply()});
+          vm.runInContext(s.slice(a,b)+'\nthis.run=fetchGuardStatus;',c);
+          (async()=>{
+            const env={GUARD_URL:'https://test.invalid',GUARD_KEY:'test'};
+            const first=c.run(env);
+            const second=await Promise.race([c.run(env),new Promise((_,reject)=>setTimeout(()=>reject(Error('Cross-request pending promise')),1500))]);
+            assert.equal(second.connected,true);assert.equal(calls,2);
+            resolveFirst(reply());assert.equal((await first).connected,true);
+            assert.equal((await c.run(env)).connected,true);assert.equal(calls,2);
+            console.log('GUARD_REQUEST_ISOLATION_OK');
+          })().catch(e=>{console.error(e);process.exitCode=1;resolveFirst(reply())});
+          JS
+      - name: Read-only production protection check
+        env:
+          ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request,urllib.error,concurrent.futures,time
+          key=os.environ.get('ADMIN_KEY','').strip()
+          assert key
+          def check(path):
+              req=urllib.request.Request('https://control.andrikmetal.com'+path,headers={'Authorization':'Bearer '+key,'Cache-Control':'no-cache','User-Agent':'ANDRIK-protection-diagnostic'})
+              try:
+                  with urllib.request.urlopen(req,timeout=45) as r:
+                      d=json.load(r);g=d.get('guard',{});return {'http':r.status,'ok':d.get('ok'),'score':d.get('score'),'guard':g.get('connected'),'code':g.get('diagnostic',{}).get('code')}
+              except urllib.error.HTTPError as e:
+                  try:d=json.load(e)
+                  except Exception:d={}
+                  return {'http':e.code,'cross_request_error':'promise was created by a request' in str(d).lower()}
+              except Exception as e:return {'error':type(e).__name__}
+          for i in range(2):
+              with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                  for result in pool.map(check,['/api/control/protection/status','/api/control/protection/guard-status']):print('PROTECTION',i,json.dumps(result),flush=True)
+          PY
+  cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Configure existing verified SSH connection
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do test -n "${!v}" || exit 1; done
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+      - name: Sample all VPS processes without changing service
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' <<'PY'
+          import time,json,os
+          from pathlib import Path
+          from urllib.request import urlopen
+          def sample():
+              cpu=list(map(int,Path('/proc/stat').read_text().splitlines()[0].split()[1:9]))
+              procs={}
+              for p in Path('/proc').iterdir():
+                  if not p.name.isdigit():continue
+                  try:
+                      stat=(p/'stat').read_text().rsplit(')',1)[1].split()
+                      name=(p/'comm').read_text().strip()
+                      args=(p/'cmdline').read_bytes().decode('utf-8','replace').split('\0') if name in ('ffmpeg','node') else []
+                      role=('rawvideo feeder' if 'rawvideo' in args else 'audio decoder' if 's16le' in args else 'ffmpeg') if name=='ffmpeg' else name
+                      procs[int(p.name)]=(int(stat[11])+int(stat[12]),stat[19],role)
+                  except (OSError,ValueError,IndexError):pass
+              return cpu,procs
+          for i in range(4):
+              a,p=sample();time.sleep(3);b,q=sample();delta=[y-x for x,y in zip(a,b)];total=sum(delta)
+              if total<=0:continue
+              rows=[{'pid':pid,'role':role,'cpu':round(100*(ticks-p[pid][0])/total,1)} for pid,(ticks,born,role) in q.items() if pid in p and born==p[pid][1] and ticks>=p[pid][0]]
+              rows.sort(key=lambda x:x['cpu'],reverse=True)
+              try:
+                  with urlopen('http://127.0.0.1:8080/status',timeout=5) as r:s=json.load(r)
+                  pub=s.get('runtimeMetricsR1160K',{}).get('publisherPid')
+                  for row in rows:
+                      if row['pid']==pub:row['role']='ffmpeg publisher'
+                  health={'transportHealthy':s.get('transportHealthy'),'clip':bool(s.get('clipRunning') or s.get('clip'))}
+              except Exception:health={}
+              print('CPU_SAMPLE',json.dumps({'cores':os.cpu_count(),'busy':round(100*(total-delta[3]-delta[4])/total,1),'iowait':round(100*delta[4]/total,1),'steal':round(100*delta[7]/total,1),'processes':rows[:12],'radio':health}),flush=True)
+          PY

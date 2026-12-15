@@ -399,14 +399,14 @@ return (data.Answer || []).map(item => String(item.data || '').replace(/^"|"$/g,
 return [];
 }
 }
-const guardStatusMemoryR211 = { value:null, expiresAt:0, inflight:null };
+// Cache settled JSON values only. Workers must never await another request's I/O promise.
+const guardStatusMemoryR211 = { value:null, expiresAt:0 };
 const GUARD_STATUS_OK_TTL_R211 = 10 * 60 * 1000;
 const GUARD_STATUS_ERROR_TTL_R211 = 60 * 1000;
 async function fetchGuardStatus(env, run = false) {
 if (!run && guardStatusMemoryR211.value && Date.now() < guardStatusMemoryR211.expiresAt) {
 return guardStatusMemoryR211.value;
 }
-if (!run && guardStatusMemoryR211.inflight) return guardStatusMemoryR211.inflight;
 const execute = async () => {
 const base = String(env.GUARD_URL || '').trim().replace(/\/+$/, '');
 const key = String(env.GUARD_KEY || '').trim();
@@ -469,18 +469,10 @@ message:timeout ? 'Guard не ответил вовремя.' : `Guard недо�
 clearTimeout(timer);
 }
 };
-if (run) {
 const value = await execute();
 guardStatusMemoryR211.value = value;
 guardStatusMemoryR211.expiresAt = Date.now() + (value?.connected ? GUARD_STATUS_OK_TTL_R211 : GUARD_STATUS_ERROR_TTL_R211);
 return value;
-}
-guardStatusMemoryR211.inflight = execute().then(value => {
-guardStatusMemoryR211.value = value;
-guardStatusMemoryR211.expiresAt = Date.now() + (value?.connected ? GUARD_STATUS_OK_TTL_R211 : GUARD_STATUS_ERROR_TTL_R211);
-return value;
-}).finally(() => { guardStatusMemoryR211.inflight = null; });
-return guardStatusMemoryR211.inflight;
 }
 async function handleControlProtectionStatus(request, env) {
 if (!adminAuthorized(request, env)) return json({ ok:false, error:'unauthorized' }, 401);
