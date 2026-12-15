@@ -452,10 +452,10 @@ const MUSIC_CLIP_SYNC_ADVANCE_MS_R1478 = (()=>{
   return Number.isFinite(value)?Math.max(0,Math.min(1000,Math.round(value))):330;
 })();
 // R1638: read an optional bounded phase setting at each clip boundary.
-// Missing/invalid configuration preserves the previously configured startup value.
+// Missing/invalid configuration uses the R1638 initial calibration (830 ms).
 const MUSIC_CLIP_SYNC_FILE_R1638 = '/etc/andrik-radio/clip-sync-ms';
 function musicClipPhaseR1638(){
-  let advanceMs=MUSIC_CLIP_SYNC_ADVANCE_MS_R1478;
+  let advanceMs=830;
   try{
     const raw=readFileSync(MUSIC_CLIP_SYNC_FILE_R1638,'utf8').trim();
     if(/^\d{1,4}$/.test(raw)){
@@ -463,7 +463,7 @@ function musicClipPhaseR1638(){
       if(n>=0 && n<=1000)advanceMs=n;
     }
   }catch(_){}
-  return {advanceMs,primeMs:MUSIC_CLIP_AUDIO_PRIME_MS_R1135+950-advanceMs};
+  return {supported:true,advanceMs,primeMs:MUSIC_CLIP_AUDIO_PRIME_MS_R1135+950-advanceMs};
 }
 const MUSIC_CLIP_ACTIVE_PRIME_MS_R1300 = MUSIC_CLIP_AUDIO_PRIME_MS_R1135 + 950 - MUSIC_CLIP_SYNC_ADVANCE_MS_R1478;
 const MP3_TO_CLIP_BLACK_HOLD_SECONDS_R1300 = Math.max(0.25,Math.min(1.20,Number(process.env.MP3_TO_CLIP_BLACK_HOLD_SECONDS_R1300 || 0.45))); // visible full-black bridge before normal music clip
@@ -13178,6 +13178,10 @@ async function playVideoClipR691(previous,item,next,nextListenerPreviewR1135=nul
     );
     stationHandoffActiveR804=false;
     state.videoHandoffMode=stationInsert?'R821-STATION-RAWVIDEO-LIVE-NO-DRAIN':'R816-CLIP-RAWVIDEO-LIVE';
+    if(!stationInsert){
+      const p=state.lastMusicClipActivePrimeR1300;
+      if(p)state.lastMusicClipPhaseR1638={at:new Date().toISOString(),title:shortText(item.title||'VIDEO',52),advanceMs:p.videoAdvanceMsR1478,primeMs:p.requestedMs};
+    }
     if(stationInsert){
       state.stationHandoffModeR821='R821-STATION-LIVE-NO-DRAIN';
       state.stationNoDrainPromotionsR821=Number(state.stationNoDrainPromotionsR821||0)+1;
@@ -15119,7 +15123,7 @@ function publicStatus(){
       albumPingPongR1473:albumPingPongR1473.status(),
       clipMp3HandoffR1488:{...clipMp3HandoffStatsR1488},
       musicClipR1480:{
-        ...musicClipPhaseR1638(),lastApplied:state.lastMusicClipActivePrimeR1300||null,
+        ...musicClipPhaseR1638(),lastApplied:state.lastMusicClipPhaseR1638||null,
         current:clipActive && clipPublisher?.__r816VideoRelay?.label==='music-clip'
           ? clipPublisher.__r816VideoRelay.snapshotR1480?.()||null : null,
         last:state.lastMusicClipPlaybackR1480||null
