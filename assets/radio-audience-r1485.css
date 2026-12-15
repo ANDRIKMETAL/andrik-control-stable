@@ -71,3 +71,37 @@
 .r1483-chart .r1642-zero{fill:#bda678;opacity:.85}
 .r1483-chart .r1642-latest{fill:#e3f6ff;font:850 14px system-ui;paint-order:stroke;stroke:#080d15;stroke-width:4;stroke-linejoin:round}
 .r1642-chart-note{margin:0 6px 8px;padding:8px 10px;border:1px solid #293849;border-radius:9px;color:#a8bed5;font:600 11px/1.45 system-ui;background:#0b131e}
+
+/* Clean audience plots: data marks, not decorative perspective. */
+#radioAudienceR1156 .r1235-chart-card{padding:10px 8px 8px!important;background:#0b141e;border:1px solid #293b4a!important;border-radius:15px!important;min-width:0}
+#radioAudienceR1156 .r1235-chart-title-row{margin:0 2px 6px!important}
+#radioAudienceR1156 .r1235-chart-title-row h3{font-size:16px!important;line-height:1.2}
+#radioAudienceR1156 .r1235-chart-title-row p{font-size:11px!important;color:#9eb0c3;line-height:1.35}
+#radioAudienceR1156 .r1235-chart-stats{gap:4px!important}
+#radioAudienceR1156 .r1235-chart-stats span{border-radius:8px!important;background:#101d2a!important;border-color:#26394b!important;font-size:10px!important}
+#radioAudienceR1156 .r1483-expand{min-height:44px!important;margin:4px 2px 5px auto!important;background:transparent!important;border-color:#34485d!important;font-size:11px!important}
+.audience-plot-shell{min-width:0;border:1px solid #223647;border-radius:12px;padding:7px 3px 6px;background:linear-gradient(180deg,#0d1824,#09121b);overflow:hidden}
+.audience-plot-summary{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 8px;padding:3px 7px 0;color:#a6b8ca;font:600 10px/1.35 system-ui}
+.audience-plot-summary b{color:var(--audience-tone);font-size:13px;font-variant-numeric:tabular-nums}
+.audience-flat-chart .axis-text{font:650 11px system-ui!important;fill:#b5c8d9}
+.audience-flat-chart .axis-y{font-size:11px!important;fill:#c5d5e5}
+.audience-flat-chart .axis-caption{font:500 9px system-ui;fill:#91a5b8}
+.audience-flat-chart .grid{stroke:#314357;stroke-width:.7;stroke-dasharray:3 4;opacity:.65}
+.audience-flat-chart .axis-line{stroke:#667d92;stroke-width:1}
+.audience-flat-chart .viewer-line{stroke:var(--audience-tone)!important;stroke-width:1.8!important;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.audience-flat-chart .audience-sample{fill:var(--audience-tone);stroke:#0b1520;stroke-width:.6}
+.audience-flat-chart .audience-sample.is-zero{opacity:.65}
+.audience-flat-chart .audience-peak{fill:#fff0d3;stroke:var(--audience-tone);stroke-width:1.5}
+.audience-flat-chart .audience-last-halo{fill:var(--audience-tone);opacity:.2}
+.audience-flat-chart .viewer-point.current{fill:var(--audience-tone)!important;stroke:#fff!important;stroke-width:1.5}
+.audience-flat-chart .audience-latest{fill:#eff7ff;font:800 12px system-ui;paint-order:stroke;stroke:#0a131d;stroke-width:3}
+.audience-flat-chart .audience-bar{stroke:#ffe09a;stroke-width:.4}
+.audience-flat-chart .audience-zero{fill:#c0a76a;opacity:.75}
+.audience-flat-chart .audience-future{fill:#43576b;opacity:.14}
+.audience-flat-chart .audience-future-label{fill:#8396aa;font:500 10px system-ui}
+.audience-flat-chart .selected-dot{stroke:var(--audience-tone)}
+.audience-flat-chart .launch-value{font-size:11px}
+.audience-local-readout{margin:0 5px;padding:8px 7px;border-radius:7px;background:#111f2c;color:#d7e5f3;font:600 11px/1.35 system-ui;min-height:30px;overflow-wrap:anywhere}
+.audience-plot-key{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px;margin:6px 6px 0;color:#95a9bd;font:500 10px/1.25 system-ui}
+.audience-plot-key span:first-child{display:inline-flex;align-items:center;gap:5px}
+.audience-plot-key i{width:7px;height:7px;border-radius:50%;background:var(--audience-tone);display:inline-block}
