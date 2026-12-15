@@ -460,10 +460,10 @@ function musicClipPhaseR1638(){
     const raw=readFileSync(MUSIC_CLIP_SYNC_FILE_R1638,'utf8').trim();
     if(/^\d{1,4}$/.test(raw)){
       const n=Number(raw);
-      if(n>=0 && n<=1000)advanceMs=n;
+      if(n>=0 && n<=2000 && n%10===0)advanceMs=n;
     }
   }catch(_){}
-  return {supported:true,advanceMs,primeMs:MUSIC_CLIP_AUDIO_PRIME_MS_R1135+950-advanceMs};
+  return {supported:true,maxMs:2000,stepMs:10,advanceMs,primeMs:Math.max(0,MUSIC_CLIP_AUDIO_PRIME_MS_R1135+950-advanceMs)};
 }
 const MUSIC_CLIP_ACTIVE_PRIME_MS_R1300 = MUSIC_CLIP_AUDIO_PRIME_MS_R1135 + 950 - MUSIC_CLIP_SYNC_ADVANCE_MS_R1478;
 const MP3_TO_CLIP_BLACK_HOLD_SECONDS_R1300 = Math.max(0.25,Math.min(1.20,Number(process.env.MP3_TO_CLIP_BLACK_HOLD_SECONDS_R1300 || 0.45))); // visible full-black bridge before normal music clip
@@ -767,7 +767,7 @@ const DISABLED_ALBUM_PREFIXES = Object.freeze([]);
 
 const state = {
   service: 'ANDRIK Metal Radio 24/7',
-  version: 'R1638-LIVE-CLIP-PHASE+3T1C+R1479-ALBUM',
+  version: 'R1639-LIVE-CLIP-PHASE-2S+3T1C+R1479-ALBUM',
   cpuHeadroomProfileR794:'R796-LIVE-FAST-SCALE-COMPACT-EQ-FINITE-FADE-PRESCALED-STATIC',
   cpuHeadroomProfileR1129:CPU_HEADROOM_PROFILE_R1129,
   liveClipPrepThrottleR1277:'READRATE-0.35+NICE19+THREAD1',
