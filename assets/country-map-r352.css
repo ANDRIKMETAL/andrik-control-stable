@@ -392,3 +392,16 @@ body.analytics-admin-page #worldMap .country-map-r352 .country-relief-outline{st
 body.analytics-admin-page #worldMap .country-map-r352 .country-relief-city-name{fill:#f4fffc!important;stroke:#071822!important;stroke-width:4px!important;opacity:1!important}
 body.analytics-admin-page #worldMap .country-map-r352 .country-reference-marker .country-city-point-r360{fill:#0c2432!important;stroke:#a7eaff!important;stroke-width:3!important;animation:none!important}
 body.analytics-admin-page #worldMap .country-map-r352 .country-reference-marker .country-city-halo-r360{opacity:.27!important;animation:none!important}
+
+/* Mini 3D v2 — solid directional sidewalls and readable daylight relief. */
+body.analytics-admin-page #worldMap .country-map-r352 .country-mini3d-shadow{fill:#000910;stroke:none;opacity:.8}
+body.analytics-admin-page #worldMap .country-map-r352 .country-mini3d-base{fill:#0c303e;stroke:#0a2634;stroke-width:2}
+body.analytics-admin-page #worldMap .country-map-r352 .country-mini3d-side{stroke:none;fill-rule:nonzero}
+body.analytics-admin-page #worldMap .country-map-r352 .country-mini3d-side-0{fill:#23616c}
+body.analytics-admin-page #worldMap .country-map-r352 .country-mini3d-side-1{fill:#367e87}
+body.analytics-admin-page #worldMap .country-map-r352 .country-mini3d-side-2{fill:#194b5b}
+body.analytics-admin-page #worldMap .country-map-r352 .country-mini3d-rim{fill:none;stroke:#68c4c6;stroke-width:1.6;vector-effect:non-scaling-stroke;opacity:.9}
+body.analytics-admin-page #worldMap .country-map-r352 .country-relief-image.country-relief-hd{filter:brightness(1.78) saturate(1.23) contrast(1.02)!important;opacity:1!important}
+body.analytics-admin-page #worldMap .country-map-r352 .country-relief-image.country-relief-fallback{filter:brightness(1.85) saturate(1.19) contrast(1.04)!important;opacity:1!important}
+body.analytics-admin-page #worldMap .country-map-r352 .country-relief-outline{stroke:#bafbf0!important;stroke-width:1.65!important;filter:none!important}
+body.analytics-admin-page #worldMap .country-map-r352 .country-relief-city-name{fill:#fff!important;stroke:#071822!important;stroke-width:3.6px!important;opacity:1!important}
