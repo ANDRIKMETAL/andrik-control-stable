@@ -8423,7 +8423,7 @@ async function fetchRadioMetricsR1484(env){
  const cache=radioMetricsCacheR1484;
  const targetIdR1517=await radioMetricsCurrentIdR1517(env);
  if(cache.id===targetIdR1517&&cache.data&&cache.expiresAt>Date.now())return cache.data;
- if(cache.pending&&cache.pendingId===targetIdR1517)return cache.pending;
+ // Concurrent requests may fetch independently; reuse only completed metrics.
  const work=(async()=>{
   await primeExistingD1SchemasR1501(requireDb(env));
   const id=targetIdR1517,attempts=[];
@@ -8483,8 +8483,7 @@ async function fetchRadioMetricsR1484(env){
   cache.data=result;cache.id=targetIdR1517;cache.expiresAt=Date.now()+(video?45000:10000);
   return result;
  })();
- cache.pending=work;cache.pendingId=targetIdR1517;
- try{return await work;}finally{if(cache.pending===work){cache.pending=null;cache.pendingId='';}}
+ return await work;
 }
 // A hint selects an existing public video for the dashboard. No broadcast or schedule commands.
 async function handleRadioLiveHintR1555(request,env){
@@ -13598,7 +13597,7 @@ async function handleSplitCronGatewayR1504(request,env,ctx,job){
    const serializedR1509=JSON.stringify(fullResultR1509);
    const savedR1509=serializedR1509.length<=5500?serializedR1509:JSON.stringify({at:done,ms:durationR1509,ok:!failed,error:errorR1509,detailsOmitted:true});
    await setPushStatesR1501(db,{[statusKey+'-finish-at']:done,[statusKey+'-status']:failed?'failed':'ok',[statusKey+'-last-result']:savedR1509}).catch(()=>{});
-   if(failed)await recordSystemLog(env,{scope:'automation',level:'warning',event:'split-job-failed-r1504',message:`Cron R1504 ${job} сообщил об ошибке`,details:{job,result}}).catch(()=>{});
+   if(failed)await recordSystemLog(env,{scope:'automation',level:'warning',event:'split-job-failed-r1504',message:`Cron ${job}: ${errorR1509||'ошибка выполнения'}`,details:{job,result}}).catch(()=>{});
   }catch(error){
    const err=cleanPlainText(error?.message||error,300),done=new Date().toISOString();
    await setPushStatesR1501(db,{[statusKey+'-finish-at']:done,[statusKey+'-status']:'failed',[statusKey+'-last-result']:JSON.stringify({at:done,ms:Date.now()-startMs,ok:false,error:err})}).catch(()=>{});
@@ -19719,7 +19718,7 @@ async function radioSessionReadR1517(env){
 let radioActiveProbeR1521={expiresAt:0,id:'',pending:null,reason:''};
 async function radioActiveBroadcastR1521(env){
   if(radioActiveProbeR1521.expiresAt>Date.now())return {id:radioActiveProbeR1521.id,reason:radioActiveProbeR1521.reason};
-  if(radioActiveProbeR1521.pending)return radioActiveProbeR1521.pending;
+  // Never reuse an in-flight promise from another request.
   const task=(async()=>{
     let id='',reason='';
     try{
@@ -19743,8 +19742,7 @@ async function radioActiveBroadcastR1521(env){
     radioActiveProbeR1521.expiresAt=Date.now()+(id?30000:12000);
     return {id,reason};
   })();
-  radioActiveProbeR1521.pending=task;
-  try{return await task}finally{if(radioActiveProbeR1521.pending===task)radioActiveProbeR1521.pending=null}
+  return await task;
 }
 async function radioMetricsCurrentIdR1517(env){
   const found=await resolvePublicYoutubeLiveR623(env,{fresh:true});
@@ -23855,7 +23853,7 @@ async function discoverRadioLiveR1555(env,cache){
 }
 async function resolvePublicYoutubeLiveR623(env,{fresh=false}={}){
  const cache=radioDiscoveryR1555;
- if(cache.pending)return cache.pending;
+ // Only completed data crosses Worker request boundaries.
  if(cache.until>Date.now()&&(!fresh||cache.checkedAt>Date.now()-15000))return cache.value;
  const work=(async()=>{
    const value=await discoverRadioLiveR1555(env,cache);
@@ -23865,8 +23863,7 @@ async function resolvePublicYoutubeLiveR623(env,{fresh=false}={}){
     JSON.stringify({videoId:value.videoId})).catch(()=>{});
    return value;
  })();
- cache.pending=work;
- try{return await work;}finally{if(cache.pending===work)cache.pending=null;}
+ return await work;
 }
 // A cached video ID is a link candidate, not confirmation of current playback or ingest.
 function youtubeBroadcastEvidenceR1554(video,found,fresh){
