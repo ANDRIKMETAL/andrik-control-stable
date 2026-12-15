@@ -1,0 +1,54 @@
+name: ANDRIK country smooth zoom and relief cache verification
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/map-smooth-cache-check.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate code
+        run: |
+          cp _worker.js /tmp/andrik-worker.mjs
+          node --check /tmp/andrik-worker.mjs
+          node --check assets/country-map-r352.js
+          node --check assets/country-city-r372.js
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          import subprocess,tempfile
+          class Scripts(HTMLParser):
+              active=False
+              data=''
+              def handle_starttag(self,tag,attrs):
+                  if tag=='script' and not dict(attrs).get('src') and dict(attrs).get('type','text/javascript') in ('text/javascript','application/javascript','module'):
+                      self.active=True;self.data=''
+              def handle_data(self,data):
+                  if self.active:self.data+=data
+              def handle_endtag(self,tag):
+                  if tag=='script' and self.active:
+                      self.active=False
+                      if 'COUNTRY_ZOOM_IN_MS_R377' in self.data:
+                          with tempfile.NamedTemporaryFile(suffix='.mjs',mode='w') as f:
+                              f.write(self.data);f.flush();subprocess.run(['node','--check',f.name],check=True)
+                          print('INLINE_MAP_SYNTAX_OK')
+          Scripts().feed(Path('analytics-admin.html').read_text())
+          PY
+      - name: Check published relief and caching
+        run: |
+          python3 - <<'PY'
+          import urllib.request,time,concurrent.futures
+          def probe(code):
+              for i in range(2):
+                  t=time.monotonic()
+                  try:
+                      with urllib.request.urlopen('https://control.andrikmetal.com/api/map-relief-v1/'+code+'/0.jpg',timeout=15) as r:
+                          data=r.read()
+                          print('RELIEF',code,i,r.status,r.headers.get('Cache-Control'),len(data),data[:2]==bytes([255,216]),round(time.monotonic()-t,2),flush=True)
+                  except Exception as e:print('RELIEF',code,i,type(e).__name__,str(e),flush=True)
+          with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:list(pool.map(probe,['UA','RU']))
+          PY
