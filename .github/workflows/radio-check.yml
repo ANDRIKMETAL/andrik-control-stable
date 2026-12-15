@@ -1,4 +1,4 @@
-name: ANDRIK Radio - install R1638 with active agent detection
+name: ANDRIK Radio - inspect R1638 control availability (read only)
 on:
   push:
     branches: [main]
@@ -43,10 +43,23 @@ jobs:
           printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/known_hosts"
           ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
-      - name: Install R1638 with authorized restart and automatic rollback
+      - name: Inspect radio and agent without changes
         env:
           HOST: ${{ secrets.RADIO_SSH_HOST }}
           USER: ${{ secrets.RADIO_SSH_USER }}
         run: |
           set -euo pipefail
-          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' < ops/radio/apply-r1638.py
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I -' <<'PY'
+          import json, urllib.request, subprocess, pathlib
+          with urllib.request.urlopen('http://127.0.0.1:8080/status',timeout=5) as r:
+              s=json.load(r)
+          m=s.get('runtimeMetricsR1160K',{})
+          print('radio', {k:s.get(k) for k in ('ok','version','publisherRunning','transportHealthy')}, 'pids',m.get('nodePid'),m.get('publisherPid'), 'phase',m.get('musicClipR1480',{}).get('supported'),m.get('musicClipR1480',{}).get('advanceMs'))
+          p=pathlib.Path('/usr/local/lib/andrik-radio-web-agent-r803.mjs')
+          c=p.read_text()
+          print('agent source flags', 'clipSyncControlR1638:true' in c, "action==='clip-sync-r1638'" in c)
+          for unit in ('andrik-radio-web-agent.service','andrik-radio-web-control.service'):
+              out=subprocess.run(['systemctl','show',unit,'-p','ActiveState','-p','MainPID','-p','User','-p','FragmentPath'],capture_output=True,text=True)
+              print(unit,out.stdout)
+          # Check only already-authenticated agent heartbeat response; no token or raw logs emitted.
+          PY
