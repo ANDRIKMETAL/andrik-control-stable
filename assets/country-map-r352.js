@@ -19,29 +19,20 @@ const state = () => { try { return window.andrikEcosystemMap?.state?.() || null;
 const selectedButton = () => list.querySelector('.world-country-button.is-selected,.world-country-selected-card.is-selected,[aria-pressed="true"]');
 const selectedCountry = () => String(runtime.getSelection?.() || map.dataset.focusCountry || '').trim();
 const selectedCode = () => {
-const buttonRaw = String(selectedButton()?.dataset?.code || '').trim();
-const direct = String(runtime.resolveCountryCode?.(buttonRaw) || buttonRaw).trim().toUpperCase();
-if (/^[A-Z]{2}$/.test(direct)) return direct;
-const selectedRaw=String(selectedCountry() || '').trim();
-const runtimeCode=String(runtime.resolveCountryCode?.(selectedRaw)||'').trim().toUpperCase();
-if(/^[A-Z]{2}$/.test(runtimeCode))return runtimeCode;
-const country = selectedRaw.toLowerCase();
-const shapes = window.__ANDRIK_COUNTRY_SHAPES_R341__ || {};
-const extra = {
-'россия':'RU','russia':'RU','russian federation':'RU',
-'украина':'UA','ukraine':'UA',
-'индонезия':'ID','indonesia':'ID',
-'австрия':'AT','austria':'AT',
-'словакия':'SK','slovakia':'SK',
-'чехия':'CZ','czechia':'CZ','czech republic':'CZ'
-};
-if (extra[country]) return extra[country];
-for (const [code, shape] of Object.entries(shapes)) {
-const en = String(shape?.name || '').trim().toLowerCase();
-const ru = translate(shape?.name || '').trim().toLowerCase();
-if (country && (country === en || country === ru)) return code;
-}
-return '';
+ const raw=selectedCountry(), country=raw.toLowerCase();
+ const shapes=window.__ANDRIK_COUNTRY_SHAPES_R341__||{};
+ const aliases={'украина':'UA','ukraine':'UA','україна':'UA','россия':'RU','russia':'RU','russian federation':'RU','сша':'US','united states':'US','united states of america':'US','германия':'DE','germany':'DE','беларусь':'BY','belarus':'BY','словакия':'SK','slovakia':'SK','чехия':'CZ','czechia':'CZ','австрия':'AT','austria':'AT','индонезия':'ID','indonesia':'ID'};
+ if(aliases[country])return aliases[country];
+ if(/^[a-z]{2}$/i.test(raw)&&shapes[raw.toUpperCase()])return raw.toUpperCase();
+ for(const [code,shape] of Object.entries(shapes)){
+  if(country&&(country===String(shape?.name||'').trim().toLowerCase()||country===String(translate(shape?.name||'')).trim().toLowerCase()))return code;
+ }
+ const code=String(runtime.resolveCountryCode?.(raw)||'').toUpperCase();
+ if(/^[A-Z]{2}$/.test(code)&&shapes[code])return code;
+ const button=selectedButton();
+ let buttonName='';try{buttonName=decodeURIComponent(button?.dataset?.country||'')}catch(_){}
+ const direct=String(button?.dataset?.code||'').toUpperCase();
+ return (!raw||buttonName===raw)&&/^[A-Z]{2}$/.test(direct)?direct:'';
 };
 const isDeep = () => document.body.classList.contains('is-country-deep-active') || map.dataset.countryDeep === 'true' || runtime.isDeep?.() === true;
 let savedTotal = '';
@@ -177,6 +168,14 @@ function reliefMarkup(shape){
   return '<defs><clipPath id="andrik-country-relief-clip"><path clip-rule="evenodd" d="'+shape.path+'"/></clipPath></defs><g clip-path="url(#andrik-country-relief-clip)" pointer-events="none">'+imageAt(x)+(shape.shifted?imageAt(x+width):'')+pieces.join('')+'</g>';
 }
 
+function countryDepthMarkup(shape){
+ const path=shape.path;
+ return '<g class="country-mini3d-depth" pointer-events="none"><path class="country-mini3d-shadow" transform="translate(0 13)" fill-rule="evenodd" d="'+path+'"/><path class="country-mini3d-wall" transform="translate(0 9)" fill-rule="evenodd" d="'+path+'"/><path class="country-mini3d-wall-top" transform="translate(0 4)" fill-rule="evenodd" d="'+path+'"/></g>';
+}
+function countryFaceMarkup(shape){
+ return '<path class="country-shape-r352" fill-rule="evenodd" d="'+shape.path+'"/>';
+}
+
 // Lower 48 as the primary map, Alaska and Hawaii as clearly labelled insets.
 function renderUSPanels(shape,markerParts,labelPositions){
  const panels=[
@@ -191,7 +190,7 @@ function renderUSPanels(shape,markerParts,labelPositions){
   const dots=markerParts.filter(m=>inside(m.x,m.y)).map(m=>m.markup).join('');
   const labels=labelPositions.filter(m=>inside(m.mx,m.my)).map(m=>'<text class="country-relief-city-name" x="'+m.x.toFixed(1)+'" y="'+m.y.toFixed(1)+'" text-anchor="middle" style="font-size:'+Math.min(32,23/s).toFixed(1)+'px!important">'+esc(m.text)+'</text>').join('');
   const clip='andrik-us-panel-'+p.id,relief=reliefMarkup(shape).replaceAll('andrik-country-relief-clip','andrik-country-relief-clip-'+p.id);
-  return '<defs><clipPath id="'+clip+'"><rect x="'+p.x+'" y="'+p.y+'" width="'+p.w+'" height="'+p.h+'"/></clipPath></defs><g clip-path="url(#'+clip+')"><g transform="translate('+tx+' '+ty+') scale('+s+')"><path class="country-shape-r352" fill-rule="evenodd" d="'+shape.path+'"/>'+relief+'<path class="country-relief-outline" d="'+shape.path+'"/>'+dots+'<g pointer-events="none">'+labels+'</g></g></g>'+(p.label?'<text class="country-us-inset-label" x="'+(p.x+p.w/2)+'" y="'+(p.y+p.h-3)+'" text-anchor="middle">'+p.label+'</text>':'');
+  return '<defs><clipPath id="'+clip+'"><rect x="'+p.x+'" y="'+p.y+'" width="'+p.w+'" height="'+p.h+'"/></clipPath></defs><g clip-path="url(#'+clip+')"><g transform="translate('+tx+' '+ty+') scale('+s+')">'+countryDepthMarkup(shape)+countryFaceMarkup(shape)+relief+'<path class="country-relief-outline" d="'+shape.path+'"/>'+dots+'<g pointer-events="none">'+labels+'</g></g></g>'+(p.label?'<text class="country-us-inset-label" x="'+(p.x+p.w/2)+'" y="'+(p.y+p.h-3)+'" text-anchor="middle">'+p.label+'</text>':'');
  }).join('');
 }
 function ensureOverlay() {
@@ -265,6 +264,8 @@ const country = selectedCountry();
 const code = selectedCode();
 const layer = activeLayer();
 if (!country || !code) return;
+if(overlay.dataset.code&&overlay.dataset.code!==code){delete overlay.dataset.ready;delete map.dataset.countryRendered;}
+
 const totalNode = document.getElementById('worldMapTotalValue');
 const period = document.getElementById('worldMapPeriodR246');
 if (!savedTotal && totalNode) savedTotal = totalNode.textContent || '';
@@ -289,13 +290,11 @@ function appendPoints(data,context=false){
  points=points.slice(0,40);
 }
 appendPoints(fallback);
-if(fallback?.points?.some(p=>p.reference))sourceNote='◌ Справочные точки из истории проекта';
+// Historical markers remain hollow; their source is available in the tooltip.
 if(layer!=='all'){
  const context=cityGeoFallback(code,'all');
- const beforeContext=points.length;
  appendPoints(context,true);
- if(points.length>beforeContext)sourceNote='◌ Города проекта · не статистика '+(names[layer]||layer);
- else if(!points.length&&cityGeoPending.has(code+'|all'))sourceNote='Загрузка городов…';
+ if(!points.length&&cityGeoPending.has(code+'|all'))sourceNote='Загрузка городов…';
 }
 if(!points.length&&!sourceNote)sourceNote=cityGeoPending.has(code+'|'+layer)?'Загрузка городов…':fallback?.error?'География временно недоступна':'Нет сохранённых координат городов';
 overlay.dataset.layer = layer;
@@ -333,12 +332,12 @@ markerParts.push({x,y,markup});return markup;
 if (!dots) dots = '';
 const countryViewBox = code === 'RU' ? '35 70 930 460' : '0 0 1000 600';
 const labels=labelPositions.map(p=>'<text class="country-relief-city-name" x="'+p.x.toFixed(1)+'" y="'+p.y.toFixed(1)+'" text-anchor="middle">'+esc(p.text)+'</text>').join('');
-svg = `<svg viewBox="${countryViewBox}" role="img" aria-label="Карта страны ${esc(country)}">${code==='US'?renderUSPanels(shape,markerParts,labelPositions):`<g${code==='RU'?` transform="translate(0 300) scale(1 ${RU_RELIEF_Y_SCALE}) translate(0 -300)"`:''}><path class="country-shape-r352" fill-rule="evenodd" d="${shape.path}"/>${reliefMarkup(shape)}<path class="country-relief-outline" fill-rule="evenodd" d="${shape.path}"/></g>${dots}<g pointer-events="none">${labels}</g>`}</svg>
+svg = `<svg viewBox="${countryViewBox}" role="img" aria-label="Карта страны ${esc(country)}">${code==='US'?renderUSPanels(shape,markerParts,labelPositions):`<g${code==='RU'?` transform="translate(0 300) scale(1 ${RU_RELIEF_Y_SCALE}) translate(0 -300)"`:''}>${countryDepthMarkup(shape)}${countryFaceMarkup(shape)}${reliefMarkup(shape)}<path class="country-relief-outline" fill-rule="evenodd" d="${shape.path}"/></g>${dots}<g pointer-events="none">${labels}</g>`}</svg>
           <div class="country-city-stat-r365" hidden aria-live="polite"></div>`;
 } else {
 svg = `<svg viewBox="0 0 1000 600" role="img" aria-label="Карта страны ${esc(country)}"><rect x="90" y="80" width="820" height="440" rx="80" fill="rgba(20,58,78,.55)" stroke="#92dbff" stroke-width="4" stroke-dasharray="12 12"/></svg>`;
 }
-overlay.innerHTML = svg+(sourceNote?'<div class="country-relief-note">'+esc(sourceNote)+'</div>':'')+(shape?.path?'<span class="country-relief-credit">NASA Blue Marble / GIBS</span>':'');
+overlay.innerHTML = svg+(!points.length&&sourceNote?'<div class="country-relief-note">'+esc(sourceNote)+'</div>':'')+(shape?.path?'<span class="country-relief-credit">NASA Blue Marble / GIBS</span>':'');
 for(const img of overlay.querySelectorAll('image[data-relief-backup]')){
  img.addEventListener('error',()=>{const backup=img.getAttribute('data-relief-backup');if(backup&&img.getAttribute('href')!==backup)img.setAttribute('href',backup)},{once:true});
 }
@@ -486,6 +485,7 @@ actions.setAttribute('aria-hidden','false');
 actions.classList.add('is-visible');
 }
 }
+window.__andrikRenderCountryNow=renderCountryMap;
 let syncFrame=0;
 function sync(){ if(syncFrame)return;syncFrame=requestAnimationFrame(()=>{syncFrame=0;closeGrowthOverlays();ensureActionsVisible();renderCountryMap()}); }
 window.addEventListener('andrik:country-deep-changed',event=>{
@@ -503,6 +503,6 @@ window.addEventListener('andrik:country-growth-data',syncIfDeep);
 window.addEventListener('andrik:audience-data',syncIfDeep);
 window.addEventListener('pageshow',()=>setTimeout(sync,80),{passive:true});
 // Recover if a data refresh replaces the map stage while country mode is active.
-new MutationObserver(records=>{if(isDeep()&&records.some(r=>[...r.addedNodes].some(n=>n.nodeType===1&&(n.matches?.('.world-map-canvas,.world-map-stage')||n.querySelector?.('.world-map-stage')))))sync()}).observe(map,{childList:true,subtree:true});
+new MutationObserver(records=>{if(isDeep()&&records.some(r=>[...r.addedNodes].some(n=>n.nodeType===1&&(n.matches?.('.world-map-canvas,.world-map-stage')||n.querySelector?.('.world-map-stage')))))renderCountryMap()}).observe(map,{childList:true,subtree:true});
 setTimeout(sync,250);
 })();
