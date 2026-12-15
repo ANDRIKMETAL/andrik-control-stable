@@ -6,7 +6,7 @@ import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 
 const CONFIG='/etc/andrik-radio-web-r627.json';
-const AGENT_VERSION_R803='R1279-FB-GUARD+R1278-TCP+R1269-HOST-MIC-R1396+R1265-R2-GOLD-RESTORE+R1264-FULLSCREEN-CONTROL+R1263-FACEBOOK-SYNC+R1356-RELAY-AWARE+R1319-HOST-PUMP+R1307-TIKTOK-INGEST';
+const AGENT_VERSION_R803='R1279-FB-GUARD+R1278-TCP+R1269-HOST-MIC-R1396+R1265-R2-GOLD-RESTORE+R1264-FULLSCREEN-CONTROL+R1263-FACEBOOK-SYNC+R1356-RELAY-AWARE+R1319-HOST-PUMP+R1307-TIKTOK-INGEST+R1639-CLIP-SYNC';
 const DIAG_DIR_R803='/var/cache/andrik-radio-r622/diagnostics';
 const DIAG_AGENT_LOG_R803=DIAG_DIR_R803+'/r803-agent-events.ndjson';
 const DIAG_AGENT_MAX_BYTES_R803=1024*1024;
@@ -623,6 +623,7 @@ async function localStatus(){
       },
       runtimeMetricsR1160K:d.runtimeMetricsR1160K||null,
       clipSyncControlR1638:true,
+      clipSyncMaxMsR1639:2000,
       watchdogR1293:d.watchdogR1293||null,
       transportWatchdogMode:d.transportWatchdogMode||null,
       transportSelfHealPending:Boolean(d.transportSelfHealPending),
@@ -792,13 +793,13 @@ async function execute(action,command={},headers={}){
   }
   if(action==='clip-sync-r1638'){
     const ms=command.advanceMs;
-    if(!Number.isInteger(ms)||ms<0||ms>1000||ms%10!==0)return {ok:false,output:'R1638 invalid value'};
+    if(!Number.isInteger(ms)||ms<0||ms>2000||ms%10!==0)return {ok:false,output:'R1638 invalid value'};
     const dir='/etc/andrik-radio',file=dir+'/clip-sync-ms';
     let temp='';
     try{
       const before=await jsonFetch('http://127.0.0.1:8080/status',{signal:AbortSignal.timeout(3000)});
       const r=before.runtimeMetricsR1160K;
-      if(r?.musicClipR1480?.supported!==true||!before.publisherRunning||before.transportHealthy!==true||!r.nodePid||!r.publisherPid)throw new Error('R1638 radio not ready; no changes');
+      if(r?.musicClipR1480?.supported!==true||ms>Number(r.musicClipR1480.maxMs||1000)||!before.publisherRunning||before.transportHealthy!==true||!r.nodePid||!r.publisherPid)throw new Error('R1638 radio not ready; no changes');
       fs.mkdirSync(dir,{recursive:true,mode:0o755});
       if(!fs.lstatSync(dir).isDirectory()||fs.lstatSync(dir).isSymbolicLink())throw new Error('unsafe config directory');
       temp=dir+'/.clip-sync-ms-'+process.pid+'-'+Date.now();
