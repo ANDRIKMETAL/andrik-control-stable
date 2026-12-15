@@ -169,7 +169,8 @@ function reliefMarkup(shape){
     const iw=Math.max(16,Math.round(dx*res)),ih=Math.max(16,Math.round(dy*res));
     const q=new URLSearchParams({SERVICE:'WMS',VERSION:'1.1.1',REQUEST:'GetMap',LAYERS:'BlueMarble_ShadedRelief_Bathymetry',STYLES:'',SRS:'EPSG:4326',BBOX:[west,south,east,north].map(v=>v.toFixed(5)).join(','),WIDTH:String(iw),HEIGHT:String(ih),FORMAT:'image/jpeg'});
     const url='/api/map-relief-v1/'+selectedCode()+'/'+(shift?1:0)+'.jpg';
-    pieces.push('<image class="country-relief-image country-relief-hd" href="'+esc(url)+'" x="'+(ox+(west+shift-minx)*scale)+'" y="'+(600-oy-(north-miny)*scale)+'" width="'+(dx*scale)+'" height="'+(dy*scale)+'" preserveAspectRatio="none"/>');
+    const backup='https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?'+q;
+    pieces.push('<image class="country-relief-image country-relief-hd" data-relief-key="'+esc(url)+'" data-relief-backup="'+esc(backup)+'" href="'+esc(url)+'" x="'+(ox+(west+shift-minx)*scale)+'" y="'+(600-oy-(north-miny)*scale)+'" width="'+(dx*scale)+'" height="'+(dy*scale)+'" preserveAspectRatio="none"/>');
   }
   detail(Math.max(-180,minx),Math.min(180,maxx),0);
   if(maxx>180)detail(Math.max(-180,minx-360),Math.min(180,maxx-360),360);
@@ -341,7 +342,8 @@ const next=document.createElement('template');
 next.innerHTML = svg+(sourceNote?'<div class="country-relief-note">'+esc(sourceNote)+'</div>':'')+(shape?.path?'<span class="country-relief-credit">NASA Blue Marble / GIBS</span>':'');
 // Keep matching decoded image nodes across statistics refreshes.
 const candidates=[...next.content.querySelectorAll('image.country-relief-image')];
-for(const img of candidates){const prev=oldImages.find(p=>p.getAttribute('href')===img.getAttribute('href')&&p.getAttribute('x')===img.getAttribute('x')&&p.getAttribute('y')===img.getAttribute('y')&&p.getAttribute('width')===img.getAttribute('width'));if(prev){oldImages.splice(oldImages.indexOf(prev),1);img.replaceWith(prev)}}
+for(const img of candidates){const prev=oldImages.find(p=>(p.getAttribute('data-relief-key')||p.getAttribute('href'))===(img.getAttribute('data-relief-key')||img.getAttribute('href'))&&p.getAttribute('x')===img.getAttribute('x')&&p.getAttribute('y')===img.getAttribute('y')&&p.getAttribute('width')===img.getAttribute('width'));if(prev){oldImages.splice(oldImages.indexOf(prev),1);img.replaceWith(prev)}}
+for(const img of next.content.querySelectorAll('image[data-relief-backup]')){if(!img.__andrikBackupBound){img.__andrikBackupBound=true;img.addEventListener('error',()=>{const backup=img.dataset.reliefBackup;if(backup&&img.getAttribute('href')!==backup)img.setAttribute('href',backup)},{once:true})}}
 overlay.replaceChildren(next.content);
 overlay.dataset.signature = signature;
 delete overlay.dataset.selectedCity;

@@ -39,14 +39,19 @@ jobs:
           Scripts().feed(Path('analytics-admin.html').read_text())
           PY
       - name: Check published relief and caching
+        env:
+          ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
         run: |
           python3 - <<'PY'
-          import urllib.request,time,concurrent.futures
+          import urllib.request,time,concurrent.futures,os
+          key=os.environ.get('ADMIN_KEY','').strip()
+          assert key
           def probe(code):
               for i in range(2):
                   t=time.monotonic()
                   try:
-                      with urllib.request.urlopen('https://control.andrikmetal.com/api/map-relief-v1/'+code+'/0.jpg',timeout=15) as r:
+                      req=urllib.request.Request('https://control.andrikmetal.com/api/map-relief-v1/'+code+'/0.jpg',headers={'Authorization':'Bearer '+key,'User-Agent':'ANDRIK-relief-check'})
+                      with urllib.request.urlopen(req,timeout=15) as r:
                           data=r.read()
                           print('RELIEF',code,i,r.status,r.headers.get('Cache-Control'),len(data),data[:2]==bytes([255,216]),round(time.monotonic()-t,2),flush=True)
                   except Exception as e:print('RELIEF',code,i,type(e).__name__,str(e),flush=True)
