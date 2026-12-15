@@ -1,0 +1,71 @@
+name: ANDRIK compact sections verification
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/compact-sections-check-20261215.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+      - name: Verify preserved controls and section structure
+        run: |
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          import collections,re,subprocess,tempfile
+          base='328a3c9ec9df4ca52b6cb23b43ea4f6fdd045da5'
+          class Inspect(HTMLParser):
+              def __init__(self):
+                  super().__init__();self.ids=[];self.controls=[];self.details=[];self.fold=[];self.main=False;self.stack=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if 'id' in a:self.ids.append(a['id'])
+                  if tag in ('input','button','select','textarea'):self.controls.append((tag,tuple(sorted(attrs))))
+                  if tag=='main':self.main=True
+                  if self.main and tag in ('main','section','article','details'):self.stack.append(tag)
+                  if tag=='details' and 'acs-fold' in a.get('class','').split():self.fold.append(a.get('id'))
+              def handle_endtag(self,tag):
+                  if self.main and tag in ('main','section','article','details'):
+                      assert self.stack and self.stack[-1]==tag,(tag,self.stack)
+                      self.stack.pop()
+                  if tag=='main':self.main=False
+          for p,n in [('service-admin.html',10),('lyrics-admin.html',4),('comments-admin.html',3)]:
+              old=subprocess.check_output(['git','show',base+':'+p],text=True)
+              new=Path(p).read_text()
+              a=Inspect();a.feed(old);b=Inspect();b.feed(new)
+              assert not b.stack
+              assert collections.Counter(a.controls)==collections.Counter(b.controls)
+              assert all(x in b.ids for x in a.ids)
+              assert not [k for k,v in collections.Counter(b.ids).items() if v>max(1,collections.Counter(a.ids)[k])]
+              assert len(b.fold)==n,(p,b.fold)
+              print('STRUCTURE_OK',p,'controls',len(a.controls),'ids',len(a.ids),'folds',n,flush=True)
+          s=Path('lyrics-admin.html').read_text()
+          script=re.search(r'<script id="acs-lyrics-reveal">([\s\S]*?)</script>',s).group(1)
+          with tempfile.NamedTemporaryFile(suffix='.js',mode='w') as f:
+              f.write(script);f.flush();subprocess.run(['node','--check',f.name],check=True)
+          assert Path('comments-admin.html').read_text().index('id="commentsAdminList"')<Path('comments-admin.html').read_text().index('id="acs-broadcast"')
+          for f in ('service-admin.html','lyrics-admin.html','comments-admin.html'):
+              assert '/'+f+'?embed=1&v=compact-sections-20261215' in Path('admin-sections.html').read_text()
+          print('NAVIGATION_OK',flush=True)
+          PY
+      - name: Check Cloudflare publication
+        run: |
+          python3 - <<'PY'
+          import urllib.request,time,concurrent.futures
+          checks=[('/control-home.html','control-compact-sections.css'),('/admin-sections.html','compact-sections-20261215'),('/service-admin.html','acs-schedule'),('/lyrics-admin.html','acs-lyrics'),('/comments-admin.html','acs-broadcast'),('/assets/control-compact-sections.css','acs-fold')]
+          def probe(item):
+              p,mark=item
+              try:
+                  q=urllib.request.Request('https://control.andrikmetal.com'+p+'?v=compact-sections-20261215&check='+str(time.time_ns()),headers={'Cache-Control':'no-cache','User-Agent':'ANDRIK-owner-storage-audit'})
+                  with urllib.request.urlopen(q,timeout=12) as r:
+                      return (p,r.status,mark in r.read().decode('utf-8','replace'))
+              except Exception as e:return (p,type(e).__name__,False)
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+              for p,st,ok in pool.map(probe,checks):print('PUBLICATION',p,st,ok,flush=True)
+          PY
