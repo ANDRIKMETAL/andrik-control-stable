@@ -2125,6 +2125,7 @@ function radioAgentMeaningfulStateR1501(value={}) {
  const audit=runtime.rotationAudit;
  if(Array.isArray(audit?.clips))out.clipReadiness=audit.clips.map(c=>[c.title,c.ready===true]);
  out.pids={node:runtime.nodePid??null,publisher:runtime.publisherPid??null,producer:runtime.producerPid??null,video:runtime.videoPid??null};
+ out.clipSyncR1638={control:value.clipSyncControlR1638===true,supported:runtime.musicClipR1480?.supported===true,advanceMs:runtime.musicClipR1480?.advanceMs??null,lastApplied:runtime.musicClipR1480?.lastApplied??null};
  const nested=['facebookR1313','facebookRetryGuardR1279','facebookTcpEgressR1278','tiktokR1303','tiktokR1305','tiktokScheduleR1305',
   'hostR1319','hostPumpR1319','watchdogR1293','streamProfileR814','streamProfileR813','busy'];
  const nestedKeys=['configured','enabled','running','armed','active','outputReady','pid','producer','consumer','consumerListening',
@@ -21372,10 +21373,12 @@ if(!adminAuthorized(request,env))return json({ok:false,error:'unauthorized'},401
 const db=env.COMMENTS_DB;if(!db)return json({ok:false,error:'database-not-configured'},503);
 const body=await request.json().catch(()=>({}));
 const action=String(body.action||'').trim().toLowerCase();
-const allowed=new Set(['start','recover','stop','restart','encoder-start','encoder-stop','soft-restart','gold-restore','screen-restore','fullscreen-r1383','cache-clean','status','auto-safe','full-fit','visual-sync','visual-now','visual-next','visual-auto','queue-move','audio-delay','track-remove','load-r988','queue-pick-r989','cleanup-r1026','loudness-new-r1098','tiktok-start-r1303','tiktok-stop-r1303','tiktok-schedule-r1305','tiktok-ingest-refresh-r1307','facebook-start-r1313','facebook-stop-r1313','facebook-start-r1319','facebook-stop-r1319','facebook-sync-r1263','facebook-guard-on-r1279','facebook-guard-off-r1279','host-start-r1319','host-stop-r1319','host-status-r1319','host-mic-start-r1396','host-mic-stop-r1396','host-mic-status-r1396','host-mic-enable-r1396','host-av-start-r1397','host-av-stop-r1397','host-av-status-r1397']);
+const allowed=new Set(['start','recover','stop','restart','encoder-start','encoder-stop','soft-restart','gold-restore','screen-restore','fullscreen-r1383','cache-clean','status','auto-safe','full-fit','visual-sync','visual-now','visual-next','visual-auto','queue-move','audio-delay','clip-sync-r1638','track-remove','load-r988','queue-pick-r989','cleanup-r1026','loudness-new-r1098','tiktok-start-r1303','tiktok-stop-r1303','tiktok-schedule-r1305','tiktok-ingest-refresh-r1307','facebook-start-r1313','facebook-stop-r1313','facebook-start-r1319','facebook-stop-r1319','facebook-sync-r1263','facebook-guard-on-r1279','facebook-guard-off-r1279','host-start-r1319','host-stop-r1319','host-status-r1319','host-mic-start-r1396','host-mic-stop-r1396','host-mic-status-r1396','host-mic-enable-r1396','host-av-start-r1397','host-av-stop-r1397','host-av-status-r1397']);
 if(!allowed.has(action))return json({ok:false,error:'invalid-action'},400);
 const slot=String(body.slot||'').trim().toLowerCase();
 const audioDelayMsR949=Number(body.delayMs);
+const clipSyncMsR1638=body.advanceMs;
+if(action==='clip-sync-r1638' && (!Number.isInteger(clipSyncMsR1638)||clipSyncMsR1638<0||clipSyncMsR1638>1000||clipSyncMsR1638%10!==0))return json({ok:false,error:'invalid-clip-sync',allowed:{min:0,max:1000,step:10}},400);
 if(action==='audio-delay' && (!Number.isFinite(audioDelayMsR949) || audioDelayMsR949<-2000 || audioDelayMsR949>2000 || audioDelayMsR949%50!==0))
 return json({ok:false,error:'invalid-audio-delay',allowed:{min:-2000,max:2000,step:50}},400);
 if((action==='visual-now'||action==='visual-next') && !Object.prototype.hasOwnProperty.call(RADIO_VISUAL_KEYS_R620,slot))
@@ -21399,6 +21402,7 @@ if(action==='queue-pick-r989' && (!mediaKeyR989||mediaKeyR989.includes('..')||me
 if(action==='host-start-r1319'&&!hostTargetsR1319.length)hostTargetsR1319.push('tiktok');
 const agent=parseStateValueR627(await getPushState(db,RADIO_REMOTE_R627.agentKey).catch(()=>null))||{};
 if(!agent.tokenHash)return json({ok:false,error:'aws-agent-not-paired'},409);
+if(action==='clip-sync-r1638' && (Date.now()-(Date.parse(agent.lastSeen||'')||0)>75000 || agent.status?.clipSyncControlR1638!==true || agent.status?.runtimeMetricsR1160K?.musicClipR1480?.supported!==true || agent.status?.publisher!==true || agent.status?.transportHealthy!==true))return json({ok:false,error:'clip-sync-not-ready'},409);
 const existing=parseStateValueR627(await getPushState(db,RADIO_REMOTE_R627.commandKey).catch(()=>null));
 if(existing&&['queued','running'].includes(String(existing.state||''))){
 const age=Date.now()-(Date.parse(existing.createdAt||'')||Date.now());
@@ -21406,7 +21410,7 @@ const busyLimit=String(existing.action||'')==='gold-restore'?900000:180000;
 if(age<busyLimit)return json({ok:false,error:'command-busy',command:existing},409);
 }
 const id=crypto.randomUUID();
-const command={id,action,state:'queued',createdAt:new Date().toISOString(),requestedBy:'owner-control-r989',...((action==='visual-now'||action==='visual-next')?{slot}:{}),...(action==='queue-move'?{offset:Math.max(0,Math.min(5,Number(body.offset)||0)),direction:['up','down','next'].includes(String(body.direction||'').toLowerCase())?String(body.direction).toLowerCase():'up',itemId:cleanPlainText(body.itemId||'',220)}:{}),...(action==='track-remove'?{key:trackKeyR966,title:cleanPlainText(body.title||'',180)}:{}),...(action==='queue-pick-r989'?{mediaType:mediaTypeR989,key:mediaKeyR989,title:cleanPlainText(body.title||'',180)}:{}),...(action==='audio-delay'?{delayMs:audioDelayMsR949}:{}),...(action==='tiktok-schedule-r1305'?{enabled:tiktokScheduleEnabledR1305,start:tiktokScheduleStartR1305,end:tiktokScheduleEndR1305}:{}),...(action==='host-start-r1319'?{targets:hostTargetsR1319,duck:hostDuckR1319}:{}),...(action==='host-mic-start-r1396'?{duck:hostDuckR1319}:{}),...(action==='host-av-start-r1397'?{duck:hostDuckR1319}:{}),...(action==='host-mic-enable-r1396'?{enabled:hostMicEnabledR1396}:{})};
+const command={id,action,state:'queued',createdAt:new Date().toISOString(),requestedBy:'owner-control-r989',...((action==='visual-now'||action==='visual-next')?{slot}:{}),...(action==='queue-move'?{offset:Math.max(0,Math.min(5,Number(body.offset)||0)),direction:['up','down','next'].includes(String(body.direction||'').toLowerCase())?String(body.direction).toLowerCase():'up',itemId:cleanPlainText(body.itemId||'',220)}:{}),...(action==='track-remove'?{key:trackKeyR966,title:cleanPlainText(body.title||'',180)}:{}),...(action==='queue-pick-r989'?{mediaType:mediaTypeR989,key:mediaKeyR989,title:cleanPlainText(body.title||'',180)}:{}),...(action==='audio-delay'?{delayMs:audioDelayMsR949}:{}),...(action==='clip-sync-r1638'?{advanceMs:clipSyncMsR1638}:{}),...(action==='tiktok-schedule-r1305'?{enabled:tiktokScheduleEnabledR1305,start:tiktokScheduleStartR1305,end:tiktokScheduleEndR1305}:{}),...(action==='host-start-r1319'?{targets:hostTargetsR1319,duck:hostDuckR1319}:{}),...(action==='host-mic-start-r1396'?{duck:hostDuckR1319}:{}),...(action==='host-av-start-r1397'?{duck:hostDuckR1319}:{}),...(action==='host-mic-enable-r1396'?{enabled:hostMicEnabledR1396}:{})};
 await setPushState(db,RADIO_REMOTE_R627.commandKey,JSON.stringify(command));
 // Manual Facebook START/STOP remain independent of the daily start-only scheduler.
 return json({ok:true,command});
