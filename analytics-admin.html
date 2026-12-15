@@ -1887,14 +1887,18 @@ const stageWidth=stage.clientWidth||canvas.clientWidth||1;
 const stageHeight=stage.clientHeight||canvas.clientHeight||1;
 const markerX=stageWidth*(leftPercent/100);
 const markerY=stageHeight*(topPercent/100);
-const focusTargetX=stageWidth*.50;
-const focusTargetY=isLandscapeMode()?stageHeight*.43:stageHeight*.50;
-const desiredTx=focusTargetX-(markerX*zoom);
-const desiredTy=focusTargetY-(markerY*zoom);
-const minTx=stageWidth-(stageWidth*zoom);
-const minTy=stageHeight-(stageHeight*zoom);
-const tx=Math.min(0,Math.max(minTx,desiredTx));
-const ty=Math.min(0,Math.max(minTy,desiredTy));
+// The world raster and all geographic markers share an aspect-correct stage.
+// Center the selected marker relative to the full map viewport, not the letterboxed raster.
+const cw=canvas.clientWidth||stageWidth,ch=canvas.clientHeight||stageHeight;
+const ox=stage.offsetLeft,oy=stage.offsetTop;
+const targetX=cw*.50,targetY=ch*.50;
+const fitAxis=(length,viewport,origin,target,point)=>{
+ const scaled=length*zoom;
+ if(scaled<=viewport)return (viewport-scaled)/2-origin;
+ return Math.min(-origin,Math.max(viewport-origin-scaled,target-origin-point*zoom));
+};
+const tx=fitAxis(stageWidth,cw,ox,targetX,markerX);
+const ty=fitAxis(stageHeight,ch,oy,targetY,markerY);
 map.classList.add('is-country-focused');
 map.dataset.zoomLevel=`X${zoomLabel}`;
 map.dataset.focusCountry=selectedWorldCountry;
@@ -4038,7 +4042,9 @@ const canvas=map?.querySelector('.world-map-canvas');
 const stage=map?.querySelector('.world-map-stage');
 if(top){top.style.setProperty('padding','0 18px 4px','important');top.style.setProperty('height','100dvh','important');top.style.setProperty('min-height','100dvh','important');}
 if(map){map.style.setProperty('height','calc(100dvh - 4px)','important');map.style.setProperty('min-height','260px','important');map.style.setProperty('margin','0 auto','important');}
-[canvas,stage].forEach(el=>{if(el){el.style.setProperty('inset','0','important');el.style.setProperty('height','100%','important');el.style.setProperty('min-height','100%','important');el.style.setProperty('padding','0','important');}});
+// The stage now has its own aspect-correct dimensions in both orientations.
+if(canvas){canvas.style.setProperty('inset','0','important');canvas.style.setProperty('height','100%','important');canvas.style.setProperty('min-height','100%','important');canvas.style.setProperty('padding','0','important');}
+if(stage){['inset','height','min-height','padding'].forEach(prop=>stage.style.removeProperty(prop));}
 };
 const schedule=()=>[0,70,220,650,1500].forEach(ms=>setTimeout(force,ms));
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',schedule,{once:true});else schedule();
@@ -4766,4 +4772,60 @@ body .country-scroll-overlay-r258::before{margin:0 0 10px!important;}
 <script defer src="/assets/youtube-admin-v55-00m.js?v=55.00-r1027"></script>
 <script defer src="/assets/control-version-sync-r558.js?v=55.00-r558"></script>
 <script defer src="/assets/social-platform-swipe-r524.js?v=55.00-r524"></script>
+<style id="andrik-map-space-proportional-20261215">
+/* Only hide the successful access notice; preserve sign-in, warnings and errors.
+   Shared by every ecosystem layer and country, without altering server access. */
+html body.analytics-admin-page.analytics-v54-46-page .analytics-map-pane .r83-poster-auth.is-ok{
+ display:none!important;
+}
+html body.analytics-admin-page.analytics-v54-46-page:has(.r83-poster-auth.is-ok) #analyticsAuthStrip.is-ready{
+ display:none!important;
+}
+@media screen and (orientation:portrait){
+ html body.analytics-admin-page.analytics-v54-46-page .analytics-map-pane .r83-portrait-header-poster:has(.r83-poster-auth.is-ok){
+  flex:0 0 110px!important;height:110px!important;min-height:110px!important;max-height:110px!important;
+  grid-template-rows:18px 52px 30px!important;padding-bottom:10px!important;
+ }
+ html body.analytics-admin-page.analytics-v54-46-page .analytics-map-pane .r83-portrait-header-poster:has(.r83-poster-auth.is-ok) ~ .analytics-map-top{
+  scroll-margin-top:110px!important;
+ }
+ html body.analytics-admin-page.analytics-v54-46-page:has(.r83-poster-auth.is-ok) .analytics-map-pane .analytics-map-top>#worldMap,
+ html body.analytics-admin-page.analytics-v54-46-page:has(.r83-poster-auth.is-ok) .analytics-map-pane .analytics-map-top.has-country-focus>#worldMap,
+ html body.analytics-admin-page.analytics-v54-46-page:has(.r83-poster-auth.is-ok) .analytics-map-pane .analytics-map-top:not(.has-country-focus)>#worldMap{
+  height:clamp(326px,calc(33dvh + 44px),370px)!important;
+  min-height:326px!important;max-height:370px!important;
+ }
+ html body.analytics-admin-page.analytics-v54-46-page:has(.r83-poster-auth.is-ok) .analytics-map-pane:not(.is-growth-open){
+  overflow-y:auto!important;overscroll-behavior-y:contain!important;
+ }
+}
+/* The current geographic image is cropped to 85N..60S, so its native
+   ratio is 360:145. Scale the bitmap AND the marker plane together. */
+html body.analytics-admin-page.analytics-v54-46-page .analytics-map-pane #worldMap .world-map-canvas{
+ container-type:size;
+}
+html body.analytics-admin-page.analytics-v54-46-page:not(.is-country-deep-active) .analytics-map-pane #worldMap .world-map-stage{
+ position:absolute!important;inset:0!important;margin:auto!important;padding:0!important;
+ width:min(100%,calc(100cqh * 2.4827586207))!important;
+ height:min(100%,calc(100cqw / 2.4827586207))!important;
+ min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;
+ border-radius:0!important;box-sizing:border-box!important;transform-origin:0 0!important;
+}
+html body.analytics-admin-page.analytics-v54-46-page:not(.is-country-deep-active) .analytics-map-pane #worldMap.is-country-focused .world-map-stage{
+ transform:translate3d(var(--focus-tx,0px),var(--focus-ty,0px),0) scale(var(--focus-zoom,1))!important;
+}
+html body.analytics-admin-page.analytics-v54-46-page .analytics-map-pane #worldMap .world-map-stage>img,
+html body.analytics-admin-page.analytics-v54-46-page .analytics-map-pane #worldMap .world-map-canvas>img{
+ object-fit:contain!important;object-position:center!important;
+}
+html body.analytics-admin-page.analytics-v54-46-page.is-country-deep-active .analytics-map-pane #worldMap .world-map-stage,
+html body.analytics-admin-page.analytics-v54-46-page.is-country-deep-active .analytics-map-pane #worldMap .world-map-canvas{
+ position:absolute!important;inset:0!important;width:100%!important;height:100%!important;
+ min-width:100%!important;min-height:100%!important;max-width:100%!important;max-height:100%!important;
+ margin:0!important;padding:0!important;transform:none!important;
+}
+html body.analytics-admin-page.analytics-v54-46-page.is-country-deep-active .analytics-map-pane #worldMap .country-map-r352 svg{
+ inset:8px!important;width:calc(100% - 16px)!important;height:calc(100% - 16px)!important;
+}
+</style>
 </body></html>
