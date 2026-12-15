@@ -451,6 +451,20 @@ const MUSIC_CLIP_SYNC_ADVANCE_MS_R1478 = (()=>{
   const value=raw===''?330:Number(raw);
   return Number.isFinite(value)?Math.max(0,Math.min(1000,Math.round(value))):330;
 })();
+// R1638: read an optional bounded phase setting at each clip boundary.
+// Missing/invalid configuration preserves the previously configured startup value.
+const MUSIC_CLIP_SYNC_FILE_R1638 = '/etc/andrik-radio/clip-sync-ms';
+function musicClipPhaseR1638(){
+  let advanceMs=MUSIC_CLIP_SYNC_ADVANCE_MS_R1478;
+  try{
+    const raw=readFileSync(MUSIC_CLIP_SYNC_FILE_R1638,'utf8').trim();
+    if(/^\d{1,4}$/.test(raw)){
+      const n=Number(raw);
+      if(n>=0 && n<=1000)advanceMs=n;
+    }
+  }catch(_){}
+  return {advanceMs,primeMs:MUSIC_CLIP_AUDIO_PRIME_MS_R1135+950-advanceMs};
+}
 const MUSIC_CLIP_ACTIVE_PRIME_MS_R1300 = MUSIC_CLIP_AUDIO_PRIME_MS_R1135 + 950 - MUSIC_CLIP_SYNC_ADVANCE_MS_R1478;
 const MP3_TO_CLIP_BLACK_HOLD_SECONDS_R1300 = Math.max(0.25,Math.min(1.20,Number(process.env.MP3_TO_CLIP_BLACK_HOLD_SECONDS_R1300 || 0.45))); // visible full-black bridge before normal music clip
 const MUSIC_CLIP_R1123_MIN_FRAME_MS_R1135 = 38; // R1141: smooth nominal music-clip pacing; adaptive debt catch-up drops to 24ms only when truly behind
@@ -13108,18 +13122,20 @@ async function playVideoClipR691(previous,item,next,nextListenerPreviewR1135=nul
     // Still consume BOTH outputs of the unified -re child during the whole prime
     // so rawvideo backpressure cannot stall its audio stream. Station inserts
     // use their separate branch above and never use this correction.
+    // Snapshot once: a change during the clip is applied only at the next boundary.
+    const phaseR1638=musicClipPhaseR1638();
     const clipPrimeAudioReadBeforeR1300=Number(audioSource.bytesRead||0);
     const clipPrimeR1300=await prebufferRealVideoStartR1120(
       child,
-      MUSIC_CLIP_ACTIVE_PRIME_MS_R1300
+      phaseR1638.primeMs
     );
     const clipPrimeAudioReadAfterR1300=Number(audioSource.bytesRead||0);
     state.lastMusicClipActivePrimeR1300={
       at:new Date().toISOString(),
       title:shortText(item.title||'VIDEO',52),
-      requestedMs:MUSIC_CLIP_ACTIVE_PRIME_MS_R1300,
+      requestedMs:phaseR1638.primeMs,
       referencePrimeMs:MUSIC_CLIP_AUDIO_PRIME_MS_R1135+950,
-      videoAdvanceMsR1478:MUSIC_CLIP_SYNC_ADVANCE_MS_R1478,
+      videoAdvanceMsR1478:phaseR1638.advanceMs,
       actualMs:Number(clipPrimeR1300?.actualMs||0),
       frames:Number(clipPrimeR1300?.frames||0),
       audioBytesRead:Math.max(0,clipPrimeAudioReadAfterR1300-clipPrimeAudioReadBeforeR1300),
@@ -15103,7 +15119,7 @@ function publicStatus(){
       albumPingPongR1473:albumPingPongR1473.status(),
       clipMp3HandoffR1488:{...clipMp3HandoffStatsR1488},
       musicClipR1480:{
-        advanceMs:MUSIC_CLIP_SYNC_ADVANCE_MS_R1478,primeMs:MUSIC_CLIP_ACTIVE_PRIME_MS_R1300,
+        ...musicClipPhaseR1638(),lastApplied:state.lastMusicClipActivePrimeR1300||null,
         current:clipActive && clipPublisher?.__r816VideoRelay?.label==='music-clip'
           ? clipPublisher.__r816VideoRelay.snapshotR1480?.()||null : null,
         last:state.lastMusicClipPlaybackR1480||null
@@ -15373,8 +15389,8 @@ function publicStatus(){
       musicClipDebtCatchupMsR1141:MUSIC_CLIP_R1123_DEBT_CATCHUP_MS_R1141,
       musicClipDebtThresholdMsR1141:MUSIC_CLIP_R1123_DEBT_THRESHOLD_MS_R1141,
       musicClipFadeInSecondsR1136:MUSIC_CLIP_FADE_IN_SECONDS_R1136,
-      musicClipActivePrimeMsR1300:MUSIC_CLIP_ACTIVE_PRIME_MS_R1300,
-      musicClipSyncVideoAdvanceMsR1478:MUSIC_CLIP_SYNC_ADVANCE_MS_R1478,
+      musicClipActivePrimeMsR1300:musicClipPhaseR1638().primeMs,
+      musicClipSyncVideoAdvanceMsR1478:musicClipPhaseR1638().advanceMs,
       mp3ToClipBlackHoldSecondsR1300:MP3_TO_CLIP_BLACK_HOLD_SECONDS_R1300,
       lastMusicClipActivePrimeR1300:state.lastMusicClipActivePrimeR1300||null,
       musicClipR1123MinFrameMsR1135:MUSIC_CLIP_R1123_MIN_FRAME_MS_R1135,
