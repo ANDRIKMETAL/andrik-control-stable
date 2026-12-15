@@ -977,6 +977,34 @@ const recentTrackIdsR726 = [];
 const recentSongKeysR1451 = [];
 let lastSongKeyR1451 = '';
 let tracksSinceVideo=0, lastFilmSlot='';
+let clipsInBlockR1640=0;
+const ROTATION_MIX_FILE_R1640='/etc/andrik-radio/rotation-mix-r1640.json';
+let rotationActiveR1640={mp3:3,clips:1};
+function validRotationMixR1640(v){
+  return Number.isInteger(v?.mp3)&&v.mp3>=1&&v.mp3<=10&&Number.isInteger(v?.clips)&&v.clips>=1&&v.clips<=5;
+}
+function desiredRotationMixR1640(){
+  try{
+    const v=JSON.parse(readFileSync(ROTATION_MIX_FILE_R1640,'utf8'));
+    if(validRotationMixR1640(v))return {mp3:v.mp3,clips:v.clips};
+  }catch(_){}
+  return {...rotationActiveR1640};
+}
+function rotationProgressR1640(progress,type,mix){
+  if(type==='clip'){
+    const c=progress.c+1;
+    return c>=mix.clips?{n:0,c:0}:{n:mix.mp3,c};
+  }
+  if(type==='track')return {n:Math.min(mix.mp3,progress.n+1),c:0};
+  return {...progress};
+}
+function rotationPolicyR1640(mix=rotationActiveR1640){
+  return 'shuffle-'+mix.mp3+'-tracks-'+mix.clips+'-clip';
+}
+function rotationStatusR1640(){
+  const desired=desiredRotationMixR1640();
+  return {supported:true,desired,active:{...rotationActiveR1640},pending:desired.mp3!==rotationActiveR1640.mp3||desired.clips!==rotationActiveR1640.clips,progress:{mp3:tracksSinceVideo,clips:clipsInBlockR1640},limits:{mp3:[1,10],clips:[1,5]},appliedAt:state.rotationAppliedAtR1640||null};
+}
 let clipBagR1451 = [];
 // R1456: a real no-repeat cycle is tracked by COMPLETED plays, never by pre-scheduled queue entries.
 const playedCycleSongsR1456 = new Set();
@@ -1851,7 +1879,7 @@ function saveRotationHistoryR1451(){
     mkdirSync(CACHE_DIR,{recursive:true});
     const dest=ROTATION_HISTORY_FILE_R1451;
     const tmp=`${dest}.tmp-${process.pid}`;
-    const data={version:1,tracksSinceVideo,lastFilmSlot,recentTracks:recentTrackIdsR726.slice(-TRACK_HISTORY_LIMIT_R726),recentSongs:recentSongKeysR1451.slice(-TRACK_HISTORY_LIMIT_R726),lastClipIdentity:lastClipIdentityR726,lastSong:lastSongKeyR1451,clipBag:clipBagR1451.slice(0,500),playedCycleSongs:[...playedCycleSongsR1456].slice(-2000),clipKnownIds:[...clipKnownIdsR1456].slice(-500),songCycleNumber:songCycleNumberR1456,updatedAt:new Date().toISOString()};
+    const data={version:1,tracksSinceVideo,clipsInBlockR1640,rotationMixR1640:rotationActiveR1640,lastFilmSlot,recentTracks:recentTrackIdsR726.slice(-TRACK_HISTORY_LIMIT_R726),recentSongs:recentSongKeysR1451.slice(-TRACK_HISTORY_LIMIT_R726),lastClipIdentity:lastClipIdentityR726,lastSong:lastSongKeyR1451,clipBag:clipBagR1451.slice(0,500),playedCycleSongs:[...playedCycleSongsR1456].slice(-2000),clipKnownIds:[...clipKnownIdsR1456].slice(-500),songCycleNumber:songCycleNumberR1456,updatedAt:new Date().toISOString()};
     writeFileSync(tmp,JSON.stringify(data),'utf8');
     renameSync(tmp,dest);
   }catch(error){state.lastWarning=`R1451 rotation history save: ${cleanText(error?.message||error)}`;}
@@ -1863,7 +1891,10 @@ function loadRotationHistoryR1451(){
     if(!existsSync(ROTATION_HISTORY_FILE_R1451))return;
     const data=JSON.parse(readFileSync(ROTATION_HISTORY_FILE_R1451,'utf8'));
     if(data?.version!==1)return;
-    tracksSinceVideo=Math.min(3,Math.max(0,Number(data.tracksSinceVideo)||0));
+    tracksSinceVideo=Math.min(rotationActiveR1640.mp3,Math.max(0,Math.floor(Number(data.tracksSinceVideo)||0)));
+    clipsInBlockR1640=Math.max(0,Math.floor(Number(data.clipsInBlockR1640)||0));
+    if(clipsInBlockR1640>=rotationActiveR1640.clips){tracksSinceVideo=0;clipsInBlockR1640=0;}
+    else if(clipsInBlockR1640>0)tracksSinceVideo=rotationActiveR1640.mp3;
     lastFilmSlot=String(data.lastFilmSlot||'');
     const strings=v=>Array.isArray(v)?v.filter(x=>typeof x==='string' && x.length>0 && x.length<300).slice(-TRACK_HISTORY_LIMIT_R726):[];
     recentTrackIdsR726.splice(0,recentTrackIdsR726.length,...strings(data.recentTracks));
@@ -1882,7 +1913,10 @@ function loadRotationHistoryR1451(){
   }catch(error){state.lastWarning=`R1451 rotation history read: ${cleanText(error?.message||error)}`;}
 }
 function rememberSongR1451(item){
-  if(!stationInsertR802(item))tracksSinceVideo=item.type==='clip'?0:Math.min(3,tracksSinceVideo+1);
+  if(!stationInsertR802(item)){
+    const p=rotationProgressR1640({n:tracksSinceVideo,c:clipsInBlockR1640},item.type,rotationActiveR1640);
+    tracksSinceVideo=p.n;clipsInBlockR1640=p.c;
+  }
   const key=songKeyR1451(item);
   if(!key)return;
   const old=recentSongKeysR1451.indexOf(key);
@@ -14335,9 +14369,10 @@ function shuffleTracksForCycleR906(items){
 // Video and MP3 catalogues have different sizes. Keep an independent, persistent
 // shuffle bag of prepared music videos, consumed only after successful playout.
 // Never reserve the same song in both formats in one batch.
-function rebalanceClipRotationR905(items){
+function rebalanceClipRotationR905(items,prefix=[]){
   const src=Array.isArray(items)?items.slice():[];
-  if(!src.length || src.some(x=>(x?.type!=='track' && x?.type!=='clip') || stationInsertR802(x)))return src;
+  if(src.some(x=>(x?.type!=='track' && x?.type!=='clip') || stationInsertR802(x)))return src;
+  const mix=rotationActiveR1640;
   const tracks=new Map(), ready=new Map();
   for(const item of src){
     const song=songKeyR1451(item)||primaryIdentity(item);
@@ -14366,9 +14401,19 @@ function rebalanceClipRotationR905(items){
   const promised=src[0]?.type==='track' && state.committedNextTitle ? src[0] : null;
   const pending=clipBagR1451.map(id=>ready.get(id)).filter(Boolean);
   const out=[], used=new Set();
-  let n=tracksSinceVideo, clips=0, count=0;
-  while(tracks.size||n===3){
-    if(n===3 && !(!out.length&&promised)){
+  let progress={n:tracksSinceVideo,c:clipsInBlockR1640}, clips=0, count=0;
+  for(const item of prefix){
+    if(!item)continue;
+    const key=songKeyR1451(item);
+    if(key&&used.has(key))continue;
+    out.push(item);
+    if(stationInsertR802(item))continue;
+    if(key){used.add(key);tracks.delete(key);}
+    if(item.type==='clip')clips++;else if(item.type==='track')count++;
+    progress=rotationProgressR1640(progress,item.type,mix);
+  }
+  while(tracks.size||progress.n>=mix.mp3||progress.c>0){
+    if((progress.n>=mix.mp3||progress.c>0) && !(!out.length&&promised)){
       const candidates=pending.filter(c=>!used.has(songKeyR1451(c)));
       const clip=candidates.find(c=>!playedCycleSongsR1456.has(songKeyR1451(c))&&!recentSongKeysR1451.slice(-3).includes(songKeyR1451(c)))
         || candidates.find(c=>songKeyR1451(c)!==lastSongKeyR1451)
@@ -14377,7 +14422,7 @@ function rebalanceClipRotationR905(items){
       if(clip){
         const key=songKeyR1451(clip);
         used.add(key);tracks.delete(key);
-        out.push(clip);clips++;n=0;
+        out.push(clip);clips++;progress=rotationProgressR1640(progress,'clip',mix);
         continue;
       }
     }
@@ -14387,15 +14432,34 @@ function rebalanceClipRotationR905(items){
     const key=(!out.length&&promised?songKeyR1451(promised):null)
       || options.find(k=>!pending.some(c=>songKeyR1451(c)===k)) || options[0];
     out.push(tracks.get(key));tracks.delete(key);used.add(key);
-    count++;n=Math.min(3,n+1);
-    if(!ready.size&&count>=3)break;
+    count++;progress=rotationProgressR1640(progress,'track',mix);
+    if(!ready.size&&count>=mix.mp3)break;
   }
   state.rotationScheduledClipsR1451=clips;
   state.rotationRemainingClipsR1451=clipBagR1451.length-clips;
-  state.rotationMixR1626={policy:'shuffle-3-tracks-1-clip',clips,tracks:count,ready:ready.size};
+  state.rotationMixR1626={policy:rotationPolicyR1640(mix),clips,tracks:count,ready:ready.size};
   state.queueLength=out.length;
   saveRotationHistoryR1451();
   return out;
+}
+
+// Apply only between media; keep the already advertised NEXT and owner picks.
+// No current decoder, cache, publisher, or transport is modified.
+function applyRotationAtBoundaryR1640(){
+  const next=desiredRotationMixR1640();
+  if(next.mp3===rotationActiveR1640.mp3&&next.clips===rotationActiveR1640.clips)return false;
+  const future=queue.slice(queueIndex);
+  const prefix=future.filter((item,i)=>(i===0||item.__manualPriorityNextR1155||item.__manualSelectedR1155)&&queueSongAllowedR1469(item)&&
+    (item.type!=='clip'||stationInsertR802(item)||preparedClipReadyNowR742(item)));
+  rotationActiveR1640=next;
+  tracksSinceVideo=Math.min(next.mp3,tracksSinceVideo);
+  if(clipsInBlockR1640>=next.clips){clipsInBlockR1640=0;tracksSinceVideo=0;}
+  else if(clipsInBlockR1640>0)tracksSinceVideo=next.mp3;
+  queue=rebalanceClipRotationR905(buildQueue(),prefix);
+  queueIndex=0;
+  state.rotationAppliedAtR1640=new Date().toISOString();
+  saveRotationHistoryR1451();
+  return true;
 }
 
 // Read-only eligibility shared by the panel and boundary maintenance.
@@ -14449,6 +14513,7 @@ async function radioLoop(){
   running=true;
 
   prepareCacheDir();
+  rotationActiveR1640=desiredRotationMixR1640();
   loadRotationHistoryR1451();
   prefetchAllVisuals();
   // R1277: finish album image refresh + prepared-bed generation before the LIVE
@@ -14529,6 +14594,7 @@ async function radioLoop(){
         if(refreshed.changed && queue.length)reconcileQueueWithLibrary();
       }
 
+      applyRotationAtBoundaryR1640();
       if(!queue.length || queueIndex>=queue.length){
         queue=rebalanceClipRotationR905(buildQueue()); // R1451: NEVER reshuffle anti-repeat-protected MP3s
         queueIndex=0;
@@ -15122,6 +15188,7 @@ function publicStatus(){
       },
       albumPingPongR1473:albumPingPongR1473.status(),
       clipMp3HandoffR1488:{...clipMp3HandoffStatsR1488},
+      rotationControlR1640:rotationStatusR1640(),
       musicClipR1480:{
         ...musicClipPhaseR1638(),lastApplied:state.lastMusicClipPhaseR1638||null,
         current:clipActive && clipPublisher?.__r816VideoRelay?.label==='music-clip'
