@@ -1088,16 +1088,22 @@ body.analytics-admin-page.analytics-v54-46-page .analytics-map-pane #worldMap .w
  opacity:1!important;filter:brightness(.86) saturate(.91) contrast(1.08)!important;mix-blend-mode:normal!important;
 }
 </style><style id="andrik-smooth-country-20261215">
-body.analytics-admin-page.analytics-v54-46-page .analytics-map-pane #worldMap .world-map-stage{transition:transform 540ms cubic-bezier(.22,.72,.24,1)!important;filter:none!important;will-change:auto!important}
+body.analytics-admin-page.analytics-v54-46-page .analytics-map-pane #worldMap .world-map-stage{transition:transform 440ms cubic-bezier(.22,.72,.24,1)!important;filter:none!important;will-change:auto!important}
 body.analytics-admin-page.analytics-v54-46-page.is-country-zooming-in .analytics-map-pane #worldMap .world-map-stage,body.analytics-admin-page.analytics-v54-46-page.is-country-zooming-out .analytics-map-pane #worldMap .world-map-stage{will-change:transform!important}
 body.analytics-admin-page.analytics-v54-46-page.is-country-deep-active .analytics-map-pane #worldMap .world-map-stage{transition:none!important}
 body.analytics-admin-page.analytics-v54-46-page.is-country-deep-active #worldMap .country-map-r352{animation:andrikCountryRevealV1 280ms cubic-bezier(.22,.72,.24,1) both!important;will-change:auto!important}
-body.analytics-admin-page.analytics-v54-46-page.is-country-deep-active.is-country-entering #worldMap .world-map-stage>img{visibility:visible!important;opacity:1!important;transform-origin:0 0!important;transform:translate3d(var(--focus-tx,0px),var(--focus-ty,0px),0) scale(var(--focus-zoom,1))!important;animation:none!important}
+body.analytics-admin-page.analytics-v54-46-page.is-country-deep-active #worldMap[data-country-rendered] .world-map-stage>img{visibility:hidden!important;opacity:0!important;animation:none!important;transition:none!important}
 @keyframes andrikCountryRevealV1{from{opacity:0;transform:scale(.88)}to{opacity:1;transform:scale(1)}}
 body.analytics-admin-page.is-country-zooming-in #worldMap .world-map-dot *,body.analytics-admin-page.is-country-zooming-out #worldMap .world-map-dot *,body.analytics-admin-page.is-country-entering #worldMap .world-map-dot *{animation-play-state:paused!important}
 body.analytics-admin-page #worldMap .country-map-r352 .country-city-native-halo-r372-extra{display:none!important}
 body.analytics-admin-page #worldMap .country-map-r352 .country-city-halo-r360{filter:none!important}
 @media(prefers-reduced-motion:reduce){body.analytics-admin-page.analytics-v54-46-page .analytics-map-pane #worldMap .world-map-stage{transition:none!important}body.analytics-admin-page.analytics-v54-46-page.is-country-deep-active #worldMap .country-map-r352{animation:none!important}}
+</style>
+<style id="andrik-country-render-fix-v3">
+body.analytics-admin-page.analytics-v54-46-page.is-country-deep-active #worldMap .world-map-stage>.country-map-r352[data-ready="true"]{display:block!important;visibility:visible!important;z-index:30!important;opacity:1!important;pointer-events:auto!important;transform:none!important;animation:none!important}
+body.analytics-admin-page.analytics-v54-46-page.is-country-deep-active.is-country-entering #worldMap .world-map-stage>.country-map-r352[data-ready="true"]{animation:andrikCountryRevealV1 240ms ease-out both!important}
+body.analytics-admin-page.analytics-v54-46-page.is-country-deep-active #worldMap[data-country-rendered] .world-map-stage>img{visibility:hidden!important;opacity:0!important}
+@media(prefers-reduced-motion:reduce){body.analytics-admin-page.analytics-v54-46-page.is-country-deep-active.is-country-entering #worldMap .world-map-stage>.country-map-r352[data-ready="true"]{animation:none!important}}
 </style>
 </head>
 <body class="trika-standalone-page comments-admin-page control-page analytics-admin-page analytics-swipe-page analytics-v54-33-page analytics-v54-46-page">
@@ -1727,7 +1733,7 @@ let selectedWorldCountryZoomStep=0;
 let selectedWorldCountryZoomDirection=1;
 let selectedWorldCountryDeep=false;
 let countryTransitionTimer=0;
-const COUNTRY_ZOOM_IN_MS_R377=560;
+const COUNTRY_ZOOM_IN_MS_R377=460;
 const COUNTRY_ZOOM_OUT_MS_R377=460;
 let lastWorldMapCountries=[];
 let lastWorldMapOptions={};
@@ -1998,22 +2004,9 @@ map.dataset.countryMarkerCount=String((markers.match(/world-map-dot/g)||[]).leng
 const note=options.error?escapeHtml(options.error):(!clean.length?(options.loading?'Получаем географию YouTube…':'Страны появятся после получения данных'):'');
 const stableControls=map.querySelector('.map-controls-r237');
 const ecosystemControls=map.querySelector('.ecosystem-layer-switcher');
-const existingCanvas=map.querySelector('.world-map-canvas');
-const existingStage=existingCanvas?.querySelector('.world-map-stage');
-if(existingStage){
- if(existingStage.__andrikMarkerMarkup!==markers){
-  existingStage.querySelectorAll(':scope > .world-map-dot,:scope > .world-map-city-dot').forEach(n=>n.remove());
-  existingStage.insertAdjacentHTML('beforeend',markers);existingStage.__andrikMarkerMarkup=markers;
- }
- const status=existingCanvas.querySelector('.world-map-state');
- if(note){if(status){status.textContent=note;status.classList.toggle('is-error',Boolean(options.error))}else existingCanvas.insertAdjacentHTML('beforeend',`<span class="world-map-state ${options.error?'is-error':''}">${note}</span>`)}
- else status?.remove();
-}else{
- map.insertAdjacentHTML('afterbegin',`<div class="world-map-canvas" role="img" aria-label="Карта стран аудитории"><div class="world-map-stage"><img src="/assets/andrik-world-relief-20261215.svg?v=relief-dock-2" alt="Карта мира"/>${markers}</div>${note?`<span class="world-map-state ${options.error?'is-error':''}">${note}</span>`:''}</div>`);
- const fresh=map.querySelector('.world-map-stage');if(fresh)fresh.__andrikMarkerMarkup=markers;
-}
-if(ecosystemControls&&ecosystemControls.parentNode!==map)map.appendChild(ecosystemControls);
-if(stableControls){if(stableControls.parentNode!==map)map.appendChild(stableControls)}
+map.innerHTML=`<div class="world-map-canvas" role="img" aria-label="Карта стран аудитории"><div class="world-map-stage"><img src="/assets/andrik-world-relief-20261215.svg?v=relief-dock-2" alt="Карта мира"/>${markers}</div>${note?`<span class="world-map-state ${options.error?'is-error':''}">${note}</span>`:''}</div>`;
+if(ecosystemControls)map.appendChild(ecosystemControls);
+if(stableControls)map.appendChild(stableControls);
 else map.insertAdjacentHTML('beforeend',"<div class=\"map-controls-r237\" aria-label=\"\u0423\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u0438\u0435 \u043a\u0430\u0440\u0442\u043e\u0439\"><div class=\"world-map-total\" id=\"worldMapTotal\" role=\"status\" aria-live=\"polite\" title=\"\u0421\u0443\u043c\u043c\u0430 \u043f\u0440\u043e\u0441\u043c\u043e\u0442\u0440\u043e\u0432 \u043f\u043e \u0432\u0441\u0435\u043c \u0441\u0442\u0440\u0430\u043d\u0430\u043c\"><span>\u0412\u0441\u0435\u0433\u043e:</span><strong id=\"worldMapTotalValue\">\u2014</strong></div><button class=\"map-monthly-open\" id=\"mapMonthlyOpen\" type=\"button\" aria-haspopup=\"dialog\" aria-controls=\"mapMonthlyModal\" aria-label=\"\u041e\u0442\u043a\u0440\u044b\u0442\u044c \u0441\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043a\u0443 \u043f\u043e \u043c\u0435\u0441\u044f\u0446\u0430\u043c\" title=\"\u0421\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043a\u0430 \u043f\u043e \u043c\u0435\u0441\u044f\u0446\u0430\u043c\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M7 2v3M17 2v3M3.5 9h17M5.5 4h13a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z\"/><path d=\"M8 13h2M14 13h2M8 17h2M14 17h2\"/></svg></button><button class=\"map-orientation-fab\" id=\"mapOrientationFab\" type=\"button\" data-mode=\"enter-landscape\" aria-label=\"\u041e\u0442\u043a\u0440\u044b\u0442\u044c \u043a\u0430\u0440\u0442\u0443 \u0432 \u0433\u043e\u0440\u0438\u0437\u043e\u043d\u0442\u0430\u043b\u044c\u043d\u043e\u043c \u0440\u0435\u0436\u0438\u043c\u0435\" title=\"\u041e\u0442\u043a\u0440\u044b\u0442\u044c \u043a\u0430\u0440\u0442\u0443 \u0432 \u0433\u043e\u0440\u0438\u0437\u043e\u043d\u0442\u0430\u043b\u044c\u043d\u043e\u043c \u0440\u0435\u0436\u0438\u043c\u0435\"><span class=\"map-orientation-fab-icon\" aria-hidden=\"true\">\u21bb</span></button><button class=\"map-growth-fab-r237\" id=\"mapGrowthFabR237\" type=\"button\" aria-label=\"\u0420\u043e\u0441\u0442 \u0441\u0442\u0440\u0430\u043d \u0437\u0430 7 \u0434\u043d\u0435\u0439\" title=\"\u0420\u043e\u0441\u0442 \u0441\u0442\u0440\u0430\u043d \u0437\u0430 7 \u0434\u043d\u0435\u0439\" onclick=\"return window.__andrikToggleCountryGrowth ? window.__andrikToggleCountryGrowth(event) : false\">7</button></div>");
 const totalControl=map.querySelector('#worldMapTotalValue');
 if(totalControl)totalControl.textContent=number(clean.reduce((sum,item)=>sum+Math.max(0,Number(item.value||0)),0));
@@ -2111,7 +2104,6 @@ cycleWorldCountrySelection(map,list,country);
 });
 });
 map.querySelectorAll('.world-map-dot[data-country]').forEach(marker=>{
-if(marker.__andrikCountryBound)return;marker.__andrikCountryBound=true;
 const openCountry=()=>{
 countriesExpanded=false;
 const country=decodeURIComponent(marker.dataset.country||'');
@@ -4452,7 +4444,7 @@ body.analytics-admin-page.analytics-v54-46-page .analytics-map-pane #mapFocusAct
 <script defer src="/assets/country-shapes-r341.js?v=55.00-r341"></script>
 <link rel="stylesheet" href="/assets/country-map-r352.css?v=country-ru-large-20261215">
 <script defer src="/assets/country-city-ru-20261215.js?v=country-us-ru-20261215"></script>
-<script defer src="/assets/country-map-r352.js?v=country-smooth-cache-v2"></script>
+<script defer src="/assets/country-map-r352.js?v=country-render-fix-v3"></script>
 <link rel="stylesheet" href="/assets/map-frame-scroll-r351.css?v=55.00-r351">
 <link rel="stylesheet" href="/assets/map-visual-r354.css?v=55.00-r354">
 <link rel="stylesheet" href="/assets/country-list-scroll-r354.css?v=55.00-r356">

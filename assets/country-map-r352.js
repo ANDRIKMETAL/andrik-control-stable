@@ -252,6 +252,7 @@ transitionTimer = 0;
 }
 function renderCountryMap() {
 if (!isDeep()) {
+delete map.dataset.countryRendered;
 const overlay = map.querySelector('.country-map-r352');
 if (!overlay) { restoreOverviewLabels(); return; }
 // Preserve decoded country imagery while hidden; update only on changed data.
@@ -300,7 +301,7 @@ if(!points.length&&!sourceNote)sourceNote=cityGeoPending.has(code+'|'+layer)?'З
 overlay.dataset.layer = layer;
 overlay.dataset.code = code;
 const signature = JSON.stringify([code,layer,weekly,total,points.map(p=>[p.lat,p.lon,p.value,p.label||p.city||p.region||'',p.history,p.context]),sourceNote]);
-if (overlay.dataset.signature !== signature) {
+if (overlay.dataset.signature !== signature || !overlay.querySelector('svg')) {
 let svg='';
 if (shape?.path) {
 const max = Math.max(1, ...points.map(p => p.value || 0));
@@ -337,19 +338,16 @@ svg = `<svg viewBox="${countryViewBox}" role="img" aria-label="Карта стр
 } else {
 svg = `<svg viewBox="0 0 1000 600" role="img" aria-label="Карта страны ${esc(country)}"><rect x="90" y="80" width="820" height="440" rx="80" fill="rgba(20,58,78,.55)" stroke="#92dbff" stroke-width="4" stroke-dasharray="12 12"/></svg>`;
 }
-const oldImages=[...overlay.querySelectorAll('image.country-relief-image')];
-const next=document.createElement('template');
-next.innerHTML = svg+(sourceNote?'<div class="country-relief-note">'+esc(sourceNote)+'</div>':'')+(shape?.path?'<span class="country-relief-credit">NASA Blue Marble / GIBS</span>':'');
-// Keep matching decoded image nodes across statistics refreshes.
-const candidates=[...next.content.querySelectorAll('image.country-relief-image')];
-for(const img of candidates){const prev=oldImages.find(p=>(p.getAttribute('data-relief-key')||p.getAttribute('href'))===(img.getAttribute('data-relief-key')||img.getAttribute('href'))&&p.getAttribute('x')===img.getAttribute('x')&&p.getAttribute('y')===img.getAttribute('y')&&p.getAttribute('width')===img.getAttribute('width'));if(prev){oldImages.splice(oldImages.indexOf(prev),1);img.replaceWith(prev)}}
-for(const img of next.content.querySelectorAll('image[data-relief-backup]')){if(!img.__andrikBackupBound){img.__andrikBackupBound=true;img.addEventListener('error',()=>{const backup=img.dataset.reliefBackup;if(backup&&img.getAttribute('href')!==backup)img.setAttribute('href',backup)},{once:true})}}
-overlay.replaceChildren(next.content);
+overlay.innerHTML = svg+(sourceNote?'<div class="country-relief-note">'+esc(sourceNote)+'</div>':'')+(shape?.path?'<span class="country-relief-credit">NASA Blue Marble / GIBS</span>':'');
+for(const img of overlay.querySelectorAll('image[data-relief-backup]')){
+ img.addEventListener('error',()=>{const backup=img.getAttribute('data-relief-backup');if(backup&&img.getAttribute('href')!==backup)img.setAttribute('href',backup)},{once:true});
+}
 overlay.dataset.signature = signature;
 delete overlay.dataset.selectedCity;
 }
-if (totalNode) totalNode.textContent = fmt(total);
-if (period) period.textContent = `${country} · ${names[layer]||layer}`;
+if(overlay.querySelector('svg')){overlay.dataset.ready='true';map.dataset.countryRendered=code;}
+if (totalNode && totalNode.textContent!==fmt(total)) totalNode.textContent = fmt(total);
+if (period && period.textContent!==`${country} · ${names[layer]||layer}`) period.textContent = `${country} · ${names[layer]||layer}`;
 }
 function cityCountWord(value){
 const n=Math.abs(Math.trunc(Number(value||0)));
@@ -491,7 +489,7 @@ actions.classList.add('is-visible');
 let syncFrame=0;
 function sync(){ if(syncFrame)return;syncFrame=requestAnimationFrame(()=>{syncFrame=0;closeGrowthOverlays();ensureActionsVisible();renderCountryMap()}); }
 window.addEventListener('andrik:country-deep-changed',event=>{
-if (event?.detail?.active) startCountryEnter();
+if (event?.detail?.active) {startCountryEnter();renderCountryMap();}
 else {
 document.body.classList.remove('is-country-entering','is-country-returning');
 returningToWorld = false;
@@ -504,5 +502,7 @@ const syncIfDeep=()=>{ if(isDeep()) sync(); };
 window.addEventListener('andrik:country-growth-data',syncIfDeep);
 window.addEventListener('andrik:audience-data',syncIfDeep);
 window.addEventListener('pageshow',()=>setTimeout(sync,80),{passive:true});
+// Recover if a data refresh replaces the map stage while country mode is active.
+new MutationObserver(records=>{if(isDeep()&&records.some(r=>[...r.addedNodes].some(n=>n.nodeType===1&&(n.matches?.('.world-map-canvas,.world-map-stage')||n.querySelector?.('.world-map-stage')))))sync()}).observe(map,{childList:true,subtree:true});
 setTimeout(sync,250);
 })();
