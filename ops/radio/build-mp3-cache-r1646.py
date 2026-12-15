@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Build a bounded, ticker-baked MP3 visual cache on the CI runner, not the live VPS."""
+import os, sys, json, re, hashlib, subprocess, tempfile, pathlib, math, time
+from pathlib import Path
+SLOTS=('illusion','ocean','trika','beyond','silent','no-one-to-become','extras')
+ROOT='/var/cache/andrik-radio-r622'
+slot=sys.argv[1]
+assert slot in SLOTS
+host=os.environ['USER']+'@'+os.environ['HOST']
+ssh=['ssh','-i',os.path.expanduser('~/.ssh/id_ed25519'),'-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','ConnectTimeout=15','-o','ServerAliveInterval=10',host,'sudo -n /usr/bin/python3 -I - --apply']
+def remote(code, payload=None, output=None):
+    if payload is not None:
+        # Remote Python code is followed by bytes, all conveyed through SSH stdin.
+        import base64
+        code='PAYLOAD='+repr(base64.b64encode(payload).decode())+'\n'+code
+    return subprocess.run(ssh,input=code.encode(),stdout=output if output is not None else subprocess.PIPE,check=True,timeout=180).stdout
+inventory=r'''
+import os,json,re,hashlib,stat,urllib.request
+from pathlib import Path
+root=Path('/var/cache/andrik-radio-r622'); visual=root/'visuals'
+slot=SLOT
+with urllib.request.urlopen('http://127.0.0.1:8080/status',timeout=5) as r:s=json.load(r)
+with urllib.request.urlopen('https://andrikmetal.com/api/radio/visual-settings-r1442',timeout=15) as r:v=json.load(r)
+assert s.get('transportHealthy') is True and s.get('publisherRunning') is True
+assert v['ticker']['enabled'] is True and v['ticker']['albumStyle']=='scroll'
+text=' '.join((root/'live-ticker.txt').read_text().split())
+assert text
+h=2166136261
+for c in '38|'+text:h=((h^ord(c))*16777619)&0xffffffff
+png=root/('r1436-emoji-'+format(h,'x')+'-'+str(len(text.encode()))+'.png')
+assert png.is_file() and not png.is_symlink() and png.stat().st_size>500
+def sig(p):
+ t=p.stat();return {'name':p.name,'size':t.st_size,'mtime':t.st_mtime_ns//1000000}
+sources=[]
+meta=visual/('album-loop-r1442-'+slot+'.json')
+legacy=visual/('album-loop-r1442-'+slot+'.mp4')
+wanted=v['albums'][slot]['video']['etag']
+if v['albums'][slot]['kind']=='video':
+ try:
+  d=json.loads(meta.read_text())
+  if d.get('normalizer')=='R1520-ALBUM-NATIVE-DURATION-PINGPONG-32S' and d.get('etag')==wanted and d.get('reverse') is True and abs(float(d['seconds'])-2*float(d['inputSeconds']))<.08 and legacy.is_file():sources.append(legacy)
+ except (OSError,ValueError,TypeError,KeyError):pass
+ if not sources:
+  paths=sorted(visual.glob('album-loop-r1473-'+slot+'-*.mp4'))
+  # Only the current etag-named ready loop; never pick an ambiguous historical version.
+  expected=s['runtimeMetricsR1160K']['albumPingPongR1473']['albums'][slot]
+  if expected.get('ready') and expected.get('readyEtag')==wanted:
+   for candidate in paths:
+    if any(candidate.stem.endswith(hashlib.new(algo,e.encode()).hexdigest()[:16]) for algo in ('sha1','sha256','md5') for e in (wanted,wanted.strip('"'))):sources.append(candidate)
+   if not sources and len(paths)==1:sources=paths
+# Also support the current static fallback without changing the configured video selection.
+image=visual/('album-background-r1211-'+slot+'.jpg')
+if (slot=='extras' or v['albums'][slot]['kind']=='image') and image.is_file():sources.append(image)
+print(json.dumps({'sources':[sig(p) for p in sources if p.is_file() and not p.is_symlink()],'ticker':sig(png),'tickerTextHash':hashlib.sha256(text.encode()).hexdigest(),'publisher':s['runtimeMetricsR1160K']['publisherPid']}))
+'''
+info=json.loads(remote('SLOT='+repr(slot)+'\n'+inventory))
+print('INVENTORY',slot,[(x['name'],x['size']) for x in info['sources']],flush=True)
+if not info['sources']:raise SystemExit('No verified source for '+slot)
+def download(entry, directory, dest):
+    code='ENTRY='+repr(entry)+'\nDIR='+repr(directory)+r'''
+import os,stat,sys,shutil
+from pathlib import Path
+p=Path(DIR)/ENTRY['name']
+assert p.parent==Path(DIR) and p.name==ENTRY['name'] and not p.is_symlink()
+with p.open('rb') as f:
+ s=os.fstat(f.fileno());assert stat.S_ISREG(s.st_mode) and s.st_size==ENTRY['size'] and s.st_mtime_ns//1000000==ENTRY['mtime']
+ shutil.copyfileobj(f,sys.stdout.buffer,1024*1024)
+ s=os.fstat(f.fileno());assert s.st_size==ENTRY['size'] and s.st_mtime_ns//1000000==ENTRY['mtime']
+'''
+    with open(dest,'wb') as f:remote(code,output=f)
+    assert dest.stat().st_size==entry['size']
+def run(cmd,timeout=420):
+    subprocess.run(cmd,check=True,timeout=timeout)
+def probe(path):
+    return json.loads(subprocess.check_output(['ffprobe','-v','error','-select_streams','v:0','-show_entries','stream=width,height,pix_fmt,avg_frame_rate,nb_frames,duration','-of','json',str(path)],timeout=25))['streams'][0]
+def choose(frames,width,still):
+    nominal=(1920+width)/110*25
+    if still:return round(nominal), (1920+width)*25/round(nominal)
+    for multiples in range(1,1+min(16,5600//frames)):
+        n=frames*multiples
+        turns=max(1,round(n/nominal))
+        speed=(1920+width)*25*turns/n
+        if abs(speed/110-1)<=.02:return n,speed
+    return None
+def upload(path,entry,meta):
+    # Upload only a derived cache object. Original video and all live state stay untouched.
+    name='album-scroll-r1646-'+slot+('-image' if entry['name'].endswith('.jpg') else '-video')+'.mp4'
+    data=path.read_bytes()
+    assert len(data)<=350*1024*1024
+    meta['outputSha256']=hashlib.sha256(data).hexdigest()
+    meta['outputSize']=len(data)
+    # Stream bytes through SSH with a tiny fixed header + binary file using base64 in chunks.
+    # Python reads the source program via -; transfer via a separate root process using stdin.
+    # A local temporary script containing data would cost RAM; instead pipe bytes over an
+    # SSH command that explicitly accepts binary on stdin using python -c.
+    receiver=r'''
+import os,sys,json,hashlib,stat,tempfile,shutil,urllib.request
+from pathlib import Path
+root=Path('/var/cache/andrik-radio-r622'); directory=root/'visuals'
+assert directory.resolve()==directory
+name=META['cacheName']; assert name in ['album-scroll-r1646-'+SLOT+'-image.mp4','album-scroll-r1646-'+SLOT+'-video.mp4']
+def sig(p):
+ t=p.stat();return {'name':p.name,'size':t.st_size,'mtime':t.st_mtime_ns//1000000}
+def valid():
+ src=directory/META['source']['name']; png=root/META['ticker']['name']
+ assert src.parent==directory and png.parent==root and not src.is_symlink() and not png.is_symlink()
+ assert sig(src)==META['source'] and sig(png)==META['ticker']
+ assert hashlib.sha256(' '.join((root/'live-ticker.txt').read_text().split()).encode()).hexdigest()==META['tickerTextHash']
+ with urllib.request.urlopen('https://andrikmetal.com/api/radio/visual-settings-r1442',timeout=15) as r:v=json.load(r)
+ assert v['ticker']['enabled'] is True and v['ticker']['albumStyle']=='scroll'
+valid()
+assert shutil.disk_usage('/').free>=5*1024**3+META['outputSize']
+target=directory/name; metadata=directory/(name+'.json')
+for p in (target,metadata):assert not p.is_symlink()
+fd,tmp=tempfile.mkstemp(prefix='.'+name+'.part-',dir=directory)
+h=hashlib.sha256();n=0
+try:
+ with os.fdopen(fd,'wb') as f:
+  while True:
+   b=sys.stdin.buffer.read(1024*1024)
+   if not b:break
+   n+=len(b)
+   if n>META['outputSize']:raise RuntimeError('oversize')
+   h.update(b);f.write(b)
+  f.flush();os.fsync(f.fileno());os.fchmod(f.fileno(),0o644)
+ assert n==META['outputSize'] and h.hexdigest()==META['outputSha256']
+ valid()
+ os.replace(tmp,target)
+ fd,mtemp=tempfile.mkstemp(prefix='.'+name+'.meta-',dir=directory)
+ try:
+  with os.fdopen(fd,'w') as f:json.dump(META,f);f.flush();os.fsync(f.fileno());os.fchmod(f.fileno(),0o644)
+  os.replace(mtemp,metadata)
+ finally:Path(mtemp).unlink(missing_ok=True)
+ print('CACHE_STAGED',name,n,flush=True)
+finally:Path(tmp).unlink(missing_ok=True)
+'''
+    # sudo policy already permits Python -I - --apply, so use a small Python
+    # bootstrap plus base64 segments with each payload encoded into a single script.
+    # CI runs no live FFmpeg; the VPS only receives and validates the bytes.
+    import shlex
+    meta['cacheName']=name
+    # Keep bytes out of workflow logs; remote Python parses a data literal from its stdin script.
+    # Limit runner and VPS memory: use gzip-free raw streaming via python -c where allowed.
+    cmd='sudo -n /usr/bin/python3 -I -c '+shlex.quote('META='+repr(meta)+'\nSLOT='+repr(slot)+'\n'+receiver)
+    args=ssh[:-1]+[cmd]
+    with open(path,'rb') as f:
+        subprocess.run(args,stdin=f,check=True,timeout=180)
+with tempfile.TemporaryDirectory() as d:
+    p=Path(d);png=p/'ticker.png';download(info['ticker'],ROOT,png)
+    width=int.from_bytes(png.read_bytes()[16:20],'big')
+    assert 20<=width<=30000
+    for entry in info['sources']:
+        source=p/entry['name'];download(entry,ROOT+'/visuals',source)
+        still=source.suffix=='.jpg';st=probe(source)
+        frames=1 if still else int(st.get('nb_frames') or round(float(st['duration'])*25))
+        if not still and (st['avg_frame_rate']!='25/1' or frames<25 or frames>800):raise RuntimeError('Unexpected loop geometry or timing')
+        result=choose(frames,width,still)
+        if result is None:
+            print('CACHE_SKIPPED',slot,entry['name'],'no seamless period within 2 percent',flush=True);continue
+        n,speed=result;out=p/'ready.mp4'
+        graph="[0:v]scale=1920:1080:flags=fast_bilinear,setsar=1,setdar=16/9,drawbox=x=0:y=ih-76:w=iw:h=76:color=black@0.58:t=fill,format=yuv420p[b];[1:v]format=yuva420p,setpts=PTS-STARTPTS[t];[b][t]overlay=x='W-mod(t*"+format(speed,'.10f')+r"\,w+W)':y='H-76+(76-h)/2':eof_action=repeat:repeatlast=1:eval=frame:format=yuv420,format=yuv420p[o]"
+        inp=['-loop','1','-framerate','25','-i',str(source)] if still else ['-stream_loop','-1','-i',str(source)]
+        run(['ffmpeg','-hide_banner','-loglevel','error','-y','-threads','2','-filter_complex_threads','1',*inp,'-framerate','1','-i',str(png),'-filter_complex',graph,'-map','[o]','-frames:v',str(n),'-an','-sn','-dn','-c:v','libx264','-preset','ultrafast','-crf','18','-maxrate','12M','-bufsize','24M','-g','50','-bf','0','-threads','2','-r','25','-pix_fmt','yuv420p','-movflags','+faststart',str(out)])
+        st=probe(out)
+        assert st['width']==1920 and st['height']==1080 and st['pix_fmt']=='yuv420p' and st['avg_frame_rate']=='25/1' and int(st['nb_frames'])==n
+        run(['ffmpeg','-hide_banner','-v','error','-xerror','-threads','2','-i',str(out),'-map','0:v:0','-f','null','-'],timeout=180)
+        meta={'revision':'R1646','source':entry,'ticker':info['ticker'],'tickerTextHash':info['tickerTextHash'],'frames':n,'speed':speed,'duration':n/25}
+        print('CACHE_RENDERED',slot,entry['name'],n/25,round(speed,3),out.stat().st_size,flush=True)
+        upload(out,entry,meta);out.unlink();source.unlink()
