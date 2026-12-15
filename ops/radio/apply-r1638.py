@@ -58,7 +58,7 @@ TARGETS = {
  "radio247/vm-lite/andrik-radio-web-agent-r803.mjs": Path("/usr/local/lib/andrik-radio-web-agent-r803.mjs")
 }
 RADIO="andrik-radio.service"
-AGENT="andrik-radio-web-control.service"
+AGENT=None
 CACHE=Path("/var/cache/andrik-radio-r622/clips")
 CONFIG=Path("/etc/andrik-radio/clip-sync-ms")
 BACKUPS=Path("/var/backups/andrik-radio-r1638")
@@ -159,6 +159,7 @@ def restore_prior_cache(plan):
     log("Previous cache corrections restored/retired:",len(plan),"files; no new encoding.")
 
 def main():
+    global AGENT
     parser=argparse.ArgumentParser()
     parser.add_argument("--apply",action="store_true")
     args=parser.parse_args()
@@ -175,7 +176,15 @@ def main():
         raise RuntimeError("Existing calibration file is not 830; no changes made.")
     s=status()
     if not str(s.get("version","")).startswith(("R1636","R1638")): raise RuntimeError("Unexpected running radio version")
-    system("is-active","--quiet",RADIO);system("is-active","--quiet",AGENT)
+    system("is-active","--quiet",RADIO)
+    candidates=[u for u in ("andrik-radio-web-control.service","andrik-radio-web-agent.service")
+                if subprocess.run(["systemctl","is-active","--quiet",u]).returncode==0]
+    if len(candidates)!=1: raise RuntimeError("Cannot uniquely identify active web agent")
+    AGENT=candidates[0]
+    exec_start=subprocess.check_output(["systemctl","show",AGENT,"-p","ExecStart","--value"],text=True)
+    if str(TARGETS["radio247/vm-lite/andrik-radio-web-agent-r803.mjs"]) not in exec_start:
+        raise RuntimeError("Active agent uses a different source path")
+    log("Active web agent:",AGENT)
     changes=[]
     for key,path in TARGETS.items():
         m=path.lstat()
