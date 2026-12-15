@@ -2125,7 +2125,7 @@ function radioAgentMeaningfulStateR1501(value={}) {
  const audit=runtime.rotationAudit;
  if(Array.isArray(audit?.clips))out.clipReadiness=audit.clips.map(c=>[c.title,c.ready===true]);
  out.pids={node:runtime.nodePid??null,publisher:runtime.publisherPid??null,producer:runtime.producerPid??null,video:runtime.videoPid??null};
- out.clipSyncR1638={control:value.clipSyncControlR1638===true,supported:runtime.musicClipR1480?.supported===true,advanceMs:runtime.musicClipR1480?.advanceMs??null,lastApplied:runtime.musicClipR1480?.lastApplied??null};
+ out.clipSyncR1638={control:value.clipSyncControlR1638===true,supported:runtime.musicClipR1480?.supported===true,maxMs:runtime.musicClipR1480?.maxMs??null,advanceMs:runtime.musicClipR1480?.advanceMs??null,lastApplied:runtime.musicClipR1480?.lastApplied??null};
  const nested=['facebookR1313','facebookRetryGuardR1279','facebookTcpEgressR1278','tiktokR1303','tiktokR1305','tiktokScheduleR1305',
   'hostR1319','hostPumpR1319','watchdogR1293','streamProfileR814','streamProfileR813','busy'];
  const nestedKeys=['configured','enabled','running','armed','active','outputReady','pid','producer','consumer','consumerListening',
@@ -21378,7 +21378,7 @@ if(!allowed.has(action))return json({ok:false,error:'invalid-action'},400);
 const slot=String(body.slot||'').trim().toLowerCase();
 const audioDelayMsR949=Number(body.delayMs);
 const clipSyncMsR1638=body.advanceMs;
-if(action==='clip-sync-r1638' && (!Number.isInteger(clipSyncMsR1638)||clipSyncMsR1638<0||clipSyncMsR1638>1000||clipSyncMsR1638%10!==0))return json({ok:false,error:'invalid-clip-sync',allowed:{min:0,max:1000,step:10}},400);
+if(action==='clip-sync-r1638' && (!Number.isInteger(clipSyncMsR1638)||clipSyncMsR1638<0||clipSyncMsR1638>2000||clipSyncMsR1638%10!==0))return json({ok:false,error:'invalid-clip-sync',allowed:{min:0,max:2000,step:10}},400);
 if(action==='audio-delay' && (!Number.isFinite(audioDelayMsR949) || audioDelayMsR949<-2000 || audioDelayMsR949>2000 || audioDelayMsR949%50!==0))
 return json({ok:false,error:'invalid-audio-delay',allowed:{min:-2000,max:2000,step:50}},400);
 if((action==='visual-now'||action==='visual-next') && !Object.prototype.hasOwnProperty.call(RADIO_VISUAL_KEYS_R620,slot))
@@ -21402,7 +21402,7 @@ if(action==='queue-pick-r989' && (!mediaKeyR989||mediaKeyR989.includes('..')||me
 if(action==='host-start-r1319'&&!hostTargetsR1319.length)hostTargetsR1319.push('tiktok');
 const agent=parseStateValueR627(await getPushState(db,RADIO_REMOTE_R627.agentKey).catch(()=>null))||{};
 if(!agent.tokenHash)return json({ok:false,error:'aws-agent-not-paired'},409);
-if(action==='clip-sync-r1638' && (Date.now()-(Date.parse(agent.lastSeen||'')||0)>75000 || agent.status?.clipSyncControlR1638!==true || agent.status?.runtimeMetricsR1160K?.musicClipR1480?.supported!==true || agent.status?.publisher!==true || agent.status?.transportHealthy!==true))return json({ok:false,error:'clip-sync-not-ready'},409);
+if(action==='clip-sync-r1638' && (Date.now()-(Date.parse(agent.lastSeen||'')||0)>75000 || (agent.status?.clipSyncControlR1638!==true && !String(agent.version||'').includes('+R1639-CLIP-SYNC')) || agent.status?.runtimeMetricsR1160K?.musicClipR1480?.supported!==true || clipSyncMsR1638>Number(agent.status?.runtimeMetricsR1160K?.musicClipR1480?.maxMs||1000) || agent.status?.publisher!==true || agent.status?.transportHealthy!==true))return json({ok:false,error:'clip-sync-not-ready'},409);
 const existing=parseStateValueR627(await getPushState(db,RADIO_REMOTE_R627.commandKey).catch(()=>null));
 if(existing&&['queued','running'].includes(String(existing.state||''))){
 const age=Date.now()-(Date.parse(existing.createdAt||'')||Date.now());
