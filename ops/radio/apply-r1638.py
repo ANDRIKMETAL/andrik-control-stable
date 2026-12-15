@@ -99,6 +99,65 @@ def verify(want_new,old_pid=None):
         except (OSError,ValueError,TypeError,KeyError): prev=None
         time.sleep(2)
     raise RuntimeError("Radio health verification timeout")
+def fingerprint(path):
+    if path.is_symlink() or not path.is_file(): raise RuntimeError("Unexpected cache file type")
+    s=path.stat()
+    return [s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns]
+
+def prior_cache_plan():
+    # R1637 wrote new inodes and retained exact originals as hardlinks.
+    # Validate all receipts before making any change. Never encode or copy media.
+    groups={}
+    for suffix,bksuffix,bkey,rkey in (
+        (".r1637-sync.json",".r1637-sync-original","original","result"),
+        (".avsync-r1637.json",".avsync-r1637-zero","baseline","output")):
+        for record in sorted(CACHE.glob("*"+suffix)):
+            if record.is_symlink(): raise RuntimeError("Unexpected receipt symlink")
+            p=Path(str(record)[:-len(suffix)])
+            if not p.name.endswith(".r787-ready.mp4"): raise RuntimeError("Unexpected media receipt")
+            backup=Path(str(p)+bksuffix)
+            d=json.loads(record.read_text())
+            if d.get("delayMs")!=500 or fingerprint(backup)!=d[bkey]:
+                raise RuntimeError("Unverified R1637 backup: "+p.name)
+            groups.setdefault(p,[]).append((record,backup,d[bkey],d[rkey]))
+    plan=[]
+    for p,items in groups.items():
+        current=fingerprint(p);initial=current;chain=[]
+        remaining=items[:]
+        while remaining:
+            matching=[x for x in remaining if x[3]==current]
+            if len(matching)>1: raise RuntimeError("Ambiguous R1637 receipts: "+p.name)
+            if matching:
+                x=matching[0];chain.append(x);current=x[2];remaining.remove(x);continue
+            already=[x for x in remaining if x[2]==current]
+            if already:
+                for x in already: remaining.remove(x)
+                continue
+            raise RuntimeError("Cache generation changed; inspect receipt: "+p.name)
+        plan.append((p,initial,chain,items))
+    return plan
+
+def restore_prior_cache(plan):
+    for p,initial,chain,items in plan:
+        if fingerprint(p)!=initial: raise RuntimeError("Cache changed during rollback: "+p.name)
+        for record,backup,original,result in chain:
+            if fingerprint(p)!=result or fingerprint(backup)!=original:
+                raise RuntimeError("R1637 restore fingerprint mismatch")
+            # Atomic replacement restores original bytes without reencoding,
+            # even if a decoder currently has the old inode open.
+            staged=p.with_name(".r1638-restore-"+str(os.getpid())+"-"+p.name)
+            try:
+                os.link(backup,staged)
+                if fingerprint(p)!=result: raise RuntimeError("Concurrent cache replacement")
+                os.replace(staged,p)
+            finally: staged.unlink(missing_ok=True)
+            if fingerprint(p)!=original: raise RuntimeError("R1637 original restore failed")
+            log("Restored original without encoding:",p.name)
+        for record,backup,original,result in items:
+            archive=record.with_name(record.name+".restored-"+str(time.time_ns()))
+            os.replace(record,archive)
+    log("Previous cache corrections restored/retired:",len(plan),"files; no new encoding.")
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--apply",action="store_true")
@@ -110,9 +169,8 @@ def main():
     for p in ("/run/lock/andrik-radio-deploy.lock","/run/andrik-live-clip-sync-r1637.lock","/run/andrik-live-avsync-r1637.lock"):
         f=os.fdopen(os.open(p,os.O_CREAT|os.O_WRONLY|os.O_NOFOLLOW,0o600),"wb")
         fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB);locks.append(f)
-    # Never stack the global phase offset on a prior cache audio rewrite.
-    if any(CACHE.glob("*.r1637-sync.json")) or any(CACHE.glob("*.avsync-r1637.json")):
-        raise RuntimeError("Prior cache correction receipts exist; inspect before global calibration.")
+    restore_plan=prior_cache_plan()
+    log("Verified prior R1637 cache receipts:",len(restore_plan))
     if CONFIG.exists() and CONFIG.read_text().strip()!="830":
         raise RuntimeError("Existing calibration file is not 830; no changes made.")
     s=status()
@@ -125,7 +183,7 @@ def main():
         old=path.read_text();new=patch(old,PATCHES[key]);check(path,new);changes.append((path,old,new,m))
     log("Exact anchors and Node syntax verified for radio and agent.")
     if not args.apply: return
-    if all(old==new for _,old,new,_ in changes):
+    if all(old==new for _,old,new,_ in changes) and not restore_plan:
         verify(True);log("Already installed; no restart.");return
     old_pid=verify(False)
     BACKUPS.mkdir(mode=0o700,parents=True,exist_ok=True)
@@ -136,6 +194,7 @@ def main():
     log("Backup",backup)
     changed=[];radio_restarted=False;agent_restarted=False
     try:
+        restore_prior_cache(restore_plan)
         for path,old,new,m in changes:
             if old!=new:
                 replace(path,old,new,m);changed.append((path,old,new,m))
