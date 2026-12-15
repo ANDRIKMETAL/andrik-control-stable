@@ -1,4 +1,4 @@
-name: ANDRIK Radio - diagnose live control gate and heartbeat
+name: ANDRIK Radio - install R1639 two-second dynamic sync
 on:
   push:
     branches: [main]
@@ -15,15 +15,15 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - name: Validate R1638 code and existing rotation
+      - name: Validate R1639 code, phase range and existing rotation
         run: |
           set -euo pipefail
           node --input-type=module --check < _worker.js
           node --check ops/radio/server.mjs
           node --check assets/radio-clip-sync-r1638.js
           node --check radio247/vm-lite/andrik-radio-web-agent-r803.mjs
-          python3 -m py_compile ops/radio/apply-r1638.py
-          node --test .github/tests/awakening.cjs .github/tests/r1633.cjs
+          python3 -m py_compile ops/radio/apply-r1639.py
+          node --test .github/tests/awakening.cjs .github/tests/r1633.cjs .github/tests/r1639.cjs
           node ops/radio/test-rotation.mjs
       - name: Verify SSH deployment configuration
         env:
@@ -43,34 +43,10 @@ jobs:
           printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/known_hosts"
           ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
-      - name: Inspect radio and agent without changes
+      - name: Install R1639 with authorized restart and rollback
         env:
           HOST: ${{ secrets.RADIO_SSH_HOST }}
           USER: ${{ secrets.RADIO_SSH_USER }}
         run: |
           set -euo pipefail
-          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I -' <<'PY'
-          import json, urllib.request, subprocess, pathlib
-          with urllib.request.urlopen('http://127.0.0.1:8080/status',timeout=5) as r:
-              s=json.load(r)
-          m=s.get('runtimeMetricsR1160K',{})
-          print('radio', {k:s.get(k) for k in ('ok','version','publisherRunning','transportHealthy')}, 'pids',m.get('nodePid'),m.get('publisherPid'), 'phase',m.get('musicClipR1480',{}).get('supported'),m.get('musicClipR1480',{}).get('advanceMs'))
-          p=pathlib.Path('/usr/local/lib/andrik-radio-web-agent-r803.mjs')
-          c=p.read_text()
-          print('agent source flags', 'clipSyncControlR1638:true' in c, "action==='clip-sync-r1638'" in c)
-          for unit in ('andrik-radio-web-agent.service','andrik-radio-web-control.service'):
-              out=subprocess.run(['systemctl','show',unit,'-p','ActiveState','-p','MainPID','-p','User','-p','FragmentPath'],capture_output=True,text=True)
-              print(unit,out.stdout)
-          # Check only already-authenticated agent heartbeat response; no token or raw logs emitted.
-          PY
-      - name: Read public heartbeat fields only
-        run: |
-          python3 - <<'PY'
-          import json, urllib.request
-          try:
-              with urllib.request.urlopen('https://andrikmetal.com/api/public/radio-diagnostics-r803',timeout=15) as r:
-                  d=json.load(r)
-              print({k:d.get(k) for k in ('ok','online','lastSeen','agentVersion','publisher','transportHealthy','version')})
-              print('phase', {k:(d.get('runtimeMetricsR1160K') or {}).get('musicClipR1480',{}).get(k) for k in ('supported','advanceMs','primeMs')})
-          except Exception as e: print('public status unavailable:',type(e).__name__)
-          PY
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' < ops/radio/apply-r1639.py
