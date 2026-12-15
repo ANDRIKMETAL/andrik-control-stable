@@ -13,7 +13,34 @@
   <script defer src="/assets/ai-agents-watch-r1532.js?v=r1620"></script>
   <script defer src="/assets/ai-agents-manager-r1547.js?v=20261121-albums"></script>
   <script defer src="/assets/ai-agents-music-social-r1538.js?v=r1619"></script>
-<style id="r1538-agent-cards">#music-results,#social-results{display:grid;gap:8px;margin:12px 0}.agent-check-item{background:#0c2030;border:1px solid #24445a;border-radius:12px;padding:10px 12px;overflow-wrap:anywhere}.agent-check-item strong{display:block;margin-bottom:4px}.agent-check-item small{color:#a5bacb}.agent-check-warning{border-color:#ad7c36}.agent-check-error{border-color:#b84c57}#music .actions a,#social .actions a{color:#b9e7ff;padding:8px}</style></head>
+<style id="r1538-agent-cards">#music-results,#social-results{display:grid;gap:8px;margin:12px 0}.agent-check-item{background:#0c2030;border:1px solid #24445a;border-radius:12px;padding:10px 12px;overflow-wrap:anywhere}.agent-check-item strong{display:block;margin-bottom:4px}.agent-check-item small{color:#a5bacb}.agent-check-warning{border-color:#ad7c36}.agent-check-error{border-color:#b84c57}#music .actions a,#social .actions a{color:#b9e7ff;padding:8px}</style><style id="andrik-agents-compact-20261215">
+:root{background:#03090f;--line:#253d50;--muted:#9bb2c2;--accent:#94ddf5}
+body{background:radial-gradient(ellipse at 50% 0,#102b40,transparent 380px);font-size:13px}
+.control{padding:9px clamp(10px,3vw,20px) 25px;max-width:860px}
+.top{min-height:30px;font-size:12px}.top a{text-decoration:none}.top span{font-size:10px}
+h1{font-size:25px;margin:6px 0 10px;letter-spacing:-.03em}
+.agent-links{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin:0 0 10px}
+.agent-links a{text-align:center;padding:7px 1px;font-size:clamp(9px,2.7vw,12px);border-radius:999px;background:#0b1c29}
+.panel{--agent:#477d9a;--glow:#48a9c51a;border:1px solid var(--agent);border-radius:13px;background:linear-gradient(145deg,#10202d,#08121c 75%);box-shadow:0 0 12px var(--glow);margin:0 0 8px;scroll-margin-top:8px}
+#manager{--agent:#8c76c3;--glow:#a77fe322}#guard{--agent:#479f81;--glow:#46d99a22}#watch{--agent:#498dc2;--glow:#5baeff22}#music{--agent:#b377ba;--glow:#d783d322}#social{--agent:#428fa2;--glow:#4fcde022}#background-control{--agent:#657c91}
+.guard,.report{padding:10px}.guard-head{padding-bottom:7px;gap:7px}.guard-identity{gap:7px}.guard-identity>div{min-width:0}
+.guard-icon,.watch-icon{width:33px;height:33px;border-radius:10px;font-size:20px;border-color:var(--agent)}
+.guard h2,.manager .guard-head h2{font-size:clamp(13px,3.8vw,18px);letter-spacing:0;line-height:1.15;overflow-wrap:normal}
+.guard-head .muted{font-size:10px;line-height:1.2;margin-top:3px}.guard-head button{flex-shrink:0}
+button,.manager-decisions button{min-height:34px;padding:5px 8px;font-size:11px;border-radius:8px;background:#112c40}
+.muted,.connection{font-size:11px;line-height:1.4}.connection{margin:0 0 7px}.guard p{margin:5px 0 7px}.guard p:empty{display:none}
+.metrics,.watch .metrics,.manager-sources{gap:5px}.metric{padding:7px;min-height:0;border-radius:9px}
+.metric dt,.detail{font-size:10px;line-height:1.35}.metric dd:first-of-type,.watch .metric dd:first-of-type{font-size:15px;margin:2px 0}
+.manager-sources a{padding:6px;font-size:11px;gap:3px}.manager-toolbar{margin:7px 0 5px;gap:5px}.manager-toolbar h3{font-size:13px}
+.broadcast{padding:8px;margin-bottom:7px}.broadcast h3,.broadcast strong,.findings h3{font-size:12px}.broadcast-streams{margin:6px 0;padding:6px 0}.broadcast-streams dt{font-size:11px}.broadcast-streams dd:first-of-type{font-size:13px}
+.findings,.services,.setup{margin-top:8px;padding-top:7px}.findings ul{font-size:11px;margin:5px 0 0}
+.actions{gap:5px;margin-top:6px}.actions a,#music .actions a,#social .actions a{font-size:11px;padding:6px 7px;text-decoration:none;border:1px solid #28465a;border-radius:8px}
+summary{font-size:12px;line-height:1.35}.agent-album-fold{border:1px solid #493a59;border-radius:9px;padding:8px;margin:6px 0;background:#111b2b}.agent-album-fold summary{width:100%;color:#e4b7ed}
+#music-results,#social-results{gap:5px;margin:7px 0}.agent-check-item{padding:6px 8px;border-radius:8px;font-size:12px}.agent-check-item strong{margin:0 0 2px}.agent-check-item small{font-size:10px}
+#music-results{grid-template-columns:repeat(2,minmax(0,1fr))}.agent-cron-note{font-size:10px;opacity:.8}
+.manager-task{padding:8px}.manager-task h4{font-size:13px}.manager-task p{font-size:11px}
+@media(min-width:650px){.control{display:grid;grid-template-columns:1fr 1fr;gap:10px}.control>.top,.control>h1,.control>.agent-links,#manager,.report{grid-column:1/-1}.panel{margin:0}}
+</style></head>
 <body>
   <main class="control">
     <header class="top">
@@ -40,7 +67,7 @@
         </div>
         <div class="manager-toolbar">
           <h3 id="manager-open-title">Открытые задачи</h3>
-          <button id="manager-copy" type="button">Скопировать сводку</button>
+          <button id="manager-copy" type="button">Копировать сводку</button>
         </div>
         <p id="manager-feedback" class="muted manager-feedback" role="status"></p>
         <textarea id="manager-copy-fallback" aria-label="Сводка MANAGER для копирования" rows="6" readonly hidden></textarea>
@@ -187,23 +214,23 @@ sudo bash INSTALL.sh --apply</pre>
       </div>
     </section>
     <section class="panel guard" id="music" aria-labelledby="music-title">
-      <div class="guard-head"><div class="guard-identity"><span class="guard-icon" aria-hidden="true">🎵</span><div><h2 id="music-title">ANDRIK MUSIC</h2><div class="muted">Агент №4 · Проверка альбомов и каталога R2</div></div></div><button type="button" id="music-refresh">Проверить</button></div>
-      <p id="music-background" class="muted">Фоновый MUSIC: ожидает первого запуска</p><p id="music-state" class="connection" role="status">Ожидает проверки</p><div id="music-results"></div>
-      <p class="muted">Только чтение. Проверяет наличие треков и ZIP-архивов в подключённом хранилище; не загружает и не удаляет музыку.</p>
-      <div class="actions"><button type="button" id="music-copy">Скопировать отчёт</button><a href="/albums.html">Открыть альбомы</a><a href="/r2-storage-admin.html">Хранилище R2</a></div>
+      <div class="guard-head"><div class="guard-identity"><span class="guard-icon" aria-hidden="true">🎵</span><div><h2 id="music-title">ANDRIK MUSIC</h2><div class="muted">Альбомы · R2</div></div></div><button type="button" id="music-refresh">Проверить</button></div>
+      <p id="music-background" class="muted">Фоновый MUSIC: ожидает первого запуска</p><p id="music-state" class="connection" role="status">Ожидает проверки</p><details class="agent-album-fold"><summary>Альбомы и ZIP</summary><div id="music-results"></div></details>
+      
+      <div class="actions"><button type="button" id="music-copy">Копировать отчёт</button><a href="/albums.html">Открыть альбомы</a><a href="/r2-storage-admin.html">Хранилище R2</a></div>
     </section>
     <section class="panel guard" id="social" aria-labelledby="social-title">
-      <div class="guard-head"><div class="guard-identity"><span class="guard-icon" aria-hidden="true">📣</span><div><h2 id="social-title">ANDRIK SOCIAL</h2><div class="muted">Агент №5 · YouTube, TikTok, Instagram, сайт</div></div></div><button type="button" id="social-refresh">Проверить</button></div>
+      <div class="guard-head"><div class="guard-identity"><span class="guard-icon" aria-hidden="true">📣</span><div><h2 id="social-title">ANDRIK SOCIAL</h2><div class="muted">YouTube · TikTok · Instagram · сайт</div></div></div><button type="button" id="social-refresh">Проверить</button></div>
       <p id="social-background" class="muted">Фоновый SOCIAL: ожидает первого запуска</p><p id="social-state" class="connection" role="status">Ожидает проверки</p><div id="social-results"></div>
-      <p class="muted">Проверяет сохранённые данные каждой площадки. Записи старше 48 часов отмечены предупреждением.</p>
+      
       <div class="actions"><button type="button" id="social-copy">Скопировать отчёт</button><a href="/social-center-admin.html">Соцсети</a><a href="/youtube-admin.html">YouTube</a></div>
     </section>
     <section class="panel guard" id="background-control" aria-labelledby="background-control-title">
-      <div class="guard-head"><div class="guard-identity"><span class="guard-icon" aria-hidden="true">⏱️</span><div><h2 id="background-control-title">Фоновые проверки</h2><div class="muted">MUSIC + SOCIAL → MANAGER · R1540</div></div></div></div>
-      <p class="muted">Проверки запускаются на сервере, даже если Cron ещё не настроен. Ручной запуск не публикует контент, не удаляет файлы и не перезапускает радио.</p>
-      <div class="actions"><button type="button" id="background-run">Запустить обе проверки</button><button type="button" id="background-refresh">Обновить статус</button></div>
+      <div class="guard-head"><div class="guard-identity"><span class="guard-icon" aria-hidden="true">⏱️</span><div><h2 id="background-control-title">Фоновые проверки</h2><div class="muted">MUSIC + SOCIAL → MANAGER</div></div></div></div>
+      
+      <div class="actions"><button type="button" id="background-run">Запустить обе</button><button type="button" id="background-refresh">Статус</button></div>
       <p id="background-feedback" class="muted" role="status" aria-live="polite">Проверяем состояние фоновых агентов…</p>
-      <p class="muted">После завершения открой MANAGER и нажми «Обновить», чтобы увидеть новые задачи. Для запуска без твоего участия всё равно нужен Cloudflare Cron Trigger.</p>
+      <p class="muted agent-cron-note">Автозапуск: необходим Cron Trigger.</p>
     </section>
     <details class="panel report">
       <summary>Отчёт для ChatGPT</summary>

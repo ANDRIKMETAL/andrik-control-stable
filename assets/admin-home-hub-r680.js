@@ -12,13 +12,12 @@ if(globe&&sphere&&texture&&dot){
   // Earth image: three.js r160 examples/textures/planets/earth_atmos_2048.jpg.
   const RAD=Math.PI/180,TAU=2*Math.PI,SK_LAT=48.67*RAD,SK_LON=19.70*RAD;
   const TILT=18*RAD,ct=Math.cos(TILT),st=Math.sin(TILT),REVOLUTION_MS=26000;
-  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const started=performance.now();
   const canvas=document.createElement('canvas');canvas.className='andrik-earth-canvas';
   canvas.setAttribute('aria-hidden','true');
   const ctx=canvas.getContext('2d',{alpha:true});
   let raf=0,last=0,source=null,sw=0,sh=0,mesh=null,frame=null,n=0;
-  let active=page&&document.body.classList.contains('control-menu-visible');
+  let active=Boolean(page);
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const wrap=v=>((v%1)+1)%1;
   dot.style.opacity='0';
@@ -69,7 +68,8 @@ if(globe&&sphere&&texture&&dot){
     }
   };
   const draw=now=>{
-    raf=0;if(document.hidden||!active||!source||!ctx)return;
+    raf=0;if(document.hidden||!source||!ctx)return;
+    if(!document.body.classList.contains('control-menu-visible')){raf=requestAnimationFrame(draw);return}
     const w=sphere.clientWidth,h=sphere.clientHeight;
     if(w<2||h<2){raf=requestAnimationFrame(draw);return}
     const size=Math.round(clamp(Math.min(w,h)*Math.min(devicePixelRatio||1,2),128,320));
@@ -77,15 +77,15 @@ if(globe&&sphere&&texture&&dot){
     if(resized)buildMesh(size);
     if(resized||now-last>=42||!sphere.classList.contains('earth-render-ready')){
       last=now;
-      const center=12*RAD+(reduced.matches?0:((now-started)%REVOLUTION_MS)/REVOLUTION_MS*TAU);
+      const center=12*RAD+((now-started)%REVOLUTION_MS)/REVOLUTION_MS*TAU;
       paint(center);marker(center,w,h);
       if(!canvas.isConnected)texture.append(canvas);
       sphere.classList.add('earth-render-ready');
     }
-    if(!reduced.matches)raf=requestAnimationFrame(draw);
+    raf=requestAnimationFrame(draw);
   };
   const resume=()=>{
-    active=Boolean(page&&document.body.classList.contains('control-menu-visible'));
+    active=Boolean(page);
     if(document.hidden||!active||!source){if(raf)cancelAnimationFrame(raf);raf=0;return}
     if(!raf)raf=requestAnimationFrame(draw);
   };
@@ -103,7 +103,6 @@ if(globe&&sphere&&texture&&dot){
   document.addEventListener('visibilitychange',resume,{passive:true});
   new MutationObserver(resume).observe(document.body,{attributes:true,attributeFilter:['class']});
   if('ResizeObserver'in window)new ResizeObserver(resume).observe(sphere);
-  reduced.addEventListener?.('change',resume);
   window.addEventListener('pageshow',resume,{passive:true});
 }
 if(!page)return;
