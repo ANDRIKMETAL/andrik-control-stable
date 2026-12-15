@@ -1,7 +1,7 @@
-name: ANDRIK Radio - install R1640 preserving local agent
+name: ANDRIK Radio - R1643 continuity diagnostic pacing
 on:
   push:
-    branches: [main]
+    branches: [main, fix/r1643-continuity-diagnostics]
     paths:
       - .github/workflows/radio-check.yml
 permissions:
@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - name: Validate R1640 code, phase range and configurable rotation
+      - name: Validate R1643, rotation and continuity counters
         run: |
           set -euo pipefail
           node --input-type=module --check < _worker.js
@@ -23,10 +23,11 @@ jobs:
           node --check assets/radio-clip-sync-r1638.js
           node --check assets/radio-rotation-r1640.js
           node --check radio247/vm-lite/andrik-radio-web-agent-r803.mjs
-          python3 -m py_compile ops/radio/apply-r1640.py
-          node --test .github/tests/awakening.cjs .github/tests/r1633.cjs .github/tests/r1639.cjs
+          python3 -m py_compile ops/radio/apply-r1643.py
+          node --test .github/tests/awakening.cjs .github/tests/r1633.cjs .github/tests/r1639.cjs .github/tests/r1643-continuity.cjs
           node ops/radio/test-rotation.mjs
       - name: Verify SSH deployment configuration
+        if: github.ref == 'refs/heads/main'
         env:
           HOST: ${{ secrets.RADIO_SSH_HOST }}
           USER: ${{ secrets.RADIO_SSH_USER }}
@@ -44,10 +45,11 @@ jobs:
           printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/known_hosts"
           ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
-      - name: Install R1640 with authorized restart and rollback
+      - name: Install R1643 with authorized restart and rollback
+        if: github.ref == 'refs/heads/main'
         env:
           HOST: ${{ secrets.RADIO_SSH_HOST }}
           USER: ${{ secrets.RADIO_SSH_USER }}
         run: |
           set -euo pipefail
-          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' < ops/radio/apply-r1640.py
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' < ops/radio/apply-r1643.py
