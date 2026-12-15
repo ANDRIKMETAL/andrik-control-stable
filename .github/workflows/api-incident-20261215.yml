@@ -1,0 +1,49 @@
+name: ANDRIK API incident read-only check
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/api-incident-20261215.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Read authenticated status without changing settings
+        env:
+          ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
+        run: |
+          python3 - <<'PY'
+          import urllib.request,urllib.error,json,os,re,concurrent.futures
+          key=os.environ.get('ADMIN_KEY','').strip()
+          if not key:raise SystemExit('ADMIN_KEY missing')
+          host='https://andrikmetal.com'
+          def clean(s):
+              s=str(s).replace(key,'[redacted]')
+              return re.sub(r'(?i)(bearer\s+|access_token=|refresh_token=)[^\s&"\']+',r'\1[redacted]',s)[:500]
+          def get(path):
+              req=urllib.request.Request(host+path,headers={'Authorization':'Bearer '+key,'User-Agent':'ANDRIK-owner-storage-audit','Cache-Control':'no-cache'})
+              try:
+                  with urllib.request.urlopen(req,timeout=25) as r:status=r.status;d=json.load(r)
+              except urllib.error.HTTPError as e:
+                  status=e.code
+                  try:d=json.load(e)
+                  except Exception:d={}
+              except Exception as e:return (path,0,{'error':type(e).__name__})
+              return path,status,d
+          paths=['/api/control/access','/api/control/home','/api/comments/moderate?status=pending','/api/control/youtube-oauth/status?verify=1','/api/control/search-console','/api/control/system','/api/push/owner-bind-test-status-r1488','/api/control/observability']
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+              for path,st,d in pool.map(get,paths):
+                  print('API',path,st,'ok',d.get('ok'),'error',clean(d.get('error','')),flush=True)
+                  if path.endswith('/observability'):
+                      for i in d.get('recentIssues',[]):
+                          if isinstance(i,dict):print('ISSUE',clean(i.get('message')),flush=True)
+                  if path.endswith('/system'):
+                      for k,v in d.items():
+                          if 'error' in k.lower() and isinstance(v,list):print('READ_ERRORS',k,[clean(x) for x in v][:20],flush=True)
+                      print('SYSTEM_KEYS',list(d.keys()),flush=True)
+                  if '/youtube-oauth/status' in path:
+                      print('OAUTH', {k:d.get(k) for k in ('configured','connected','canManageLive','verified','error')},flush=True)
+          PY
