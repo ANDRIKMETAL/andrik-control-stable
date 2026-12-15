@@ -93,6 +93,9 @@ merged.set(key, prev);
 }
 return [...merged.values()].sort((a,b) => b.value - a.value).slice(0, 30);
 }
+// Equirectangular display with a 55-degree standard parallel for northern Russia.
+const RU_RELIEF_Y_SCALE=1/Math.cos(55*Math.PI/180);
+const ruDisplayY=y=>300+(y-300)*RU_RELIEF_Y_SCALE;
 function projectPoint(shape, lon, lat) {
 let [minx,miny,maxx,maxy] = shape.bbox || [-180,-90,180,90];
 if (shape.shifted && lon < 0) lon += 360;
@@ -299,7 +302,8 @@ if (shape?.path) {
 const max = Math.max(1, ...points.map(p => p.value || 0));
 const labelPositions=[],markerParts=[];
 let dots = points.map((point,index) => {
-const [x,y] = projectPoint(shape, point.lon, point.lat);
+const [x,rawY] = projectPoint(shape, point.lon, point.lat);
+const y=code==='RU'?ruDisplayY(rawY):rawY;
 if (!(x >= 0 && x <= 1000 && y >= 0 && y <= 600)) return '';
 const r = point.context?9:8 + Math.round((Math.max(0,point.value)/max)*7);
 const rawLabel = String(point.label || point.city || point.region || '').trim();
@@ -309,7 +313,7 @@ const value = fmt(valueNumber);
 const hitR = Math.max(22, r + 12);
 const text=displayCityNameR367(rawLabel);
 const half=Math.min(170,Math.max(28,text.length*(code==='US'?4.5:6.4)));
-const labelX=Math.max(half+7,Math.min(993-half,x));
+const labelX=code==='RU'?Math.max(half+44,Math.min(956-half,x)):Math.max(half+7,Math.min(993-half,x));
 const labelY=[y-23,y+32,y-49].find(yy=>yy>45&&yy<555&&!labelPositions.some(p=>Math.abs(p.x-labelX)<p.h+half+8&&Math.abs(p.y-yy)<30));
 const canLabel=labelPositions.length<12&&Number.isFinite(labelY);
 if(canLabel)labelPositions.push({x:labelX,y:labelY,h:half,text,mx:x,my:y});
@@ -322,9 +326,9 @@ const markup = `<g class="country-city-marker-r360${point.context?' country-refe
 markerParts.push({x,y,markup});return markup;
 }).join('');
 if (!dots) dots = '';
-const countryViewBox = code === 'RU' ? '45 135 910 330' : '0 0 1000 600';
+const countryViewBox = code === 'RU' ? '35 70 930 460' : '0 0 1000 600';
 const labels=labelPositions.map(p=>'<text class="country-relief-city-name" x="'+p.x.toFixed(1)+'" y="'+p.y.toFixed(1)+'" text-anchor="middle">'+esc(p.text)+'</text>').join('');
-svg = `<svg viewBox="${countryViewBox}" role="img" aria-label="Карта страны ${esc(country)}">${code==='US'?renderUSPanels(shape,markerParts,labelPositions):`<path class="country-shape-r352" fill-rule="evenodd" d="${shape.path}"/>${reliefMarkup(shape)}<path class="country-relief-outline" fill-rule="evenodd" d="${shape.path}"/>${dots}<g pointer-events="none">${labels}</g>`}</svg>
+svg = `<svg viewBox="${countryViewBox}" role="img" aria-label="Карта страны ${esc(country)}">${code==='US'?renderUSPanels(shape,markerParts,labelPositions):`<g${code==='RU'?` transform="translate(0 300) scale(1 ${RU_RELIEF_Y_SCALE}) translate(0 -300)"`:''}><path class="country-shape-r352" fill-rule="evenodd" d="${shape.path}"/>${reliefMarkup(shape)}<path class="country-relief-outline" fill-rule="evenodd" d="${shape.path}"/></g>${dots}<g pointer-events="none">${labels}</g>`}</svg>
           <div class="country-city-stat-r365" hidden aria-live="polite"></div>`;
 } else {
 svg = `<svg viewBox="0 0 1000 600" role="img" aria-label="Карта страны ${esc(country)}"><rect x="90" y="80" width="820" height="440" rx="80" fill="rgba(20,58,78,.55)" stroke="#92dbff" stroke-width="4" stroke-dasharray="12 12"/></svg>`;

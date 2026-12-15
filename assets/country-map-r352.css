@@ -377,3 +377,7 @@ body.analytics-admin-page #worldMap .country-map-r352[data-code="US"] .country-u
 body.analytics-admin-page #worldMap .country-map-r352[data-code="US"] .country-city-point-r360{r:7px;stroke-width:2px!important}
 body.analytics-admin-page #worldMap .country-map-r352[data-code="US"] .country-city-halo-r360{opacity:.42!important}
 body.analytics-admin-page #worldMap .country-map-r352 .country-relief-credit{top:68px!important;right:9px!important;font-size:8px!important;opacity:.65}
+
+/* Russia: taller latitude-corrected silhouette; keep city symbols round and labels inside the map. */
+body.analytics-admin-page #worldMap .country-map-r352[data-code="RU"] .country-city-point-r360{r:7.5px;stroke-width:2.4px!important}
+body.analytics-admin-page #worldMap .country-map-r352[data-code="RU"] .country-city-halo-r360{opacity:.42!important}
