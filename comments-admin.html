@@ -74,16 +74,27 @@ manifest.rel = 'manifest'; manifest.href = '/admin-manifest.webmanifest?v=55.00-
 <link rel="stylesheet" href="/assets/landscape-cloud-r183.css?v=55.00-r185">
 <link rel="stylesheet" href="/assets/admin-carousel-smooth-r185.css?v=55.00-r185">
 <script defer src="/assets/control-cache-reset-r305.js?v=55.00-r305"></script>
+<link rel="stylesheet" href="/assets/control-compact-sections.css?v=compact-sections-20261215">
 </head>
-<body data-control-section="discussion" class="trika-standalone-page comments-admin-page control-page"><nav class="topbar control-topbar control-detail-topbar"><div class="wrap nav-shell"><a class="control-center-logo" id="controlCenterLogo" href="https://andrikmetal.com/" aria-label="Открыть главный сайт ANDRIK"><img class="logo-ok" src="/assets/control-topbar-eye-triangle.jpg?v=55.00-r129" alt=""/><img class="logo-error" src="/assets/andrik-control-red-triangle-192.png" alt=""/></a><div class="nav-links control-nav-links control-detail-nav"><a href="/admin/">⌂ Главная</a></div></div></nav>
+<body data-control-section="discussion" class="trika-standalone-page comments-admin-page control-page acs-compact"><nav class="topbar control-topbar control-detail-topbar"><div class="wrap nav-shell"><a class="control-center-logo" id="controlCenterLogo" href="https://andrikmetal.com/" aria-label="Открыть главный сайт ANDRIK"><img class="logo-ok" src="/assets/control-topbar-eye-triangle.jpg?v=55.00-r129" alt=""/><img class="logo-error" src="/assets/andrik-control-red-triangle-192.png" alt=""/></a><div class="nav-links control-nav-links control-detail-nav"><a href="/admin/">⌂ Главная</a></div></div></nav>
 <main class="admin-main"><div class="wrap">
-<header class="admin-header control-header"><span class="eyeline">Сообщество ANDRIK</span><h1>Обсуждение</h1><p>Проверенные Google-комментарии публикуются сразу, а анонимные сообщения ожидают вашего решения: разместить или удалить.</p></header>
+<header class="admin-header control-header acs-header"><div class="acs-brand">ANDRIK CONTROL</div><h1>Обсуждение</h1><p>Комментарии · модерация · уведомления</p></header>
 <section class="admin-auth-strip" id="adminAuthStrip"><span class="admin-auth-dot"></span><strong id="adminAuthText">Проверяем доступ…</strong><a href="/service-admin.html">Служебное</a></section>
-<section class="admin-control-grid admin-main-control-grid control-broadcast-top" aria-label="Уведомление всем подписчикам">
-<article class="admin-control-card admin-control-card-wide admin-push-composer"><div class="admin-card-title-row"><div><h2>Уведомление всем подписчикам</h2><p>Сначала проверьте предпросмотр или отправьте тест только на телефон владельца.</p></div><button class="btn" id="adminPushFillLatest" type="button">Взять последнее видео</button></div><label>Заголовок<input id="adminPushTitle" maxlength="80" value="ANDRIK"/></label><label>Сообщение<textarea id="adminPushMessage" maxlength="240" placeholder="Напишите текст уведомления"></textarea><small class="push-char-counter" id="adminPushMessageCount">0 / 240</small></label><label>Ссылка<input id="adminPushUrl" maxlength="500" value="https://andrikmetal.com/"/></label><div class="push-preview" aria-live="polite"><span class="eyeline">Предпросмотр</span><strong id="adminPushPreviewTitle">ANDRIK</strong><p id="adminPushPreviewMessage">Здесь появится текст уведомления.</p><small id="adminPushPreviewUrl">https://andrikmetal.com/</small></div><div class="admin-actions push-compose-actions"><button class="btn" id="adminPushTestFromBroadcast" type="button">Тест на мой телефон</button><button class="btn btn-primary" id="adminPushSendAll" type="button">Отправить всем</button></div><div class="admin-push-status" id="adminPushBroadcastStatus"></div></article>
+<div class="admin-section-label" id="controlCommunity"><span>Обсуждение сообщества</span></div><section aria-label="Статистика сообщества" class="admin-stats" id="commentsAdminStats"><article class="admin-stat-card"><span>📝</span><strong>0</strong><small>Всего</small></article><article class="admin-stat-card"><span>⏳</span><strong>0</strong><small>Ожидают</small></article><article class="admin-stat-card"><span>✅</span><strong>0</strong><small>Опубликовано</small></article><article class="admin-stat-card"><span>❤️</span><strong>0</strong><small>Лайков</small></article></section>
+<section class="admin-toolbar admin-community-toolbar admin-toolbar-clean">
+<label>Раздел<select id="commentsAdminStatus"><option value="pending">Ожидают решения</option><option value="approved">Опубликованы</option><option value="rejected">Отклонены</option></select></label>
+<label>Поиск<input id="commentsAdminSearch" placeholder="Имя, сообщение, песня или ответ" type="search"/></label>
+<label>Песня или раздел<select id="commentsAdminSong"><option value="">Все песни и разделы</option></select></label>
+<label class="admin-reports-filter"><input id="commentsAdminReportsOnly" type="checkbox"/> Только жалобы</label>
+<button class="btn btn-primary" id="commentsAdminReload" type="button">Обновить</button><span class="admin-status" id="commentsAdminMessage"></span>
 </section>
+<section aria-label="Список отзывов" class="admin-list" id="commentsAdminList"><div class="admin-empty">Загружаем отзывы…</div></section>
+<details class="acs-fold" id="acs-broadcast"><summary><span class="acs-copy"><strong>Рассылка подписчикам</strong><small>Предпросмотр, тест и отправка</small></span><i class="acs-chevron" aria-hidden="true"></i></summary><div class="acs-body"><section class="admin-control-grid admin-main-control-grid control-broadcast-top" aria-label="Уведомление всем подписчикам">
+<article class="admin-control-card admin-control-card-wide admin-push-composer"><div class="admin-card-title-row"><div><h2>Рассылка</h2><p>Сначала проверьте предпросмотр или отправьте тест только на телефон владельца.</p></div><button class="btn" id="adminPushFillLatest" type="button">Последнее видео</button></div><label>Заголовок<input id="adminPushTitle" maxlength="80" value="ANDRIK"/></label><label>Сообщение<textarea id="adminPushMessage" maxlength="240" placeholder="Напишите текст уведомления"></textarea><small class="push-char-counter" id="adminPushMessageCount">0 / 240</small></label><label>Ссылка<input id="adminPushUrl" maxlength="500" value="https://andrikmetal.com/"/></label><div class="push-preview" aria-live="polite"><span class="eyeline">Предпросмотр</span><strong id="adminPushPreviewTitle">ANDRIK</strong><p id="adminPushPreviewMessage">Здесь появится текст уведомления.</p><small id="adminPushPreviewUrl">https://andrikmetal.com/</small></div><div class="admin-actions push-compose-actions"><button class="btn" id="adminPushTestFromBroadcast" type="button">Тест на телефон</button><button class="btn btn-primary" id="adminPushSendAll" type="button">Отправить всем</button></div><div class="admin-push-status" id="adminPushBroadcastStatus"></div></article>
+</section>
+</div></details>
 <input hidden id="commentsAdminKey" type="password"/><input hidden id="commentsAdminRemember" type="checkbox"/><button hidden id="commentsAdminForget" type="button"></button><button hidden id="commentsAdminLoad" type="button"></button><button hidden id="adminInstallButton" type="button"></button>
-<section class="control-overview" aria-label="Панель проекта ANDRIK">
+<details class="acs-fold" id="acs-overview"><summary><span class="acs-copy"><strong>Сводка проекта</strong><small>Показатели и резервная копия</small></span><i class="acs-chevron" aria-hidden="true"></i></summary><div class="acs-body"><section class="control-overview" aria-label="Панель проекта ANDRIK">
   <div class="admin-card-title-row control-overview-heading">
     <div><span class="eyeline">Весь проект в одном месте</span><h2>Панель ANDRIK</h2><p>Музыка, тексты, отзывы, релизы, уведомления и резервные копии.</p></div>
     <button class="btn" id="controlDashboardRefresh" type="button">Обновить всё</button>
@@ -96,7 +107,8 @@ manifest.rel = 'manifest'; manifest.href = '/admin-manifest.webmanifest?v=55.00-
   <div class="admin-push-status" id="controlDashboardMessage"></div>
 </section>
 
-<section class="admin-control-card control-backup-center-card" aria-label="Резервные копии базы">
+</div></details>
+<details class="acs-fold" id="acs-backups"><summary><span class="acs-copy"><strong>Резервные копии</strong><small>Архивы и восстановление</small></span><i class="acs-chevron" aria-hidden="true"></i></summary><div class="acs-body"><section class="admin-control-card control-backup-center-card" aria-label="Резервные копии базы">
   <div class="admin-card-title-row"><div><span class="eyeline">Защита базы ANDRIK</span><h2>Резервные копии</h2><p>Список архивов из R2. Можно скачать любую копию или безопасно восстановить базу после предварительной проверки.</p></div><span class="admin-history-count" id="controlBackupHistoryCount">0 копий</span></div>
   <details class="andrik-spoiler admin-block-spoiler" id="controlBackupSpoiler">
     <summary>Резервные копии и восстановление</summary>
@@ -112,6 +124,7 @@ manifest.rel = 'manifest'; manifest.href = '/admin-manifest.webmanifest?v=55.00-
     </div>
   </details>
 </section>
+</div></details>
 <section class="admin-control-card control-release-history-card andrik-history-spoiler-r387" aria-label="История релизов" id="controlReleaseHistorySpoiler">
   <button class="andrik-history-summary-r387" id="controlReleaseHistoryToggle" type="button" aria-expanded="false" aria-controls="controlReleaseHistoryPanel">
     <span class="andrik-history-summary-copy-r387"><strong>История релизов</strong><small>Заполняется автоматически после публикации текста или релизного push.</small></span>
@@ -119,15 +132,6 @@ manifest.rel = 'manifest'; manifest.href = '/admin-manifest.webmanifest?v=55.00-
   </button>
   <div class="andrik-history-body-r387" id="controlReleaseHistoryPanel" hidden><div class="control-release-history" id="controlReleaseHistory"><div class="admin-empty">Загружаем релизы…</div></div></div>
 </section>
-<div class="admin-section-label" id="controlCommunity"><span>Обсуждение сообщества</span></div><section aria-label="Статистика сообщества" class="admin-stats" id="commentsAdminStats"><article class="admin-stat-card"><span>📝</span><strong>0</strong><small>Всего</small></article><article class="admin-stat-card"><span>⏳</span><strong>0</strong><small>Ожидают решения</small></article><article class="admin-stat-card"><span>✅</span><strong>0</strong><small>Опубликовано</small></article><article class="admin-stat-card"><span>❤️</span><strong>0</strong><small>Лайков</small></article></section>
-<section class="admin-toolbar admin-community-toolbar admin-toolbar-clean">
-<label>Раздел<select id="commentsAdminStatus"><option value="pending">Ожидают решения</option><option value="approved">Опубликованы</option><option value="rejected">Отклонены</option></select></label>
-<label>Поиск в обсуждении<input id="commentsAdminSearch" placeholder="Имя, сообщение, песня или ответ" type="search"/></label>
-<label>Песня или раздел<select id="commentsAdminSong"><option value="">Все песни и разделы</option></select></label>
-<label class="admin-reports-filter"><input id="commentsAdminReportsOnly" type="checkbox"/> Только отзывы с жалобами</label>
-<button class="btn btn-primary" id="commentsAdminReload" type="button">Обновить</button><span class="admin-status" id="commentsAdminMessage"></span>
-</section>
-<section aria-label="Список отзывов" class="admin-list" id="commentsAdminList"><div class="admin-empty">Загружаем отзывы…</div></section>
 <section class="admin-control-grid admin-main-control-grid" id="controlNotifications" aria-label="Уведомления">
 <article class="admin-control-card admin-release-monitor-card"><div class="admin-card-title-row"><div><h2>Автоматические релизы YouTube</h2><p>Проверка канала каждые 15 минут. Ручная проверка перенесена в «Служебное».</p></div><span class="automation-health is-never" id="adminAutomationHealth">Не проверялось</span></div><div class="automation-summary"><div><small>Последняя проверка</small><strong id="adminAutomationLast">—</strong></div><div><small>Следующая ожидается</small><strong id="adminAutomationNext">—</strong></div><div><small>Источник</small><strong id="adminAutomationMode">—</strong></div></div><div class="admin-actions"><button class="btn" id="adminPushHistoryRefresh" type="button">Обновить историю</button></div><div class="admin-push-status" id="adminPlaylistStatus"></div></article>
 <section class="admin-control-card admin-control-card-wide admin-push-history-card andrik-history-spoiler-r387" id="adminPushHistorySpoiler">

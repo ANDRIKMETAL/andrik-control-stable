@@ -1,0 +1,80 @@
+
+/* ANDRIK compact sections; scoped presentation only. */
+body.control-home-page.control-menu-visible .control-menu-page .control-home-menu-card:is(.is-service,.is-releases,.is-discussion){position:relative;isolation:isolate;overflow:hidden;border:1px solid var(--ac-edge)!important;background:linear-gradient(112deg,var(--ac-bg),#09121b 68%,var(--ac-bg))!important;box-shadow:inset 0 0 14px var(--ac-glow),0 0 10px var(--ac-glow)!important}
+body.control-home-page .control-home-menu-card.is-service{--ac-edge:#4ac3e0;--ac-bg:#102936;--ac-glow:#45cbea24;--ac-accent:#92e5fa;--ac-art:repeating-linear-gradient(133deg,transparent 0 17px,#76ddfa19 18px 19px,transparent 20px 34px)}
+body.control-home-page .control-home-menu-card.is-releases{--ac-edge:#b861bc;--ac-bg:#2b1735;--ac-glow:#dc69df25;--ac-accent:#e8a9ee;--ac-art:radial-gradient(circle,#e6a4ed70 1px,transparent 1.6px)}
+body.control-home-page .control-home-menu-card.is-discussion{--ac-edge:#6b83e5;--ac-bg:#172140;--ac-glow:#688dff25;--ac-accent:#bbc9ff;--ac-art:radial-gradient(ellipse at 75% 115%,#637bff36 0 39%,transparent 40%),radial-gradient(ellipse at 95% 115%,#647bff24 0 64%,transparent 65%)}
+body.control-home-page.control-menu-visible .control-menu-page .control-home-menu-card:is(.is-service,.is-releases,.is-discussion)::after{content:"";position:absolute;inset:0 0 0 52%;z-index:-1;background:var(--ac-art);mask-image:linear-gradient(90deg,transparent,#000);pointer-events:none;opacity:.7}
+body.control-home-page .control-home-menu-card.is-releases::after{background-size:9px 9px!important;mask-image:linear-gradient(90deg,transparent,#000 70%,transparent)}
+body.control-home-page.control-menu-visible .control-menu-page .control-home-menu-card:is(.is-service,.is-releases,.is-discussion)>span{border:1px solid var(--ac-edge)!important;background:radial-gradient(circle at 30% 20%,var(--ac-glow),#0b1420)!important;box-shadow:0 0 9px var(--ac-glow),inset 0 0 7px var(--ac-glow)!important;color:var(--ac-accent)}
+body.control-home-page.control-menu-visible .control-menu-page .control-home-menu-card:is(.is-service,.is-releases,.is-discussion) small{color:var(--ac-accent)!important}
+body.acs-compact{--ac-border:#2a3b4e;--ac-panel:#0d1823;--ac-text:#b5c5d6;--ac-accent:#86d9ec}
+body.acs-compact[data-control-section="releases"]{--ac-accent:#e1a9ed}
+body.acs-compact[data-control-section="discussion"]{--ac-accent:#a8bcff}
+body.acs-compact .admin-main>.wrap{max-width:780px;padding:12px 12px 42px!important;min-width:0}
+body.acs-compact .acs-header{padding:3px 1px 9px!important;margin:0!important;text-align:left!important}
+.acs-brand{font:800 10px/1.2 system-ui;letter-spacing:.14em;color:var(--ac-accent)}
+body.acs-compact .acs-header h1{font-family:inherit!important;font-size:26px!important;line-height:1.15!important;letter-spacing:-.03em!important;margin:3px 0!important;text-align:left!important}
+body.acs-compact .acs-header p{margin:4px 0 0!important;font-size:11px!important;text-align:left!important;line-height:1.3!important;color:var(--ac-text)}
+body.acs-compact .admin-auth-strip{margin:5px 0 8px!important;padding:7px 9px!important;border-radius:10px!important;font-size:11px!important;gap:6px!important}
+body.acs-compact .acs-fold{grid-column:1/-1;min-width:0;margin:6px 0!important;border:1px solid var(--ac-border);background:var(--ac-panel);border-radius:13px;overflow:hidden;box-shadow:none}
+body.acs-compact .acs-fold>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;min-height:48px;cursor:pointer;background:linear-gradient(115deg,#162536,#0e1823)}
+.acs-fold>summary::-webkit-details-marker{display:none}.acs-fold>summary:focus-visible{outline:2px solid var(--ac-accent);outline-offset:-2px}
+.acs-copy{display:grid;gap:3px;min-width:0}.acs-copy strong{font:750 14px/1.25 system-ui;color:#eef6ff}.acs-copy small{font:500 11px/1.2 system-ui;color:var(--ac-text)}
+.acs-chevron{flex:none;width:8px;height:8px;margin:0 3px 3px;border:solid var(--ac-accent);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.acs-fold[open]>summary .acs-chevron{transform:rotate(225deg);margin:3px 3px 0}.acs-fold[open]>summary{border-bottom:1px solid var(--ac-border)}
+.acs-body{padding:8px;min-width:0}.acs-fold:not([open])>.acs-body{display:none!important}
+body.acs-compact .admin-control-grid{gap:7px!important;margin:7px 0!important;grid-template-columns:minmax(0,1fr)!important}
+body.acs-compact :is(.admin-control-card,.bulk-lyrics-card,.control-overview,.lyrics-setup-card,.lyrics-editor-card,.lyrics-preview-card,.lyrics-preflight,.admin-list-section,.lyrics-save-bar){min-width:0!important;min-height:0!important;margin:6px 0!important;padding:10px!important;border-radius:12px!important;border-color:var(--ac-border)!important;box-shadow:none!important}
+body.acs-compact .acs-body>:is(.admin-control-card,.bulk-lyrics-card,.control-overview){margin:0!important;padding:3px!important;border:0!important;background:transparent!important}
+body.acs-compact .admin-card-title-row{display:flex!important;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:7px!important;margin:0 0 7px!important;min-width:0}
+body.acs-compact :is(.admin-card-title-row,.admin-control-card,.bulk-lyrics-card,.ev-head,.control-overview) h2{font-size:16px!important;line-height:1.25!important;margin:0 0 3px!important}
+body.acs-compact :is(.admin-card-title-row,.admin-control-card,.bulk-lyrics-card) p,body.acs-compact :is(.lyrics-sync-help,.service-youtube-oauth-note){font-size:11px!important;line-height:1.4!important;margin:4px 0!important;overflow-wrap:anywhere}
+body.acs-compact .admin-card-title-row .eyeline,body.acs-compact .ev-eye,body.acs-compact .control-version-footer{display:none!important}
+body.acs-compact .admin-main :is(.btn,.ev-pick,.ev-go,.release-type-btn-r1162){font-size:12px!important;font-weight:700!important;min-height:44px!important;padding:8px 10px!important;border-radius:9px!important;line-height:1.25!important;white-space:normal!important;overflow-wrap:anywhere}
+body.acs-compact .admin-main .btn:not(.btn-danger):not(.admin-danger):not(.btn-warning):not(.btn-primary){background:#172536!important;border-color:#344b62!important;color:#e3edf8!important}
+body.acs-compact .admin-main .btn-primary:not(.btn-danger):not(.admin-danger):not(.btn-warning):not(#adminPushSendAll):not(#lyricsPublishRelease){background:var(--ac-accent)!important;color:#101822!important;border-color:transparent!important}
+body.acs-compact .admin-main .btn:disabled{opacity:.55!important;cursor:not-allowed!important}
+body.acs-compact .admin-main :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]),select,textarea){font-size:14px!important;padding:8px 9px!important;border-radius:9px!important;min-width:0;max-width:100%;box-sizing:border-box}
+body.acs-compact .admin-main :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]),select){min-height:44px}
+body.acs-compact .admin-main textarea{min-height:84px}
+body.acs-compact .admin-main [hidden]{display:none!important}
+body.acs-compact .admin-main label{font-size:12px!important;line-height:1.35!important}
+body.acs-compact :is(.admin-actions,.service-youtube-oauth-actions,.service-search-console-actions,.ev-actions){gap:6px!important;margin:7px 0!important;min-width:0}
+body.acs-compact :is(.admin-push-status,.admin-status,.service-access-state,.system-overall,.mp3-r2-badge,.ev-state){font-size:11px!important;line-height:1.3!important;overflow-wrap:anywhere;white-space:normal!important}
+body.acs-compact .service-system-grid{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:5px!important}
+body.acs-compact .service-system-grid>*{min-width:0;padding:8px!important;border-radius:9px!important}
+body.acs-compact .service-system-grid :is(strong,b){font-size:12px!important;overflow-wrap:anywhere}
+body.acs-compact .service-system-grid :is(small,p){font-size:10px!important;line-height:1.3!important}
+body.acs-compact .control-system-actions{display:flex!important;flex-wrap:wrap;gap:5px!important;align-items:center}
+body.acs-compact :is(.youtube-events-kpis,.automation-summary){gap:5px!important}
+body.acs-compact .youtube-events-kpi{padding:7px!important;min-width:0}
+body.acs-compact .youtube-events-kpi strong{font-size:18px!important}
+body.acs-compact .youtube-events-kpi span{font-size:10px!important;overflow-wrap:anywhere}
+body.acs-compact .admin-section-label{margin:8px 1px 5px!important;font-size:12px!important}
+body.acs-compact .admin-stats{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:5px!important;margin:6px 0!important}
+body.acs-compact .admin-stat-card{padding:7px 3px!important;min-width:0!important;min-height:0!important;border-radius:10px!important}
+body.acs-compact .admin-stat-card>span{font-size:13px!important}
+body.acs-compact .admin-stat-card strong{font-size:19px!important;line-height:1.15!important}
+body.acs-compact .admin-stat-card small{font-size:10px!important;line-height:1.2!important;overflow-wrap:anywhere}
+body.acs-compact .admin-community-toolbar{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:6px!important;padding:9px!important;margin:6px 0!important;border-radius:12px!important}
+body.acs-compact .admin-community-toolbar label:has(#commentsAdminSearch),body.acs-compact .admin-community-toolbar .admin-status{grid-column:1/-1}
+body.acs-compact .admin-community-toolbar>*{min-width:0}
+body.acs-compact #commentsAdminList .admin-card{padding:10px!important;border-radius:11px!important;margin:6px 0!important}
+body.acs-compact .admin-list{gap:6px!important}
+body.acs-compact .control-overview-grid{gap:5px!important}
+body.acs-compact .control-overview-grid>*{padding:7px!important;min-width:0}
+body.acs-compact .push-preview{padding:9px!important;border-radius:10px!important;margin:6px 0!important}
+body.acs-compact .andrik-history-summary-r387{padding:9px!important;min-height:44px!important;gap:7px!important}
+body.acs-compact .andrik-history-summary-copy-r387 strong{font-size:14px!important}
+body.acs-compact .andrik-history-summary-copy-r387 small{font-size:10px!important}
+body.acs-compact .lyrics-workspace{gap:7px!important;margin:0!important}
+body.acs-compact :is(.single-r2-grid-r560,.admin-editor-grid,.single-r2-mini-actions-r560){gap:7px!important}
+body.acs-compact .bulk-lyrics-drop{min-height:54px!important;padding:8px!important;border-radius:10px!important}
+body.acs-compact .bulk-lyrics-drop strong{font-size:13px!important}
+body.acs-compact .bulk-lyrics-drop small{font-size:11px!important}
+body.acs-compact #mp3TagEditorDetails>summary{padding:7px!important;min-height:44px!important;font-size:14px!important}
+body.acs-compact .lyrics-editor-card textarea{min-height:150px}
+body.acs-compact .lyrics-preview-card .lyrics-youtube-preview{min-height:130px}
+body.acs-compact .lyrics-save-bar{position:static!important}
+@media(max-width:350px){body.acs-compact .admin-main>.wrap{padding-inline:7px!important}body.acs-compact .service-system-grid{grid-template-columns:1fr!important}body.acs-compact .admin-stats{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
