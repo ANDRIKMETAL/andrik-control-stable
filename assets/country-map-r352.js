@@ -103,6 +103,23 @@ return [ox + (lon-minx)*scale, 600 - (oy + (lat-miny)*scale)];
 }
 
 const cityGeoCache=new Map(),cityGeoPending=new Set();
+// Match only actual saved history rows; coordinates describe city centres, never visitors.
+const ruCityCentres={
+ 'москва':[55.7522,37.6156], 'кемерово':[55.3542,86.1043], 'ульяновск':[54.3282,48.3866],
+ 'оренбург':[51.7671,55.0988], 'владивосток':[43.1056,131.8735],
+ 'санкт-петербург':[59.9386,30.3141], 'тверь':[56.86,35.89]
+};
+function mergeRussianHistory(points,rows){
+ const normalize=name=>String(window.AndrikCityRu?.localize(name)||name||'').trim().toLowerCase();
+ const seen=new Set(points.map(p=>normalize(p.city)));
+ const out=points.slice();
+ for(const r of rows||[]){
+  const key=normalize(r.city), geo=ruCityCentres[key],value=Number(r.opens||0);
+  if(!geo||seen.has(key)||!Number.isFinite(value)||value<=0)continue;
+  seen.add(key);out.push({city:r.city,region:r.region||'',lat:geo[0],lon:geo[1],value,reference:true,coordinateSource:'public-city-centre'});
+ }
+ return out;
+}
 function cityGeoFallback(code,layer){
   if(!['all','site','technical','music'].includes(layer))return null;
   const k=code+'|'+layer, cached=cityGeoCache.get(k);
@@ -111,10 +128,16 @@ function cityGeoFallback(code,layer){
     cityGeoPending.add(k);
     const headers={accept:'application/json'};
     try{const key=localStorage.getItem('andrik-comments-admin-key-persistent')||sessionStorage.getItem('andrik-comments-admin-key')||'';if(key&&key!=='__ANDRIK_OWNER_SESSION__')headers.authorization='Bearer '+key}catch(_){}
-    fetch('/api/control/country-city-history?'+new URLSearchParams({country:code,map:'1',layer}),{credentials:'include',cache:'no-store',headers})
-    .then(async r=>{const d=await r.json();if(!r.ok||!d.ok)throw Error('city geography');return d})
-    .then(d=>cityGeoCache.set(k,{at:Date.now(),points:Array.isArray(d.points)?d.points:[],period:d.period||'30d'}))
-    .catch(()=>cityGeoCache.set(k,{at:Date.now(),points:[],error:true}))
+    const load=async params=>{const r=await fetch('/api/control/country-city-history?'+new URLSearchParams(params),{credentials:'include',cache:'no-store',headers});const d=await r.json();if(!r.ok||!d.ok)throw Error('city geography');return d};
+    const normal=load({country:code,map:'1',layer});
+    const history=code==='RU'&&layer==='all'?load({country:code,mode:'all',traffic:'all'}):Promise.resolve(null);
+    Promise.allSettled([normal,history]).then(([a,b])=>{
+      const d=a.status==='fulfilled'?a.value:null;
+      const historic=b.status==='fulfilled'?b.value:null;
+      let points=Array.isArray(d?.points)?d.points:[];
+      if(historic)points=mergeRussianHistory(points,historic.rows);
+      cityGeoCache.set(k,{at:Date.now(),points,period:d?.period||'30d',error:!d&&!historic});
+    }).catch(()=>cityGeoCache.set(k,{at:Date.now(),points:[],error:true}))
     .finally(()=>{cityGeoPending.delete(k);if(isDeep()&&selectedCode()===code&&(activeLayer()===layer||layer==='all'))requestAnimationFrame(renderCountryMap)});
   }
   return cached||null;
