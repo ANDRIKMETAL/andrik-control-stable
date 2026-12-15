@@ -1,0 +1,84 @@
+name: ANDRIK country rendering regression test
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/map-country-render-check.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install browser test runner
+        run: |
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
+      - name: Test world to country DOM and visibility
+        run: |
+          node <<'JS'
+          const {chromium}=require('playwright');
+          const fs=require('fs'),assert=require('assert/strict');
+          (async()=>{
+            const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+            try{
+              const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});
+              const errors=[];page.on('pageerror',e=>errors.push(e.message));
+              await page.route('http://andrik.test/**',async route=>{
+                const u=new URL(route.request().url());
+                if(u.pathname==='/api/control/country-city-history')return route.fulfill({json:{ok:true,points:[],rows:[]}});
+                if(u.pathname.startsWith('/api/map-relief-v1/'))return route.fulfill({status:503,body:'test fallback'});
+                if(u.pathname.startsWith('/assets/')&&fs.existsSync('.'+u.pathname))return route.fulfill({path:'.'+u.pathname});
+                return route.fulfill({contentType:'text/html',body:'<!doctype html><body class="analytics-admin-page analytics-v54-46-page"><main class="analytics-map-pane"><div id="worldMap" style="position:relative;width:360px;height:290px"><div class="world-map-canvas"><div class="world-map-stage" style="position:relative;width:360px;height:290px"><img alt="world"></div></div></div><div id="worldCountries"><button data-code="UA" class="world-country-button is-selected">Украина</button></div><span id="worldMapTotalValue"></span><span id="worldMapPeriodR246"></span></main></body>'});
+              });
+              await page.route('https://gibs.earthdata.nasa.gov/**',r=>r.abort());
+              await page.goto('http://andrik.test/');
+              await page.addStyleTag({path:'assets/country-map-r352.css'});
+              const html=fs.readFileSync('analytics-admin.html','utf8');
+              for(const id of ['andrik-smooth-country-20261215','andrik-country-render-fix-v3']){
+                const start=html.indexOf('<style id="'+id+'">');assert(start>=0);
+                await page.addStyleTag({content:html.slice(html.indexOf('>',start)+1,html.indexOf('</style>',start))});
+              }
+              await page.evaluate(()=>{
+                window.country='Украина';window.deep=false;
+                window.__andrikWorldMapRuntime={getSelection:()=>window.country,isDeep:()=>window.deep,translateCountry:v=>v,resolveCountryCode:v=>v};
+                window.__andrikEcosystemActiveLayer='youtube';
+                window.andrikEcosystemMap={state:()=>({youtube:{rows:[],points:[]}})};
+                window.selectCountry=(code,name)=>{
+                  window.country=name;window.deep=true;
+                  document.querySelector('#worldCountries button').dataset.code=code;
+                  document.body.classList.add('is-country-deep-active');
+                  document.getElementById('worldMap').dataset.countryDeep='true';
+                  window.dispatchEvent(new CustomEvent('andrik:country-deep-changed',{detail:{active:true,country:name}}));
+                };
+              });
+              await page.addScriptTag({path:'assets/country-shapes-r341.js'});
+              await page.addScriptTag({path:'assets/country-city-ru-20261215.js'});
+              await page.addScriptTag({path:'assets/country-map-r352.js'});
+              for(const [code,name] of [['UA','Украина'],['RU','Россия'],['US','США']]){
+                await page.evaluate(([c,n])=>window.selectCountry(c,n),[code,name]);
+                await page.locator('.country-map-r352[data-code="'+code+'"][data-ready="true"] svg .country-relief-outline').first().waitFor({state:'visible',timeout:5000});
+                const visible=await page.locator('.country-map-r352').evaluate(el=>({display:getComputedStyle(el).display,visibility:getComputedStyle(el).visibility,svg:!!el.querySelector('svg'),width:el.getBoundingClientRect().width}));
+                assert.equal(visible.display,'block');assert.equal(visible.visibility,'visible');assert(visible.svg&&visible.width>0);
+                assert.equal(await page.locator('#worldMap .world-map-stage>img').evaluate(el=>getComputedStyle(el).visibility),'hidden');
+                console.log('COUNTRY_VISIBLE',code);
+              }
+              await page.evaluate(()=>{
+                const stage=document.querySelector('.world-map-stage');
+                const fresh=document.createElement('div');fresh.className='world-map-stage';fresh.style.cssText='position:relative;width:360px;height:290px';
+                fresh.innerHTML='<img alt="world">';stage.replaceWith(fresh);
+              });
+              await page.locator('.country-map-r352[data-code="US"][data-ready="true"] svg').waitFor({state:'visible',timeout:5000});
+              console.log('REFRESH_RECOVERY_OK');
+              await page.evaluate(()=>{
+                window.deep=false;window.country='';document.body.classList.remove('is-country-deep-active');delete document.getElementById('worldMap').dataset.countryDeep;
+                window.dispatchEvent(new CustomEvent('andrik:country-deep-changed',{detail:{active:false}}));
+              });
+              await page.locator('.country-map-r352').waitFor({state:'hidden',timeout:5000});
+              assert.equal(await page.locator('#worldMap .world-map-stage>img').evaluate(el=>getComputedStyle(el).visibility),'visible');
+              assert.deepEqual(errors,[]);
+              console.log('WORLD_RETURN_OK');
+            }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
