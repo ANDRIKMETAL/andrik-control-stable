@@ -8,24 +8,103 @@ const sphere=document.getElementById('adminHubGlobeSphereR418');
 const texture=document.getElementById('adminHubGlobeTextureR418');
 const dot=document.getElementById('adminHubGlobeDotR418');
 if(globe&&sphere&&texture&&dot){
-const SK_LAT=48.67,SK_LON=19.70,REVOLUTION_MS=20000;
-const started=performance.now();let raf=0,last=0;
-const mod=(v,m)=>((v%m)+m)%m;
-const draw=now=>{
-raf=0;if(document.hidden)return;
-if(now-last<32){raf=requestAnimationFrame(draw);return}last=now;
-const w=Math.max(1,sphere.clientWidth),h=Math.max(1,sphere.clientHeight),mapW=w*2;
-const phase=((now-started)%REVOLUTION_MS)/REVOLUTION_MS;
-const xMap=((SK_LON+180)/360)*mapW,yMap=((90-SK_LAT)/180)*h;
-const offset=(w*.62-xMap)-phase*mapW;
-texture.style.backgroundPosition=`${offset}px 50%`;
-const x=mod(xMap+offset,mapW),visible=x>=0&&x<=w;
-dot.style.opacity=visible?'1':'0';
-if(visible){const flat=(x/w)*2-1,curved=.5+.5*Math.sin(flat*Math.PI/2);dot.style.left=`${(curved*w).toFixed(2)}px`;dot.style.top=`${yMap.toFixed(2)}px`;}
-raf=requestAnimationFrame(draw);
-};
-const resume=()=>{if(document.hidden){if(raf)cancelAnimationFrame(raf);raf=0;return}if(!raf)raf=requestAnimationFrame(draw)};
-document.addEventListener('visibilitychange',resume,{passive:true});resume();
+  // The sphere and SK marker share the same orthographic projection and rotation angle.
+  // Earth image: three.js r160 examples/textures/planets/earth_atmos_2048.jpg.
+  const RAD=Math.PI/180,TAU=2*Math.PI,SK_LAT=48.67*RAD,SK_LON=19.70*RAD;
+  const TILT=18*RAD,ct=Math.cos(TILT),st=Math.sin(TILT),REVOLUTION_MS=26000;
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  const started=performance.now();
+  const canvas=document.createElement('canvas');canvas.className='andrik-earth-canvas';
+  canvas.setAttribute('aria-hidden','true');
+  const ctx=canvas.getContext('2d',{alpha:true});
+  let raf=0,last=0,source=null,sw=0,sh=0,mesh=null,frame=null,n=0;
+  let active=page&&document.body.classList.contains('control-menu-visible');
+  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  const wrap=v=>((v%1)+1)%1;
+  dot.style.opacity='0';
+  const buildMesh=size=>{
+    n=size;canvas.width=n;canvas.height=n;frame=ctx.createImageData(n,n);
+    const entries=[];
+    for(let py=0;py<n;py++)for(let px=0;px<n;px++){
+      const x=2*(px+.5)/n-1,y=1-2*(py+.5)/n,r2=x*x+y*y;
+      if(r2>=1)continue;
+      const z=Math.sqrt(1-r2);
+      const lat=Math.asin(clamp(y*ct+z*st,-1,1));
+      const lon=Math.atan2(x,z*ct-y*st);
+      const sy=clamp((.5-lat/Math.PI)*(sh-1),0,sh-1);
+      const y0=Math.floor(sy),y1=Math.min(sh-1,y0+1),fy=sy-y0;
+      const daylight=.49+.67*Math.max(0,-.36*x+.46*y+.81*z);
+      const rim=Math.pow(1-z,3)*.65;
+      entries.push((py*n+px)*4,lon/TAU+.5,y0*sw*4,y1*sw*4,fy,daylight,rim,clamp((1-Math.sqrt(r2))*n*.5,0,1)*255);
+    }
+    mesh=new Float32Array(entries);
+  };
+  const paint=center=>{
+    const dst=frame.data,m=mesh,shift=center/TAU;
+    for(let i=0;i<m.length;i+=8){
+      const o=m[i],u=wrap(m[i+1]+shift)*sw;
+      const x0=Math.floor(u),x1=(x0+1)%sw,fx=u-x0,fy=m[i+4];
+      const a=m[i+2]+4*x0,b=m[i+2]+4*x1,c=m[i+3]+4*x0,d=m[i+3]+4*x1;
+      const light=m[i+5],rim=m[i+6];
+      for(let k=0;k<3;k++){
+        const top=source[a+k]*(1-fx)+source[b+k]*fx;
+        const bottom=source[c+k]*(1-fx)+source[d+k]*fx;
+        const raw=top*(1-fy)+bottom*fy;
+        // A restrained cool atmosphere, preserving natural terrain and ocean detail.
+        dst[o+k]=raw*light+rim*(k===0?16:k===1?101:155)+(k===0?0:k===1?5:9);
+      }
+      dst[o+3]=m[i+7];
+    }
+    ctx.putImageData(frame,0,0);
+  };
+  const marker=(center,w,h)=>{
+    const dl=SK_LON-center,cl=Math.cos(SK_LAT),sl=Math.sin(SK_LAT);
+    const x=cl*Math.sin(dl),y=sl*ct-cl*Math.cos(dl)*st;
+    const z=sl*st+cl*Math.cos(dl)*ct;
+    dot.style.opacity=z>.025?String(clamp(z/.16,0,1)):'0';
+    if(z>.025){
+      dot.style.left=((x+1)*w/2).toFixed(2)+'px';
+      dot.style.top=((1-y)*h/2).toFixed(2)+'px';
+      dot.classList.toggle('earth-label-left',x>.48);
+    }
+  };
+  const draw=now=>{
+    raf=0;if(document.hidden||!active||!source||!ctx)return;
+    const w=sphere.clientWidth,h=sphere.clientHeight;
+    if(w<2||h<2){raf=requestAnimationFrame(draw);return}
+    const size=Math.round(clamp(Math.min(w,h)*Math.min(devicePixelRatio||1,2),128,320));
+    const resized=size!==n;
+    if(resized)buildMesh(size);
+    if(resized||now-last>=42||!sphere.classList.contains('earth-render-ready')){
+      last=now;
+      const center=12*RAD+(reduced.matches?0:((now-started)%REVOLUTION_MS)/REVOLUTION_MS*TAU);
+      paint(center);marker(center,w,h);
+      if(!canvas.isConnected)texture.append(canvas);
+      sphere.classList.add('earth-render-ready');
+    }
+    if(!reduced.matches)raf=requestAnimationFrame(draw);
+  };
+  const resume=()=>{
+    active=Boolean(page&&document.body.classList.contains('control-menu-visible'));
+    if(document.hidden||!active||!source){if(raf)cancelAnimationFrame(raf);raf=0;return}
+    if(!raf)raf=requestAnimationFrame(draw);
+  };
+  const img=new Image();
+  img.onload=()=>{
+    if(!ctx)return;
+    try{
+      const map=document.createElement('canvas');sw=img.naturalWidth;sh=img.naturalHeight;
+      map.width=sw;map.height=sh;
+      const mc=map.getContext('2d',{willReadFrequently:true});mc.drawImage(img,0,0);
+      source=mc.getImageData(0,0,sw,sh).data;resume();
+    }catch(_){dot.style.opacity='0'}
+  };
+  img.src='/assets/andrik-earth-atmos-2048-20261215.jpg';
+  document.addEventListener('visibilitychange',resume,{passive:true});
+  new MutationObserver(resume).observe(document.body,{attributes:true,attributeFilter:['class']});
+  if('ResizeObserver'in window)new ResizeObserver(resume).observe(sphere);
+  reduced.addEventListener?.('change',resume);
+  window.addEventListener('pageshow',resume,{passive:true});
 }
 if(!page)return;
 const sideUrls={google:'/analytics-admin.html?page=google&source=admin-hub-swipe&v=55.00-r420',youtube:'/youtube-admin.html?source=admin-hub-swipe&v=55.00-r680'};

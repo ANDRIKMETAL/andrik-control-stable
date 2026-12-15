@@ -35,6 +35,9 @@ return wait(duration);
 const cleanClone=node=>{
 if(!node)return null;
 const c=node.cloneNode(true);
+// Preserve the currently rendered globe frame during the map transition.
+const originals=node.querySelectorAll('canvas'),copies=c.querySelectorAll('canvas');
+originals.forEach((canvas,i)=>{try{const copy=copies[i];if(copy){copy.width=canvas.width;copy.height=canvas.height;copy.getContext('2d').drawImage(canvas,0,0)}}catch(_){}});
 c.removeAttribute?.('id');
 c.querySelectorAll?.('[id]').forEach(x=>x.removeAttribute('id'));
 c.setAttribute?.('aria-hidden','true');
