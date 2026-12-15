@@ -1,0 +1,61 @@
+name: ANDRIK Radio - live cache audio delay R1637 (no restart)
+on:
+  push:
+    branches: [fix/live-clip-audio-delay-500-20261215]
+    paths:
+      - .github/workflows/live-avsync-r1637.yml
+permissions:
+  contents: read
+concurrency:
+  group: andrik-radio-production
+  cancel-in-progress: false
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate cache-only script
+        run: |
+          set -euo pipefail
+          python3 -m py_compile ops/radio/live-avsync-r1637.py
+      - name: Verify SSH deployment configuration
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do
+            test -n "${!v}" || { echo "::error::Missing RADIO_SSH_* configuration"; exit 1; }
+          done
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          chmod 600 "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
+      - name: Apply only music-cache audio offset, preserve publisher and service PIDs
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' < ops/radio/live-avsync-r1637.py
+      - name: Verify live transport
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "$USER@$HOST" 'python3 -' <<'PY'
+          import json,urllib.request
+          with urllib.request.urlopen("http://127.0.0.1:8080/status",timeout=10) as f:
+              s=json.load(f)
+          r=s["runtimeMetricsR1160K"]
+          assert s["publisherRunning"] and s["transportHealthy"]
+          assert r["rotationAudit"]["policy"]=="shuffle-3-tracks-1-clip"
+          print("LIVE",r["nodePid"],r["publisherPid"],s.get("current",{}).get("title"))
+          PY
