@@ -1,0 +1,72 @@
+name: ANDRIK monitoring - verify compact UI and YouTube fix
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/monitor-verify-20261215.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax and request isolation checks
+        run: |
+          cp _worker.js /tmp/andrik-worker.mjs
+          node --check /tmp/andrik-worker.mjs
+          node --check assets/observability-admin-v54-99c7.js
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,subprocess,tempfile
+          s=Path('_worker.js').read_text()
+          for f in ('resolvePublicYoutubeLiveR623','radioActiveBroadcastR1521','fetchRadioMetricsR1484'):
+              start=s.index('async function '+f+'(')
+              end=s.find('\nasync function ',start+1)
+              part=s[start:end]
+              assert not re.search(r'return\s+(?:cache|radioActiveProbeR1521)\.pending',part)
+              print('REQUEST_LOCAL',f)
+          html=Path('observability-admin.html').read_text()
+          assert len(re.findall(r'\bid="[^"]+"',html))==46
+          assert html.index('id="errors"')<html.index('id="andrik-monitor"')
+          for script in re.findall(r'<script\b[^>]*>([\s\S]*?)</script>',html):
+              if script.strip():
+                  with tempfile.NamedTemporaryFile(suffix='.js',mode='w') as f:
+                      f.write(script);f.flush();subprocess.run(['node','--check',f.name],check=True)
+          print('STATIC_OK')
+          PY
+      - name: Check published dashboard and live endpoint
+        env:
+          ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures,json,os,time,urllib.request,urllib.error
+          host='https://control.andrikmetal.com'
+          def fetch(host,path,admin=False):
+              headers={'User-Agent':'ANDRIK-owner-storage-audit','Cache-Control':'no-cache'}
+              if admin:headers['Authorization']='Bearer '+os.environ['ADMIN_KEY']
+              with urllib.request.urlopen(urllib.request.Request(host+path,headers=headers),timeout=20) as r:
+                  return r.status,r.read().decode()
+          checks=[('/observability-admin.html','monitor-compact-20261215'),('/admin-sections.html','monitor-compact-20261215'),('/assets/observability-admin-v54-99c7.js','monitor-issue-detail')]
+          for path,mark in checks:
+              try:
+                  st,body=fetch(host,path+'?embed=1&v=monitor-compact-20261215')
+                  print('PUBLICATION',path,st,mark in body,flush=True)
+              except Exception as e:print('PUBLICATION',path,type(e).__name__,flush=True)
+          def probe(i):
+              try:
+                  st,body=fetch('https://andrikmetal.com','/api/public/youtube-live-target?check='+str(time.time_ns()))
+                  d=json.loads(body)
+                  return {'http':st,'ok':d.get('ok'),'active':d.get('active'),'hasVideo':bool(d.get('videoId'))}
+              except urllib.error.HTTPError as e:return {'http':e.code}
+              except Exception as e:return {'error':type(e).__name__}
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
+              print('LIVE_PROBES',json.dumps(list(ex.map(probe,range(3)))),flush=True)
+          if os.environ.get('ADMIN_KEY'):
+              try:
+                  _,body=fetch('https://andrikmetal.com','/api/control/observability',True)
+                  d=json.loads(body)
+                  print('HEALTH',d.get('health',{}).get('status'),flush=True)
+                  print('LOG_COUNTS',json.dumps(d.get('errors24h',{})),flush=True)
+              except Exception as e:print('ADMIN_CHECK',type(e).__name__,flush=True)
+          PY
