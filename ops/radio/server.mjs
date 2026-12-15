@@ -767,7 +767,7 @@ const DISABLED_ALBUM_PREFIXES = Object.freeze([]);
 
 const state = {
   service: 'ANDRIK Metal Radio 24/7',
-  version: 'R1639-LIVE-CLIP-PHASE-2S+3T1C+R1479-ALBUM',
+  version: 'R1640-SELECTABLE-ROTATION+R1639-SYNC+R1479-ALBUM',
   cpuHeadroomProfileR794:'R796-LIVE-FAST-SCALE-COMPACT-EQ-FINITE-FADE-PRESCALED-STATIC',
   cpuHeadroomProfileR1129:CPU_HEADROOM_PROFILE_R1129,
   liveClipPrepThrottleR1277:'READRATE-0.35+NICE19+THREAD1',
@@ -14405,7 +14405,7 @@ function rebalanceClipRotationR905(items,prefix=[]){
   for(const item of prefix){
     if(!item)continue;
     const key=songKeyR1451(item);
-    if(key&&used.has(key))continue;
+    if(key&&used.has(key)&&!item.__manualPriorityNextR1155&&!item.__manualSelectedR1155)continue;
     out.push(item);
     if(stationInsertR802(item))continue;
     if(key){used.add(key);tracks.delete(key);}
