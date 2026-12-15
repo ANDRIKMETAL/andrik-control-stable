@@ -1,4 +1,4 @@
-name: ANDRIK Radio - inspect R1638 control availability (read only)
+name: ANDRIK Radio - diagnose live control gate and heartbeat
 on:
   push:
     branches: [main]
@@ -62,4 +62,15 @@ jobs:
               out=subprocess.run(['systemctl','show',unit,'-p','ActiveState','-p','MainPID','-p','User','-p','FragmentPath'],capture_output=True,text=True)
               print(unit,out.stdout)
           # Check only already-authenticated agent heartbeat response; no token or raw logs emitted.
+          PY
+      - name: Read public heartbeat fields only
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request
+          try:
+              with urllib.request.urlopen('https://andrikmetal.com/api/public/radio-diagnostics-r803',timeout=15) as r:
+                  d=json.load(r)
+              print({k:d.get(k) for k in ('ok','online','lastSeen','agentVersion','publisher','transportHealthy','version')})
+              print('phase', {k:(d.get('runtimeMetricsR1160K') or {}).get('musicClipR1480',{}).get(k) for k in ('supported','advanceMs','primeMs')})
+          except Exception as e: print('public status unavailable:',type(e).__name__)
           PY
