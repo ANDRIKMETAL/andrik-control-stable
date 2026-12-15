@@ -57,11 +57,25 @@ if v['albums'][slot]['kind']=='video':
 # Also support the current static fallback without changing the configured video selection.
 image=visual/('album-background-r1211-'+slot+'.jpg')
 if (slot=='extras' or v['albums'][slot]['kind']=='image') and image.is_file():sources.append(image)
-print(json.dumps({'sources':[sig(p) for p in sources if p.is_file() and not p.is_symlink()],'ticker':sig(png),'tickerTextHash':hashlib.sha256(text.encode()).hexdigest(),'publisher':s['runtimeMetricsR1160K']['publisherPid']}))
+text_hash=hashlib.sha256(text.encode()).hexdigest()
+remaining=[]
+for p in sources:
+ if not p.is_file() or p.is_symlink():continue
+ entry=sig(p)
+ out=visual/('album-scroll-r1646-'+slot+('-image' if p.suffix=='.jpg' else '-video')+'.mp4')
+ try:
+  m=json.loads(Path(str(out)+'.json').read_text())
+  if not out.is_symlink() and m['source']==entry and m['ticker']==sig(png) and m['tickerTextHash']==text_hash and m['outputSize']==out.stat().st_size and m['revision']=='R1646' and abs(m['speed']/110-1)<=.03:
+   continue
+ except (OSError,ValueError,TypeError,KeyError):pass
+ remaining.append(entry)
+print(json.dumps({'sources':remaining,'eligible':len(sources),'ticker':sig(png),'tickerTextHash':text_hash,'publisher':s['runtimeMetricsR1160K']['publisherPid']}))
 '''
 info=json.loads(remote('SLOT='+repr(slot)+'\nCONFIGURED='+repr(configured)+'\n'+inventory))
 print('INVENTORY',slot,[(x['name'],x['size']) for x in info['sources']],flush=True)
-if not info['sources']:raise SystemExit('No verified source for '+slot)
+if not info['sources']:
+    if info['eligible']>0:print('CACHE_ALREADY_READY',slot,flush=True);raise SystemExit(0)
+    raise SystemExit('No verified source for '+slot)
 def download(entry, directory, dest):
     code='ENTRY='+repr(entry)+'\nDIR='+repr(directory)+r'''
 import os,stat,sys,shutil
@@ -82,11 +96,12 @@ def probe(path):
 def choose(frames,width,still):
     nominal=(1920+width)/110*25
     if still:return round(nominal), (1920+width)*25/round(nominal)
-    for multiples in range(1,1+min(16,5600//frames)):
-        n=frames*multiples
-        turns=max(1,round(n/nominal))
-        speed=(1920+width)*25*turns/n
-        if abs(speed/110-1)<=.02:return n,speed
+    for tolerance in (.02,.03):
+        for multiples in range(1,1+min(16,5600//frames)):
+            n=frames*multiples
+            turns=max(1,round(n/nominal))
+            speed=(1920+width)*25*turns/n
+            if abs(speed/110-1)<=tolerance:return n,speed
     return None
 def upload(path,entry,meta):
     # Upload only a derived cache object. Original video and all live state stay untouched.
@@ -170,12 +185,13 @@ with tempfile.TemporaryDirectory() as d:
         if not still and (st['avg_frame_rate']!='25/1' or frames<25 or frames>800):raise RuntimeError('Unexpected loop geometry or timing')
         result=choose(frames,width,still)
         if result is None:
-            print('CACHE_SKIPPED',slot,entry['name'],'no seamless period within 2 percent',flush=True);continue
+            raise RuntimeError('No seamless period within 3 percent: '+entry['name'])
         n,speed=result;out=p/'ready.mp4'
-        graph="[0:v]scale=1920:1080:flags=fast_bilinear,setsar=1,setdar=16/9,drawbox=x=0:y=ih-76:w=iw:h=76:color=black@0.58:t=fill,format=yuv420p[b];[1:v]format=yuva420p,setpts=PTS-STARTPTS[t];[b][t]overlay=x='W-mod(t*"+format(speed,'.10f')+r"\,w+W)':y='H-76+(76-h)/2':eof_action=repeat:repeatlast=1:eval=frame:format=yuv420,format=yuv420p[o]"
+        graph="[0:v]scale=1920:1080:flags=fast_bilinear"+(":in_range=pc:out_range=tv" if still else "")+",setsar=1,setdar=16/9,drawbox=x=0:y=ih-76:w=iw:h=76:color=black@0.58:t=fill,format=yuv420p[b];[1:v]format=yuva420p,setpts=PTS-STARTPTS[t];[b][t]overlay=x='W-mod(t*"+format(speed,'.10f')+r"\,w+W)':y='H-76+(76-h)/2':eof_action=repeat:repeatlast=1:eval=frame:format=yuv420,format=yuv420p[o]"
         inp=['-loop','1','-framerate','25','-i',str(source)] if still else ['-stream_loop','-1','-i',str(source)]
-        run(['ffmpeg','-hide_banner','-loglevel','error','-y','-threads','2','-filter_complex_threads','1',*inp,'-framerate','1','-i',str(png),'-filter_complex',graph,'-map','[o]','-frames:v',str(n),'-an','-sn','-dn','-c:v','libx264','-preset','ultrafast','-crf','18','-maxrate','12M','-bufsize','24M','-g','50','-bf','0','-threads','2','-r','25','-pix_fmt','yuv420p','-movflags','+faststart',str(out)])
+        run(['ffmpeg','-hide_banner','-loglevel','error','-y','-threads','2','-filter_complex_threads','1',*inp,'-framerate','1','-i',str(png),'-filter_complex',graph,'-map','[o]','-frames:v',str(n),'-an','-sn','-dn','-c:v','libx264','-preset','ultrafast','-crf','18','-maxrate','12M','-bufsize','24M','-g','50','-bf','0','-threads','2','-r','25','-pix_fmt','yuv420p','-color_range','tv','-movflags','+faststart',str(out)])
         st=probe(out)
+        print('CACHE_PROBE',slot,st,'expected_frames',n,flush=True)
         assert st['width']==1920 and st['height']==1080 and st['pix_fmt']=='yuv420p' and st['avg_frame_rate']=='25/1' and int(st['nb_frames'])==n
         run(['ffmpeg','-hide_banner','-v','error','-xerror','-threads','2','-i',str(out),'-map','0:v:0','-f','null','-'],timeout=180)
         meta={'revision':'R1646','source':entry,'ticker':info['ticker'],'tickerTextHash':info['tickerTextHash'],'frames':n,'speed':speed,'duration':n/25}
