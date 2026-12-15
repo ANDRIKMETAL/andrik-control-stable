@@ -6,7 +6,7 @@ import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 
 const CONFIG='/etc/andrik-radio-web-r627.json';
-const AGENT_VERSION_R803='R1279-FB-GUARD+R1278-TCP+R1269-HOST-MIC-R1396+R1265-R2-GOLD-RESTORE+R1264-FULLSCREEN-CONTROL+R1263-FACEBOOK-SYNC+R1356-RELAY-AWARE+R1319-HOST-PUMP+R1307-TIKTOK-INGEST+R1639-CLIP-SYNC';
+const AGENT_VERSION_R803='R1279-FB-GUARD+R1278-TCP+R1269-HOST-MIC-R1396+R1265-R2-GOLD-RESTORE+R1264-FULLSCREEN-CONTROL+R1263-FACEBOOK-SYNC+R1356-RELAY-AWARE+R1319-HOST-PUMP+R1307-TIKTOK-INGEST+R1639-CLIP-SYNC+R1640-ROTATION';
 const DIAG_DIR_R803='/var/cache/andrik-radio-r622/diagnostics';
 const DIAG_AGENT_LOG_R803=DIAG_DIR_R803+'/r803-agent-events.ndjson';
 const DIAG_AGENT_MAX_BYTES_R803=1024*1024;
@@ -790,6 +790,28 @@ async function execute(action,command={},headers={}){
       const d=await localControlR721('/control/full-fit');
       return {ok:true,output:`FULL FRAME FIT / NO CROP ✅\nR721 feeder reloaded · RTMPS publisher NOT restarted\n${JSON.stringify(d)}`};
     }catch(e){return {ok:false,output:`FULL FRAME FIT ❌\n${e.message||e}`};}
+  }
+  if(action==='rotation-mix-r1640'){
+    const {mp3,clips}=command;
+    if(!Number.isInteger(mp3)||mp3<1||mp3>10||!Number.isInteger(clips)||clips<1||clips>5)return {ok:false,output:'R1640 invalid mix'};
+    const dir='/etc/andrik-radio',file=dir+'/rotation-mix-r1640.json';
+    let temp='';
+    try{
+      const before=await jsonFetch('http://127.0.0.1:8080/status',{signal:AbortSignal.timeout(3000)});
+      const r=before.runtimeMetricsR1160K;
+      if(r?.rotationControlR1640?.supported!==true||!before.publisherRunning||before.transportHealthy!==true||!r.nodePid||!r.publisherPid)throw new Error('R1640 radio not ready; no changes');
+      fs.mkdirSync(dir,{recursive:true,mode:0o755});
+      if(!fs.lstatSync(dir).isDirectory()||fs.lstatSync(dir).isSymbolicLink())throw new Error('unsafe config directory');
+      temp=dir+'/.rotation-mix-'+process.pid+'-'+Date.now();
+      fs.writeFileSync(temp,JSON.stringify({mp3,clips})+'\n',{mode:0o644,flag:'wx'});
+      fs.chmodSync(temp,0o644);
+      fs.renameSync(temp,file);temp='';
+      const after=await jsonFetch('http://127.0.0.1:8080/status',{signal:AbortSignal.timeout(3000)});
+      const a=after.runtimeMetricsR1160K;
+      if(a?.rotationControlR1640?.desired?.mp3!==mp3||a?.rotationControlR1640?.desired?.clips!==clips||a.nodePid!==r.nodePid||a.publisherPid!==r.publisherPid||!after.publisherRunning||after.transportHealthy!==true)throw new Error('Setting saved; live verification failed, inspect status');
+      return {ok:true,output:'R1640 saved '+mp3+' MP3 / '+clips+' clips; boundary application, no restart.'};
+    }catch(e){return {ok:false,output:'R1640: '+String(e?.message||e)};}
+    finally{if(temp){try{fs.unlinkSync(temp)}catch(_){}}}
   }
   if(action==='clip-sync-r1638'){
     const ms=command.advanceMs;
