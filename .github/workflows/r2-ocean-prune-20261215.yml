@@ -1,0 +1,111 @@
+name: ANDRIK R2 - retire obsolete OCEAN track with backup
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/r2-ocean-prune-20261215.yml
+permissions:
+  contents: read
+concurrency:
+  group: andrik-radio-production
+  cancel-in-progress: false
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure existing verified SSH connection
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do test -n "${!v}" || exit 1; done
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
+      - name: Verify catalogue and old object, archive to VPS, delete exact old key
+        env:
+          ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          python3 - <<'PY'
+          import os, json, hashlib, base64, urllib.request, urllib.parse, subprocess
+          old='albums/ocean/01_-_istok.mp3'
+          keep='albums/ocean/01.istok.mp3'
+          old_etag='95ec1b6e2c6694d6fd45d47d0726c0ea'
+          keep_etag='9b0540227739d119b5a00773bfee90a4'
+          old_size=5643513
+          token=os.environ['ADMIN_KEY'].strip()
+          if not token: raise RuntimeError('Missing admin secret')
+          def log(label,value):
+              print(label,json.dumps(value,ensure_ascii=False),flush=True)
+          def req(path,admin=False,method='GET'):
+              return urllib.request.urlopen(urllib.request.Request('https://andrikmetal.com'+path,method=method,headers={'User-Agent':'ANDRIK-owner-storage-cleanup','Cache-Control':'no-cache',**({'Authorization':'Bearer '+token} if admin else {})}),timeout=60)
+          def fetch(path,admin=False,method='GET'):
+              with req(path,admin,method) as r:return json.load(r)
+          def inv():
+              d=fetch('/api/control/r2-storage-r922',True)
+              if not d.get('ok'):raise RuntimeError('Inventory failed')
+              return d,{x['key']:x for x in d['files']}
+          def catalogue():
+              d=fetch('/api/control/music/albums',True)
+              album=next(x for x in d['albums'] if x['slug']=='ocean')
+              active={x['key'] for x in fetch('/api/music/downloads')['tracks']}
+              radio=fetch('/api/music/radio-clips-r691')
+              public=fetch('/api/music/clips-r965')
+              return album,active,{x['key'] for x in radio['clips']+radio.get('builtIn',[])},{x['key'] for x in public['clips']}
+          def valid(d,album,active):
+              if old not in d or keep not in d:raise RuntimeError('Missing audited object')
+              if d[old]['etag']!=old_etag or d[old]['size']!=old_size or d[old]['protected'] or d[keep]['etag']!=keep_etag:raise RuntimeError('Object changed')
+              if old in active or keep not in active or album['trackCount']!=10 or not album['zip']['exists']:raise RuntimeError('Current catalogue changed')
+              if not any(x['keptKey']==keep and x['omittedKeys']==[old] for x in album['duplicates']):raise RuntimeError('No confirmed omitted version')
+          before,files=inv()
+          album,active,radio,public=catalogue()
+          valid(files,album,active)
+          refs=subprocess.run(['git','grep','-l','-F','--',old],capture_output=True,text=True)
+          if any(not x.startswith('.github/workflows/') for x in refs.stdout.splitlines()):raise RuntimeError('Static reference to old object found')
+          with req('/api/control/music/file?'+urllib.parse.urlencode({'key':old}),True) as f:
+              payload=f.read(old_size+1)
+          if len(payload)!=old_size or hashlib.md5(payload).hexdigest()!=old_etag:raise RuntimeError('Backup source does not match audited object')
+          sha=hashlib.sha256(payload).hexdigest()
+          # Send bytes over the already authorized SSH channel, never as a public artifact or in logs.
+          remote='''import os,base64,hashlib,stat
+          from pathlib import Path
+          data=base64.b64decode(DATA)
+          assert hashlib.sha256(data).hexdigest()==SHA
+          root=Path('/var/backups/andrik-r2-retired')
+          root.mkdir(mode=0o700,parents=True,exist_ok=True)
+          assert root.resolve()==root and root.stat().st_uid==0
+          os.chmod(root,0o700)
+          p=root/('ocean-01-old-istok-'+SHA[:12]+'.mp3')
+          if p.exists():
+              assert not p.is_symlink() and p.is_file() and hashlib.sha256(p.read_bytes()).hexdigest()==SHA
+          else:
+              fd=os.open(p,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+              with os.fdopen(fd,'wb') as f:
+                  f.write(data);f.flush();os.fsync(f.fileno())
+          assert p.stat().st_size==len(data) and hashlib.sha256(p.read_bytes()).hexdigest()==SHA
+          print('BACKUP_VERIFIED',p,len(data),flush=True)
+          '''
+          script='DATA='+repr(base64.b64encode(payload).decode())+'\nSHA='+repr(sha)+'\n'+remote
+          subprocess.run(['ssh','-i',os.path.expanduser('~/.ssh/id_ed25519'),'-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','ConnectTimeout=15','-o','ServerAliveInterval=10',os.environ['USER']+'@'+os.environ['HOST'],'sudo -n /usr/bin/python3 -I - --apply'],input=script,text=True,check=True,timeout=60)
+          check,files2=inv()
+          album2,active2,radio2,public2=catalogue()
+          valid(files2,album2,active2)
+          if active!=active2 or radio!=radio2 or public!=public2:raise RuntimeError('Concurrent catalogue change')
+          result=fetch('/api/control/r2-storage-r922?'+urllib.parse.urlencode({'key':old}),True,'DELETE')
+          if not result.get('ok') or result.get('deleted') is not True or result.get('key')!=old:raise RuntimeError('Delete not confirmed')
+          after,files3=inv()
+          album3,active3,radio3,public3=catalogue()
+          if old in files3 or files3.get(keep,{}).get('etag')!=keep_etag or active3!=active or radio3!=radio or public3!=public or album3['trackCount']!=10:
+              raise RuntimeError('Post-delete verification failed')
+          if set(files2)-set(files3)!={old} or set(files3)-set(files2):raise RuntimeError('Unexpected concurrent inventory change')
+          log('RESULT',{'deleted':old,'bytes':old_size,'before_objects':before['bucketObjectCount'],'after_objects':after['bucketObjectCount'],'before_bytes':before['bucketTotalBytes'],'after_bytes':after['bucketTotalBytes'],'music_catalogue_unchanged':True,'radio_catalogue_unchanged':True,'public_clips_unchanged':True,'ocean_tracks':album3['trackCount'],'backup_verified':True})
+          PY
