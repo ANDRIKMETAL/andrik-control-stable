@@ -1495,6 +1495,15 @@ if(url.searchParams.get('map')==='1'){
       odesa:[46.486,30.744],odessa:[46.486,30.744],zhytomyr:[50.2623,28.6791],
       lokhvytsya:[50.359754,33.272266],lokhvytsia:[50.359754,33.272266],
       kodyma:[48.10306,29.12598]
+    }:country==='RU'?{
+      // Public city centres, GeoNames and Tageo; only joined to saved city history.
+      moscow:[55.7522,37.6156],moskva:[55.7522,37.6156],'москва':[55.7522,37.6156],
+      kemerovo:[55.3542,86.1043],'кемерово':[55.3542,86.1043],
+      ulyanovsk:[54.3282,48.3866],uljanovsk:[54.3282,48.3866],'ульяновск':[54.3282,48.3866],
+      orenburg:[51.7671,55.0988],'оренбург':[51.7671,55.0988],
+      vladivostok:[43.1056,131.8735],'владивосток':[43.1056,131.8735],
+      'saint petersburg':[59.9386,30.3141],'st petersburg':[59.9386,30.3141],'st. petersburg':[59.9386,30.3141],'st.-petersburg':[59.9386,30.3141],'sankt-peterburg':[59.9386,30.3141],'санкт-петербург':[59.9386,30.3141],
+      tver:[56.86,35.89],"tver'":[56.86,35.89],'тверь':[56.86,35.89]
     }:{};
     if(Object.keys(gazetteer).length){
       const hist=await db.prepare(`SELECT city,region,SUM(opens) AS value FROM country_city_daily_history WHERE country=?1 AND city<>'' AND opens>0 GROUP BY city,region ORDER BY value DESC LIMIT 100`).bind(country).all().catch(()=>({results:[]}));

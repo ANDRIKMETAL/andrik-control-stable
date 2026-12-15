@@ -144,6 +144,23 @@ function reliefMarkup(shape){
   return '<defs><clipPath id="andrik-country-relief-clip"><path clip-rule="evenodd" d="'+shape.path+'"/></clipPath></defs><g clip-path="url(#andrik-country-relief-clip)" pointer-events="none">'+imageAt(x)+(shape.shifted?imageAt(x+width):'')+pieces.join('')+'</g>';
 }
 
+// Lower 48 as the primary map, Alaska and Hawaii as clearly labelled insets.
+function renderUSPanels(shape,markerParts,labelPositions){
+ const panels=[
+  {id:'main',b:[435,250,520,235],x:10,y:15,w:980,h:435,label:''},
+  {id:'ak',b:[48,65,382,174],x:24,y:452,w:265,h:135,label:'Аляска'},
+  {id:'hi',b:[145,482,70,53],x:318,y:466,w:145,h:110,label:'Гавайи'}
+ ];
+ return panels.map(p=>{
+  const [bx,by,bw,bh]=p.b,s=Math.min(p.w/bw,p.h/bh);
+  const tx=p.x+(p.w-bw*s)/2-bx*s,ty=p.y+(p.h-bh*s)/2-by*s;
+  const inside=(x,y)=>x>=bx&&x<=bx+bw&&y>=by&&y<=by+bh;
+  const dots=markerParts.filter(m=>inside(m.x,m.y)).map(m=>m.markup).join('');
+  const labels=labelPositions.filter(m=>inside(m.mx,m.my)).map(m=>'<text class="country-relief-city-name" x="'+m.x.toFixed(1)+'" y="'+m.y.toFixed(1)+'" text-anchor="middle" style="font-size:'+Math.min(32,23/s).toFixed(1)+'px!important">'+esc(m.text)+'</text>').join('');
+  const clip='andrik-us-panel-'+p.id,relief=reliefMarkup(shape).replaceAll('andrik-country-relief-clip','andrik-country-relief-clip-'+p.id);
+  return '<defs><clipPath id="'+clip+'"><rect x="'+p.x+'" y="'+p.y+'" width="'+p.w+'" height="'+p.h+'"/></clipPath></defs><g clip-path="url(#'+clip+')"><g transform="translate('+tx+' '+ty+') scale('+s+')"><path class="country-shape-r352" fill-rule="evenodd" d="'+shape.path+'"/>'+relief+'<path class="country-relief-outline" d="'+shape.path+'"/>'+dots+'<g pointer-events="none">'+labels+'</g></g></g>'+(p.label?'<text class="country-us-inset-label" x="'+(p.x+p.w/2)+'" y="'+(p.y+p.h-3)+'" text-anchor="middle">'+p.label+'</text>':'');
+ }).join('');
+}
 function ensureOverlay() {
 const stage = map.querySelector('.world-map-stage');
 if (!stage) return null;
@@ -242,11 +259,12 @@ function appendPoints(data,context=false){
 }
 appendPoints(fallback);
 if(fallback?.points?.some(p=>p.reference))sourceNote='◌ Справочные точки из истории проекта';
-if(!points.length&&layer!=='all'){
+if(layer!=='all'){
  const context=cityGeoFallback(code,'all');
+ const beforeContext=points.length;
  appendPoints(context,true);
- if(points.length)sourceNote='◌ Города проекта · не статистика '+(names[layer]||layer);
- else if(cityGeoPending.has(code+'|all'))sourceNote='Загрузка городов…';
+ if(points.length>beforeContext)sourceNote='◌ Города проекта · не статистика '+(names[layer]||layer);
+ else if(!points.length&&cityGeoPending.has(code+'|all'))sourceNote='Загрузка городов…';
 }
 if(!points.length&&!sourceNote)sourceNote=cityGeoPending.has(code+'|'+layer)?'Загрузка городов…':fallback?.error?'География временно недоступна':'Нет сохранённых координат городов';
 overlay.dataset.layer = layer;
@@ -256,7 +274,7 @@ if (overlay.dataset.signature !== signature) {
 let svg='';
 if (shape?.path) {
 const max = Math.max(1, ...points.map(p => p.value || 0));
-const labelPositions=[];
+const labelPositions=[],markerParts=[];
 let dots = points.map((point,index) => {
 const [x,y] = projectPoint(shape, point.lon, point.lat);
 if (!(x >= 0 && x <= 1000 && y >= 0 && y <= 600)) return '';
@@ -267,22 +285,23 @@ const valueNumber = Math.max(0, Number(point.value || 0));
 const value = fmt(valueNumber);
 const hitR = Math.max(22, r + 12);
 const text=displayCityNameR367(rawLabel);
-const half=Math.min(170,Math.max(28,text.length*6.4));
+const half=Math.min(170,Math.max(28,text.length*(code==='US'?4.5:6.4)));
 const labelX=Math.max(half+7,Math.min(993-half,x));
 const labelY=[y-23,y+32,y-49].find(yy=>yy>45&&yy<555&&!labelPositions.some(p=>Math.abs(p.x-labelX)<p.h+half+8&&Math.abs(p.y-yy)<30));
 const canLabel=labelPositions.length<12&&Number.isFinite(labelY);
-if(canLabel)labelPositions.push({x:labelX,y:labelY,h:half,text});
+if(canLabel)labelPositions.push({x:labelX,y:labelY,h:half,text,mx:x,my:y});
 const caption='';
-return `<g class="country-city-marker-r360${point.context?' country-reference-marker':''}" data-scope="${point.context?'reference':'layer'}" data-city="${label}" data-value="${valueNumber}" data-index="${index}" tabindex="0" focusable="true" role="button" aria-label="${label}${point.context?' · история проекта':': '+value+' включений'}">
+const markup = `<g class="country-city-marker-r360${point.context?' country-reference-marker':''}" data-scope="${point.context?'reference':'layer'}" data-city="${label}" data-value="${valueNumber}" data-index="${index}" tabindex="0" focusable="true" role="button" aria-label="${label}${point.context?' · история проекта':': '+value+' включений'}">
             <title>${label}${point.context?' · история проекта':': '+value}</title><circle class="country-city-hit-r369" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${hitR.toFixed(1)}"/>
             <circle class="country-city-halo-r360" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(r+11).toFixed(1)}"/>
             <circle class="country-point-r352 country-city-point-r360" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}"/>${caption}
           </g>`;
+markerParts.push({x,y,markup});return markup;
 }).join('');
 if (!dots) dots = '';
 const countryViewBox = code === 'RU' ? '45 135 910 330' : '0 0 1000 600';
 const labels=labelPositions.map(p=>'<text class="country-relief-city-name" x="'+p.x.toFixed(1)+'" y="'+p.y.toFixed(1)+'" text-anchor="middle">'+esc(p.text)+'</text>').join('');
-svg = `<svg viewBox="${countryViewBox}" role="img" aria-label="Карта страны ${esc(country)}"><path class="country-shape-r352" fill-rule="evenodd" d="${shape.path}"/>${reliefMarkup(shape)}<path class="country-relief-outline" fill-rule="evenodd" d="${shape.path}"/>${dots}<g pointer-events="none">${labels}</g></svg>
+svg = `<svg viewBox="${countryViewBox}" role="img" aria-label="Карта страны ${esc(country)}">${code==='US'?renderUSPanels(shape,markerParts,labelPositions):`<path class="country-shape-r352" fill-rule="evenodd" d="${shape.path}"/>${reliefMarkup(shape)}<path class="country-relief-outline" fill-rule="evenodd" d="${shape.path}"/>${dots}<g pointer-events="none">${labels}</g>`}</svg>
           <div class="country-city-stat-r365" hidden aria-live="polite"></div>`;
 } else {
 svg = `<svg viewBox="0 0 1000 600" role="img" aria-label="Карта страны ${esc(country)}"><rect x="90" y="80" width="820" height="440" rx="80" fill="rgba(20,58,78,.55)" stroke="#92dbff" stroke-width="4" stroke-dasharray="12 12"/></svg>`;

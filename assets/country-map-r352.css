@@ -371,3 +371,9 @@ body.analytics-admin-page #worldMap .country-map-r352 .country-relief-city-name{
 body.analytics-admin-page #worldMap .country-map-r352 .country-city-point-r360{opacity:1!important}
 body.analytics-admin-page #worldMap .country-map-r352[data-layer="youtube"] .country-reference-marker{display:inline!important}
 body.analytics-admin-page #worldMap .country-map-r352 .country-relief-credit{position:absolute;right:9px;top:51px;color:#a6b9c3;font:8px/1.1 system-ui;pointer-events:none;z-index:2}
+
+/* Contiguous USA fills the map; outlying states remain geographically separate insets. */
+body.analytics-admin-page #worldMap .country-map-r352[data-code="US"] .country-us-inset-label{fill:#c5e0ec;stroke:#05101a;stroke-width:3px;paint-order:stroke;font-size:19px;font-weight:700;pointer-events:none}
+body.analytics-admin-page #worldMap .country-map-r352[data-code="US"] .country-city-point-r360{r:7px;stroke-width:2px!important}
+body.analytics-admin-page #worldMap .country-map-r352[data-code="US"] .country-city-halo-r360{opacity:.42!important}
+body.analytics-admin-page #worldMap .country-map-r352 .country-relief-credit{top:68px!important;right:9px!important;font-size:8px!important;opacity:.65}
