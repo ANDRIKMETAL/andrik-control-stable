@@ -31,7 +31,7 @@
 }
 .andrik-map-portal-map-r450{
   position:absolute;inset:-1px;z-index:4;border-radius:50%;overflow:hidden;
-  background:#06141d url('/assets/world-map-control-v52.webp') center/cover no-repeat;
+  background:#06141d url('/assets/andrik-world-relief-20261215.svg?v=relief-dock-2') center/cover no-repeat;
   opacity:0;transform:scale(1.05);will-change:opacity,transform;backface-visibility:hidden;
 }
 .andrik-map-portal-flare-r450{
@@ -46,3 +46,7 @@ html.andrik-portal-return-pending-r450 #adminHubGlobeSphereR418{opacity:0!import
 @media(prefers-reduced-motion:reduce){
   .andrik-map-portal-r450,.andrik-map-portal-r450 *{animation:none!important;transition:none!important}
 }
+
+/* Lightweight opening: no oversized glow or flare while navigating. */
+.andrik-map-portal-fast .andrik-map-portal-orb-r450{box-shadow:none!important;border-color:transparent!important}
+.andrik-map-portal-fast .andrik-map-portal-orb-r450::after,.andrik-map-portal-fast .andrik-map-portal-flare-r450,.andrik-map-portal-fast .andrik-map-portal-map-r450{display:none!important}

@@ -67,8 +67,9 @@ if(globe&&sphere&&texture&&dot){
       dot.classList.toggle('earth-label-left',x>.48);
     }
   };
+  let portalPaused=false;
   const draw=now=>{
-    raf=0;if(document.hidden||!source||!ctx)return;
+    raf=0;if(document.hidden||portalPaused||!source||!ctx)return;
     if(!document.body.classList.contains('control-menu-visible')){raf=requestAnimationFrame(draw);return}
     const w=sphere.clientWidth,h=sphere.clientHeight;
     if(w<2||h<2){raf=requestAnimationFrame(draw);return}
@@ -86,7 +87,7 @@ if(globe&&sphere&&texture&&dot){
   };
   const resume=()=>{
     active=Boolean(page);
-    if(document.hidden||!active||!source){if(raf)cancelAnimationFrame(raf);raf=0;return}
+    if(document.hidden||portalPaused||!active||!source){if(raf)cancelAnimationFrame(raf);raf=0;return}
     if(!raf)raf=requestAnimationFrame(draw);
   };
   const img=new Image();
@@ -103,7 +104,9 @@ if(globe&&sphere&&texture&&dot){
   document.addEventListener('visibilitychange',resume,{passive:true});
   new MutationObserver(resume).observe(document.body,{attributes:true,attributeFilter:['class']});
   if('ResizeObserver'in window)new ResizeObserver(resume).observe(sphere);
-  window.addEventListener('pageshow',resume,{passive:true});
+  window.addEventListener('andrik:planet-pause',()=>{portalPaused=true;resume()});
+  window.addEventListener('andrik:planet-resume',()=>{portalPaused=false;resume()});
+  window.addEventListener('pageshow',()=>{portalPaused=false;resume()},{passive:true});
 }
 if(!page)return;
 const sideUrls={google:'/analytics-admin.html?page=google&source=admin-hub-swipe&v=55.00-r420',youtube:'/youtube-admin.html?source=admin-hub-swipe&v=55.00-r680'};

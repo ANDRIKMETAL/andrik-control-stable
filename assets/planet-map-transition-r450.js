@@ -5,7 +5,8 @@ window.__ANDRIK_PLANET_MAP_TRANSITION_R450__=true;
 const K_RECT='andrik-portal-globe-rect-r450';
 const K_OPEN='andrik-portal-map-open-r450';
 const K_RETURN='andrik-portal-return-r450';
-const MAP_URL='/assets/world-map-control-v52.webp';
+const MAP_URL='/assets/andrik-world-relief-20261215.svg?v=relief-dock-2';
+const MAP_NAV_URL='/analytics-admin.html?page=map&source=admin-globe&v=map-fast-20261215';
 const now=()=>Date.now();
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const reduced=()=>{try{return matchMedia('(prefers-reduced-motion: reduce)').matches}catch(_){return false}};
@@ -14,12 +15,13 @@ const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 const baseSize=()=>clamp(Math.min(innerWidth,innerHeight)*0.74,232,320);
 const coverScale=base=>Math.hypot(innerWidth,innerHeight)*1.10/base;
 const withVersion=url=>{
-try{const u=new URL(url,location.href);u.searchParams.set('v','55.00-r450');return u.pathname+u.search+u.hash}catch(_){return url}
+try{const u=new URL(url,location.href);u.searchParams.set('v',u.pathname==='/analytics-admin.html'&&u.searchParams.get('page')==='map'?'map-fast-20261215':'55.00-r450');return u.pathname+u.search+u.hash}catch(_){return url}
 };
-try{
-const img=new Image();img.decoding='async';img.src=MAP_URL;
-if(typeof img.decode==='function')img.decode().catch(()=>{});
-}catch(_){}
+// Only warm the actual destination bitmap, after the home page is interactive.
+if(document.body?.classList.contains('control-home-page')){
+ const warm=()=>{try{const img=new Image();img.decoding='async';img.fetchPriority='low';img.src=MAP_URL}catch(_){}};
+ if('requestIdleCallback'in window)requestIdleCallback(warm,{timeout:1800});else setTimeout(warm,900);
+}
 const animateSafe=(el,keyframes,options={})=>{
 const duration=Number(options.duration||0);
 try{
@@ -83,6 +85,7 @@ const resetInteractionR450=()=>{
 navigating=false;
 press=null;
 suppressClickUntil=0;
+window.dispatchEvent(new Event('andrik:planet-resume'));
 document.querySelectorAll('.andrik-map-portal-r450,.andrik-map-portal-r449').forEach(node=>node.remove());
 const sphere=document.getElementById('adminHubGlobeSphereR418');
 sphere?.classList.remove('andrik-portal-source-hidden-r450','andrik-portal-source-hidden-r449');
@@ -90,7 +93,7 @@ const globe=document.getElementById('adminHubGlobeR418');
 if(globe){
 globe.removeAttribute('aria-disabled');
 globe.style.removeProperty('pointer-events');
-globe.href='/analytics-admin.html?page=map&source=admin-globe&v=55.00-r450';
+globe.href=MAP_NAV_URL;
 }
 };
 const navigateAfter=(url,delay)=>{
@@ -103,71 +106,38 @@ async function open(globe){
 if(navigating)return;
 navigating=true;
 suppressClickUntil=performance.now()+1200;
-const href=globe.href||'/analytics-admin.html?page=map&source=admin-globe&v=55.00-r450';
+const href=MAP_NAV_URL;
 const sphere=globe.querySelector('#adminHubGlobeSphereR418,.admin-hub-globe-sphere-r418')||globe;
 const rect=sphere.getBoundingClientRect();
-if(rect.width<4||rect.height<4){location.assign(withVersion(href));return}
 saveRect(rect);
 try{sessionStorage.setItem(K_OPEN,String(now()))}catch(_){}
-if(reduced()){
-await wait(80);
-location.assign(withVersion(href));
-return;
-}
-const p=createPortal();
-const base=baseSize();
-const startCx=rect.left+rect.width/2,startCy=rect.top+rect.height/2;
+if(reduced()||rect.width<4||rect.height<4){location.assign(href);return}
+// Stop the live canvas rasterizer before taking its final frame.
+window.dispatchEvent(new Event('andrik:planet-pause'));
+const p=createPortal(),base=baseSize();
+const cx=rect.left+rect.width/2,cy=rect.top+rect.height/2;
 const startScale=Math.max(rect.width,rect.height)/base;
-const endScale=coverScale(base);
-const dx=innerWidth/2-startCx,dy=innerHeight/2-startCy;
-const duration=430;
-const finishNav=navigateAfter(href,duration);
-setTimeout(()=>{if(document.visibilityState==='visible'&&document.body?.classList.contains('control-home-page'))resetInteractionR450()},2200);
-placeBase(p.orb,startCx,startCy,base);
+const endScale=Math.min(coverScale(base),startScale*1.35);
+const duration=160;
+placeBase(p.orb,cx,cy,base);
 const clone=cleanClone(sphere);
 if(clone){clone.classList.add('andrik-map-portal-source-r450');p.orb.insertBefore(clone,p.map)}
-p.orb.style.transform=`translate3d(0,0,0) scale(${startScale})`;
-await new Promise(res=>requestAnimationFrame(res));
+p.orb.style.transform='scale('+startScale+')';
+p.root.classList.add('andrik-map-portal-fast');
+p.map.style.opacity='0';
 sphere.classList.add('andrik-portal-source-hidden-r450');
-await Promise.all([
-animateSafe(p.back,[{opacity:0},{offset:.38,opacity:.48},{opacity:.88}],{duration,easing:'ease-out',fill:'forwards'}),
-animateSafe(p.orb,[
-{transform:`translate3d(0,0,0) scale(${startScale})`},
-{offset:.46,transform:`translate3d(${dx*.58}px,${dy*.58}px,0) scale(${startScale+(endScale-startScale)*.34})`},
-{transform:`translate3d(${dx}px,${dy}px,0) scale(${endScale})`}
-],{duration,easing:'cubic-bezier(.20,.82,.22,1)',fill:'forwards'}),
-animateSafe(p.map,[
-{opacity:0,transform:'scale(1.05)'},
-{offset:.38,opacity:.10,transform:'scale(1.035)'},
-{offset:.72,opacity:.82,transform:'scale(1.01)'},
-{opacity:1,transform:'scale(1)'}
-],{duration,easing:'ease-out',fill:'forwards'}),
-clone?animateSafe(clone,[{opacity:1},{offset:.52,opacity:.96},{opacity:0}],{duration,easing:'ease-out',fill:'forwards'}):Promise.resolve(),
-animateSafe(p.flare,[{opacity:0,transform:'translate(-50%,-50%) scale(.35)'},{offset:.48,opacity:.78,transform:'translate(-50%,-50%) scale(1.25)'},{opacity:0,transform:'translate(-50%,-50%) scale(2.1)'}],{duration,easing:'ease-out',fill:'forwards'})
-]);
-finishNav();
+let done=false;
+const go=()=>{if(done)return;done=true;location.assign(href)};
+const deadline=setTimeout(go,190);
+setTimeout(()=>{if(document.visibilityState==='visible'&&document.body?.classList.contains('control-home-page'))resetInteractionR450()},2500);
+Promise.all([
+ animateSafe(p.orb,[{transform:'scale('+startScale+')'},{transform:'scale('+endScale+')'}],{duration,easing:'cubic-bezier(.2,.8,.2,1)',fill:'forwards'}),
+ animateSafe(p.back,[{opacity:0},{opacity:.22}],{duration,easing:'ease-out',fill:'forwards'})
+]).then(()=>{clearTimeout(deadline);go()});
 }
-async function arriveMap(){
-let stamp=0;
-try{stamp=sessionStorage.getItem(K_OPEN)||sessionStorage.getItem('andrik-portal-map-open-r449') || sessionStorage.getItem('andrik-portal-map-open-r448')}catch(_){}
-if(!fresh(stamp)){
-document.documentElement.classList.remove('andrik-portal-map-arrival-pending-r450');
-return;
-}
+function arriveMap(){
+// The destination must be usable immediately: no second full-screen animation.
 try{sessionStorage.removeItem(K_OPEN);sessionStorage.removeItem('andrik-portal-map-open-r449');sessionStorage.removeItem('andrik-portal-map-open-r448')}catch(_){}
-if(reduced()){
-document.documentElement.classList.remove('andrik-portal-map-arrival-pending-r450');
-return;
-}
-const p=createPortal(),base=baseSize(),scale=coverScale(base),duration=190;
-placeBase(p.orb,innerWidth/2,innerHeight/2,base);
-p.orb.style.transform=`translate3d(0,0,0) scale(${scale})`;
-p.map.style.opacity='1';p.back.style.opacity='.86';
-await Promise.all([
-animateSafe(p.root,[{opacity:1},{offset:.35,opacity:.96},{opacity:0}],{duration,easing:'ease-out',fill:'forwards'}),
-animateSafe(p.map,[{opacity:1},{opacity:.86}],{duration,easing:'ease-out',fill:'forwards'})
-]);
-p.root.remove();
 document.documentElement.classList.remove('andrik-portal-map-arrival-pending-r450');
 }
 async function closeToAdmin(url){
