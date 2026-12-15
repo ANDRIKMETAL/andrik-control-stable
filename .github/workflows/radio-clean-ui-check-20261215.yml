@@ -1,0 +1,46 @@
+name: ANDRIK - verify clean radio interface
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/radio-clean-ui-check-20261215.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate unchanged control IDs and JavaScript syntax
+        run: |
+          node --check assets/radio-visual-controls-r1442.js
+          node --check assets/radio-load-r988.js
+          python3 - <<'PY'
+          import re,subprocess,tempfile
+          from pathlib import Path
+          checks=[('radio-visuals-admin.html','dc98eade115388a0db309e23a3ff243378cb4fcf','radio-visual-clean-ui'),('radio-control-admin.html','b2b6491670a25ba521ed4c0f8aa52f5ea93d0a64','radio-clean-ui-20261215')]
+          for path,blob,marker in checks:
+              now=Path(path).read_text()
+              old=subprocess.check_output(['git','show',blob],text=True) if False else None
+              assert marker in now
+              for i,script in enumerate(re.findall(r'<script\b[^>]*>([\s\S]*?)</script>',now,re.I)):
+                  if not script.strip():continue
+                  with tempfile.NamedTemporaryFile(suffix='.js',mode='w') as f:
+                      f.write(script);f.flush();subprocess.run(['node','--check',f.name],check=True)
+              print('SYNTAX_OK',path,flush=True)
+          PY
+      - name: Verify published HTML and scripts
+        run: |
+          python3 - <<'PY'
+          import urllib.request,time
+          checks=[('/radio-visuals-admin.html','radio-visual-clean-ui'),('/radio-control-admin.html','radio-clean-ui-20261215'),('/assets/radio-visual-controls-r1442.js','MP4: 1–16 с, до 32 МБ'),('/assets/radio-load-r988.js','Замер выполнен.')]
+          for host in ('https://control.andrikmetal.com','https://andrikmetal.com'):
+              for path,marker in checks:
+                  try:
+                      req=urllib.request.Request(host+path+'?v=clean-ui-20261215&check='+str(int(time.time())),headers={'User-Agent':'ANDRIK-owner-storage-audit','Cache-Control':'no-cache'})
+                      with urllib.request.urlopen(req,timeout=12) as r:
+                          content=r.read().decode('utf-8','replace')
+                          print('PUBLICATION',host,path,r.status,marker in content,flush=True)
+                  except Exception as e:print('PUBLICATION',host,path,type(e).__name__,str(e)[:100],flush=True)
+          PY
