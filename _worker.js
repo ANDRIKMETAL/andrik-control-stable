@@ -1463,6 +1463,28 @@ if (date>today) date=today;
 const mode=String(url.searchParams.get('mode') || 'all').toLowerCase()==='daily' ? 'daily' : 'all';
 const trafficRaw=String(url.searchParams.get('traffic')||'all').toLowerCase();
 const traffic=trafficRaw==='people'||trafficRaw==='technical'?trafficRaw:'all';
+if(url.searchParams.get('map')==='1'){
+  const layer=String(url.searchParams.get('layer')||'all');
+  const conditions={
+    all:"event_type IN ('visit','music-download','music-listen','telegram-open','youtube-open','radio-open','spotify-open','apple-music-open','soundcloud-open','amazon-music-open') AND (event_type<>'visit' OR ("+TECHNICAL_SQL_R932+")=0)",
+    site:"event_type='visit' AND ("+TECHNICAL_SQL_R932+")=0",
+    technical:"event_type='visit' AND ("+TECHNICAL_SQL_R932+")=1",
+    music:"event_type IN ('music-download','music-listen')"
+  };
+  if(!Object.prototype.hasOwnProperty.call(conditions,layer))return json({ok:true,country,points:[],period:'30d'});
+  const where=conditions[layer];
+  const queryPoints=async recent=>db.prepare(`
+    SELECT city,region,ROUND(AVG(latitude),1) AS lat,ROUND(AVG(longitude),1) AS lon,COUNT(*) AS value
+    FROM site_visit_events WHERE country=?1 AND city<>'' AND latitude IS NOT NULL AND longitude IS NOT NULL
+      AND latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180
+      AND (${where}) ${recent?"AND datetime(created_at)>=datetime('now','-30 days')":""}
+    GROUP BY city,region ORDER BY value DESC LIMIT 50
+  `).bind(country).all();
+  let result=await queryPoints(true),period='30d';
+  if(layer==='all'&&!(result.results||[]).length){result=await queryPoints(false);period='all';}
+  return json({ok:true,country,layer,period,points:(result.results||[]).map(r=>({city:cleanPlainText(r.city,120),region:cleanPlainText(r.region,120),lat:Number(r.lat),lon:Number(r.lon),value:Math.max(0,Number(r.value||0))}))});
+}
+
 await ensureCountryCityHistoryBackfillR418(db).catch(() => {});
 let rowsResult,datesResult;
 if(traffic==='people'||traffic==='technical'){

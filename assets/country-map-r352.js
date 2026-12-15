@@ -72,13 +72,14 @@ function pointsFor(country, layer) {
 const s = state();
 if (!s || !country || layer === 'youtube') return [];
 let points = [];
-if (layer === 'all') points = [...(s.site?.points || []), ...(s.music?.points || []), ...(s.push?.points || [])];
+if (layer === 'all') points = Array.isArray(s.all?.points) ? s.all.points : [...(s.site?.points || []), ...(s.instagram?.points || []), ...(s.music?.points || []), ...(s.push?.points || [])];
 else points = [...(s[layer]?.points || [])];
 const merged = new Map();
 for (const point of points) {
-if (translate(point?.country || point?.code || '') !== country) continue;
+const raw=String(point?.country || point?.code || '');
+if (translate(raw) !== translate(country) && raw.toUpperCase() !== selectedCode()) continue;
 const lat = Number(point?.latitude), lon = Number(point?.longitude);
-if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+if (point?.latitude == null || point?.longitude == null || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat)>90 || Math.abs(lon)>180) continue;
 const city = String(point?.city || '').trim();
 const region = String(point?.region || '').trim();
 const label = city || region || 'Город / регион';
@@ -100,6 +101,34 @@ const scale = Math.min(1000/dx, 600/dy) * .88;
 const ox = (1000 - dx*scale)/2, oy = (600 - dy*scale)/2;
 return [ox + (lon-minx)*scale, 600 - (oy + (lat-miny)*scale)];
 }
+
+const cityGeoCache=new Map(),cityGeoPending=new Set();
+function cityGeoFallback(code,layer){
+  if(!['all','site','technical','music'].includes(layer))return null;
+  const k=code+'|'+layer, cached=cityGeoCache.get(k);
+  if(cached && Date.now()-cached.at<180000)return cached;
+  if(!cityGeoPending.has(k)){
+    cityGeoPending.add(k);
+    const headers={accept:'application/json'};
+    try{const key=localStorage.getItem('andrik-comments-admin-key-persistent')||sessionStorage.getItem('andrik-comments-admin-key')||'';if(key&&key!=='__ANDRIK_OWNER_SESSION__')headers.authorization='Bearer '+key}catch(_){}
+    fetch('/api/control/country-city-history?'+new URLSearchParams({country:code,map:'1',layer}),{credentials:'include',cache:'no-store',headers})
+    .then(async r=>{const d=await r.json();if(!r.ok||!d.ok)throw Error('city geography');return d})
+    .then(d=>cityGeoCache.set(k,{at:Date.now(),points:Array.isArray(d.points)?d.points:[],period:d.period||'30d'}))
+    .catch(()=>cityGeoCache.set(k,{at:Date.now(),points:[],error:true}))
+    .finally(()=>{cityGeoPending.delete(k);if(isDeep()&&selectedCode()===code&&activeLayer()===layer)requestAnimationFrame(renderCountryMap)});
+  }
+  return cached||null;
+}
+function reliefMarkup(shape){
+  const [minx,miny,maxx,maxy]=shape.bbox;
+  const scale=Math.min(1000/(maxx-minx),600/(maxy-miny))*.88;
+  const ox=(1000-(maxx-minx)*scale)/2,oy=(600-(maxy-miny)*scale)/2;
+  const x=ox+(-180-minx)*scale,y=600-oy-(90-miny)*scale;
+  const width=360*scale,height=180*scale;
+  const imageAt=xx=>'<image class="country-relief-image" href="/assets/andrik-earth-atmos-2048-20261215.jpg" x="'+xx+'" y="'+y+'" width="'+width+'" height="'+height+'" preserveAspectRatio="none"/>';
+  return '<defs><clipPath id="andrik-country-relief-clip"><path clip-rule="evenodd" d="'+shape.path+'"/></clipPath></defs><g clip-path="url(#andrik-country-relief-clip)" pointer-events="none">'+imageAt(x)+(shape.shifted?imageAt(x+width):'')+'</g>';
+}
+
 function ensureOverlay() {
 const stage = map.querySelector('.world-map-stage');
 if (!stage) return null;
@@ -181,14 +210,23 @@ const shapes = window.__ANDRIK_COUNTRY_SHAPES_R341__ || {};
 const shape = shapes[code];
 const weekly = weeklyValue(code, layer);
 const total = countryTotal(country, layer);
-const points = pointsFor(country, layer);
+let points = pointsFor(country, layer);
+const fallback=cityGeoFallback(code,layer);
+let sourceNote='';
+if(fallback?.points?.length){
+  const seen=new Set(points.map(p=>String(p.city||p.label||'').trim().toLowerCase()));
+  const extra=fallback.points.filter(p=>p.city && p.lat!=null && p.lon!=null && Number.isFinite(Number(p.lat))&&Number.isFinite(Number(p.lon))&&!seen.has(String(p.city).trim().toLowerCase())).map(p=>({...p,lat:Number(p.lat),lon:Number(p.lon),label:p.city,history:true}));
+  if(extra.length){points=[...points,...extra].slice(0,40);sourceNote=fallback.period==='all'?'Доп. точки: сохранённая история':'Доп. точки: события за 30 дней';}
+}
+if(!points.length)sourceNote=cityGeoPending.has(code+'|'+layer)?'Загрузка городов…':fallback?.error?'География временно недоступна':'Нет координат городов для этого слоя';
 overlay.dataset.layer = layer;
 overlay.dataset.code = code;
-const signature = JSON.stringify([code,layer,weekly,total,points.map(p=>[p.lat,p.lon,p.value,p.label||p.city||p.region||''])]);
+const signature = JSON.stringify([code,layer,weekly,total,points.map(p=>[p.lat,p.lon,p.value,p.label||p.city||p.region||'',p.history]),sourceNote]);
 if (overlay.dataset.signature !== signature) {
 let svg='';
 if (shape?.path) {
 const max = Math.max(1, ...points.map(p => p.value || 0));
+const labelPositions=[];
 let dots = points.map((point,index) => {
 const [x,y] = projectPoint(shape, point.lon, point.lat);
 if (!(x >= 0 && x <= 1000 && y >= 0 && y <= 600)) return '';
@@ -197,21 +235,25 @@ const rawLabel = String(point.label || point.city || point.region || '').trim();
 const label = esc(rawLabel || 'Город / регион');
 const valueNumber = Math.max(0, Number(point.value || 0));
 const value = fmt(valueNumber);
-const hitR = Math.max(34, r + 24);
-return `<g class="country-city-marker-r360" data-city="${label}" data-value="${valueNumber}" data-index="${index}" tabindex="-1" focusable="false" role="button" aria-label="${label}: ${value} включений">
-            <circle class="country-city-hit-r369" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${hitR.toFixed(1)}"/>
+const hitR = Math.max(22, r + 12);
+const labelY=y-19,labelX=x;
+const canLabel=labelPositions.length<5 && !labelPositions.some(([px,py])=>Math.abs(px-labelX)<125&&Math.abs(py-labelY)<36);
+if(canLabel)labelPositions.push([labelX,labelY]);
+const caption=canLabel?'<text class="country-relief-city-name" x="'+labelX.toFixed(1)+'" y="'+labelY.toFixed(1)+'" text-anchor="middle">'+esc(displayCityNameR367(rawLabel))+'</text>':'';
+return `<g class="country-city-marker-r360" data-city="${label}" data-value="${valueNumber}" data-index="${index}" tabindex="0" focusable="true" role="button" aria-label="${label}: ${value} включений">
+            <title>${label}: ${value}</title><circle class="country-city-hit-r369" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${hitR.toFixed(1)}"/>
             <circle class="country-city-halo-r360" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(r+11).toFixed(1)}"/>
-            <circle class="country-point-r352 country-city-point-r360" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}"/>
+            <circle class="country-point-r352 country-city-point-r360" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}"/>${caption}
           </g>`;
 }).join('');
-if (!dots) dots = '<circle class="country-point-halo-r352" cx="500" cy="300" r="48"/><circle class="country-point-r352 is-empty" cx="500" cy="300" r="20"/>';
+if (!dots) dots = '';
 const countryViewBox = code === 'RU' ? '45 135 910 330' : '0 0 1000 600';
-svg = `<svg viewBox="${countryViewBox}" role="img" aria-label="Карта страны ${esc(country)}"><path class="country-shape-r352" fill-rule="evenodd" d="${shape.path}"/>${dots}</svg>
+svg = `<svg viewBox="${countryViewBox}" role="img" aria-label="Карта страны ${esc(country)}"><path class="country-shape-r352" fill-rule="evenodd" d="${shape.path}"/>${reliefMarkup(shape)}<path class="country-shape-r352 country-relief-outline" fill-rule="evenodd" d="${shape.path}"/>${dots}</svg>
           <div class="country-city-stat-r365" hidden aria-live="polite"></div>`;
 } else {
-svg = `<svg viewBox="0 0 1000 600" role="img" aria-label="Карта страны ${esc(country)}"><rect x="90" y="80" width="820" height="440" rx="80" fill="rgba(20,58,78,.55)" stroke="#92dbff" stroke-width="4" stroke-dasharray="12 12"/><circle class="country-point-halo-r352" cx="500" cy="300" r="48"/><circle class="country-point-r352 is-empty" cx="500" cy="300" r="20"/></svg>`;
+svg = `<svg viewBox="0 0 1000 600" role="img" aria-label="Карта страны ${esc(country)}"><rect x="90" y="80" width="820" height="440" rx="80" fill="rgba(20,58,78,.55)" stroke="#92dbff" stroke-width="4" stroke-dasharray="12 12"/></svg>`;
 }
-overlay.innerHTML = svg;
+overlay.innerHTML = svg+(sourceNote?'<div class="country-relief-note">'+esc(sourceNote)+'</div>':'');
 overlay.dataset.signature = signature;
 delete overlay.dataset.selectedCity;
 }
