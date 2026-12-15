@@ -1,4 +1,4 @@
-name: ANDRIK Radio - install R1638 dynamic clip sync
+name: ANDRIK Radio - restore original cache and install R1638
 on:
   push:
     branches: [main]
