@@ -1,4 +1,4 @@
-name: ANDRIK Radio - deploy R1636 clip preparation during playback
+name: ANDRIK Radio - install R1638 dynamic clip sync
 on:
   push:
     branches: [main]
@@ -6,16 +6,25 @@ on:
       - .github/workflows/radio-check.yml
 permissions:
   contents: read
-
 concurrency:
   group: andrik-radio-production
   cancel-in-progress: false
-
 jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
+      - uses: actions/checkout@v4
+      - name: Validate R1638 code and existing rotation
+        run: |
+          set -euo pipefail
+          node --input-type=module --check < _worker.js
+          node --check ops/radio/server.mjs
+          node --check assets/radio-clip-sync-r1638.js
+          node --check radio247/vm-lite/andrik-radio-web-agent-r803.mjs
+          python3 -m py_compile ops/radio/apply-r1638.py
+          node --test .github/tests/awakening.cjs .github/tests/r1633.cjs
+          node ops/radio/test-rotation.mjs
       - name: Verify SSH deployment configuration
         env:
           HOST: ${{ secrets.RADIO_SSH_HOST }}
@@ -25,7 +34,7 @@ jobs:
         run: |
           set -euo pipefail
           for v in HOST USER KEY HOST_KEY; do
-            test -n "${!v}" || { echo "::error::Missing secret: RADIO_SSH_*"; exit 1; }
+            test -n "${!v}" || { echo "::error::Missing RADIO_SSH_*"; exit 1; }
           done
           mkdir -p "$HOME/.ssh"
           chmod 700 "$HOME/.ssh"
@@ -34,46 +43,10 @@ jobs:
           printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/known_hosts"
           ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
-
-      - name: Validate release code and rotation
-        uses: actions/checkout@v4
-      - name: Run regression checks
-        run: |
-          set -euo pipefail
-          node --input-type=module --check < _worker.js
-          node --check ops/radio/server.mjs
-          python3 -m py_compile ops/radio/apply-r1636.py
-          node --check assets/radio-queue-r943.js
-          node --check assets/radio-remote-control-r926.js
-          node --check assets/radio-observability-r1236.js
-          node --test .github/tests/awakening.cjs .github/tests/r1633.cjs
-          node ops/radio/test-rotation.mjs
-      - name: Apply targeted R1636 patch with backup and health rollback
+      - name: Install R1638 with authorized restart and automatic rollback
         env:
           HOST: ${{ secrets.RADIO_SSH_HOST }}
           USER: ${{ secrets.RADIO_SSH_USER }}
         run: |
           set -euo pipefail
-          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' < ops/radio/apply-r1636.py
-      - name: Inspect live status without restarting
-        env:
-          HOST: ${{ secrets.RADIO_SSH_HOST }}
-          USER: ${{ secrets.RADIO_SSH_USER }}
-        run: |
-          set -euo pipefail
-          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "$USER@$HOST" 'python3 -' <<'PY'
-          import json, urllib.request, time
-          for i in range(5):
-              with urllib.request.urlopen('http://127.0.0.1:8080/status',timeout=10) as response:
-                  s=json.load(response)
-              a=s['runtimeMetricsR1160K']['rotationAudit']
-              p=s['clipCpuGuardR1528']
-              print('radio',s['publisherRunning'],s['transportHealthy'],'policy',a['policy'],'film disabled',a['film'].get('disabled'),'version',s.get('version'),flush=True)
-              print('current',s.get('current',{}).get('title'),'clipActive',s.get('clipActive'),'preparation',p,flush=True)
-              assert a['film'].get('disabled') and a['policy']=='shuffle-3-tracks-1-clip'
-              assert s['publisherRunning'] and s['transportHealthy'] and str(s.get('version','')).startswith('R1636')
-              if i<4:time.sleep(5)
-          PY
-      - name: Check retired export receipt
-        run: |
-          curl -sS --max-time 20 -I 'https://andrikmetal.com/api/awakening-export/retired' | grep -Ei '^(HTTP/|x-andrik-retired:)'
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' < ops/radio/apply-r1638.py

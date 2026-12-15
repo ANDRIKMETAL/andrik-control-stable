@@ -451,6 +451,20 @@ const MUSIC_CLIP_SYNC_ADVANCE_MS_R1478 = (()=>{
   const value=raw===''?330:Number(raw);
   return Number.isFinite(value)?Math.max(0,Math.min(1000,Math.round(value))):330;
 })();
+// R1638: read an optional bounded phase setting at each clip boundary.
+// Missing/invalid configuration uses the R1638 initial calibration (830 ms).
+const MUSIC_CLIP_SYNC_FILE_R1638 = '/etc/andrik-radio/clip-sync-ms';
+function musicClipPhaseR1638(){
+  let advanceMs=830;
+  try{
+    const raw=readFileSync(MUSIC_CLIP_SYNC_FILE_R1638,'utf8').trim();
+    if(/^\d{1,4}$/.test(raw)){
+      const n=Number(raw);
+      if(n>=0 && n<=1000)advanceMs=n;
+    }
+  }catch(_){}
+  return {supported:true,advanceMs,primeMs:MUSIC_CLIP_AUDIO_PRIME_MS_R1135+950-advanceMs};
+}
 const MUSIC_CLIP_ACTIVE_PRIME_MS_R1300 = MUSIC_CLIP_AUDIO_PRIME_MS_R1135 + 950 - MUSIC_CLIP_SYNC_ADVANCE_MS_R1478;
 const MP3_TO_CLIP_BLACK_HOLD_SECONDS_R1300 = Math.max(0.25,Math.min(1.20,Number(process.env.MP3_TO_CLIP_BLACK_HOLD_SECONDS_R1300 || 0.45))); // visible full-black bridge before normal music clip
 const MUSIC_CLIP_R1123_MIN_FRAME_MS_R1135 = 38; // R1141: smooth nominal music-clip pacing; adaptive debt catch-up drops to 24ms only when truly behind
@@ -753,7 +767,7 @@ const DISABLED_ALBUM_PREFIXES = Object.freeze([]);
 
 const state = {
   service: 'ANDRIK Metal Radio 24/7',
-  version: 'R1636-PREP-DURING-CLIPS+3T1C+R1479-ALBUM',
+  version: 'R1638-LIVE-CLIP-PHASE+3T1C+R1479-ALBUM',
   cpuHeadroomProfileR794:'R796-LIVE-FAST-SCALE-COMPACT-EQ-FINITE-FADE-PRESCALED-STATIC',
   cpuHeadroomProfileR1129:CPU_HEADROOM_PROFILE_R1129,
   liveClipPrepThrottleR1277:'READRATE-0.35+NICE19+THREAD1',
@@ -10030,7 +10044,7 @@ function startPublisher(){
   state.prearmPcmClockR1345='FFMPEG-READRATE1-NATIVE-CLOCK';
   state.facebookTransportR1345='LOCALHOST-UDP-MPEGTS-NO-PRIME-NO-NODE-PIPE';
   state.mp3CpuShieldR1299='TIMELINE-GATED-CTA+BLACKMASK-OVERLAYS';
-  state.clipAvStartR1300=`R1480-ACTIVE-${MUSIC_CLIP_ACTIVE_PRIME_MS_R1300}MS-REALFRAME-PRIME+CLIP-VIDEO-ADVANCE-${MUSIC_CLIP_SYNC_ADVANCE_MS_R1478}MS`;
+  state.clipAvStartR1300=`R1638-DYNAMIC-${musicClipPhaseR1638().primeMs}MS-REALFRAME-PRIME+CLIP-VIDEO-ADVANCE-${musicClipPhaseR1638().advanceMs}MS`;
   state.albumPreparedVisualModeR1277='16S-AVC420-CLOSEDGOP-TICKER-BAKED+NO-LIVE-CACHE-REBUILD';
   state.localTransportShieldR1277=DIRECT_YOUTUBE_MASTER_R1335?'R1335-YOUTUBE-BYPASSES-NODE-ENCODED-PUMP':'SUPERSEDED-BY-R1278-RELIABLE-PIPE';
   state.localTransportR1278=DIRECT_YOUTUBE_MASTER_R1335?'R1335-DIRECT-FFMPEG-TEE-FIFO-RTMPS-A+B':`R1281-DUAL-PIPE+2x${Math.round(R1278_ENCODED_RESERVOIR_BYTES/1024/1024)}M-RESERVOIR+MPEGTS-RESEND-HEADERS`;
@@ -13108,18 +13122,20 @@ async function playVideoClipR691(previous,item,next,nextListenerPreviewR1135=nul
     // Still consume BOTH outputs of the unified -re child during the whole prime
     // so rawvideo backpressure cannot stall its audio stream. Station inserts
     // use their separate branch above and never use this correction.
+    // Snapshot once: a change during the clip is applied only at the next boundary.
+    const phaseR1638=musicClipPhaseR1638();
     const clipPrimeAudioReadBeforeR1300=Number(audioSource.bytesRead||0);
     const clipPrimeR1300=await prebufferRealVideoStartR1120(
       child,
-      MUSIC_CLIP_ACTIVE_PRIME_MS_R1300
+      phaseR1638.primeMs
     );
     const clipPrimeAudioReadAfterR1300=Number(audioSource.bytesRead||0);
     state.lastMusicClipActivePrimeR1300={
       at:new Date().toISOString(),
       title:shortText(item.title||'VIDEO',52),
-      requestedMs:MUSIC_CLIP_ACTIVE_PRIME_MS_R1300,
+      requestedMs:phaseR1638.primeMs,
       referencePrimeMs:MUSIC_CLIP_AUDIO_PRIME_MS_R1135+950,
-      videoAdvanceMsR1478:MUSIC_CLIP_SYNC_ADVANCE_MS_R1478,
+      videoAdvanceMsR1478:phaseR1638.advanceMs,
       actualMs:Number(clipPrimeR1300?.actualMs||0),
       frames:Number(clipPrimeR1300?.frames||0),
       audioBytesRead:Math.max(0,clipPrimeAudioReadAfterR1300-clipPrimeAudioReadBeforeR1300),
@@ -13162,6 +13178,10 @@ async function playVideoClipR691(previous,item,next,nextListenerPreviewR1135=nul
     );
     stationHandoffActiveR804=false;
     state.videoHandoffMode=stationInsert?'R821-STATION-RAWVIDEO-LIVE-NO-DRAIN':'R816-CLIP-RAWVIDEO-LIVE';
+    if(!stationInsert){
+      const p=state.lastMusicClipActivePrimeR1300;
+      if(p)state.lastMusicClipPhaseR1638={at:new Date().toISOString(),title:shortText(item.title||'VIDEO',52),advanceMs:p.videoAdvanceMsR1478,primeMs:p.requestedMs};
+    }
     if(stationInsert){
       state.stationHandoffModeR821='R821-STATION-LIVE-NO-DRAIN';
       state.stationNoDrainPromotionsR821=Number(state.stationNoDrainPromotionsR821||0)+1;
@@ -15103,7 +15123,7 @@ function publicStatus(){
       albumPingPongR1473:albumPingPongR1473.status(),
       clipMp3HandoffR1488:{...clipMp3HandoffStatsR1488},
       musicClipR1480:{
-        advanceMs:MUSIC_CLIP_SYNC_ADVANCE_MS_R1478,primeMs:MUSIC_CLIP_ACTIVE_PRIME_MS_R1300,
+        ...musicClipPhaseR1638(),lastApplied:state.lastMusicClipPhaseR1638||null,
         current:clipActive && clipPublisher?.__r816VideoRelay?.label==='music-clip'
           ? clipPublisher.__r816VideoRelay.snapshotR1480?.()||null : null,
         last:state.lastMusicClipPlaybackR1480||null
@@ -15373,8 +15393,8 @@ function publicStatus(){
       musicClipDebtCatchupMsR1141:MUSIC_CLIP_R1123_DEBT_CATCHUP_MS_R1141,
       musicClipDebtThresholdMsR1141:MUSIC_CLIP_R1123_DEBT_THRESHOLD_MS_R1141,
       musicClipFadeInSecondsR1136:MUSIC_CLIP_FADE_IN_SECONDS_R1136,
-      musicClipActivePrimeMsR1300:MUSIC_CLIP_ACTIVE_PRIME_MS_R1300,
-      musicClipSyncVideoAdvanceMsR1478:MUSIC_CLIP_SYNC_ADVANCE_MS_R1478,
+      musicClipActivePrimeMsR1300:musicClipPhaseR1638().primeMs,
+      musicClipSyncVideoAdvanceMsR1478:musicClipPhaseR1638().advanceMs,
       mp3ToClipBlackHoldSecondsR1300:MP3_TO_CLIP_BLACK_HOLD_SECONDS_R1300,
       lastMusicClipActivePrimeR1300:state.lastMusicClipActivePrimeR1300||null,
       musicClipR1123MinFrameMsR1135:MUSIC_CLIP_R1123_MIN_FRAME_MS_R1135,
