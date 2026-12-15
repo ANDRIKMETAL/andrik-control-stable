@@ -1,0 +1,49 @@
+name: ANDRIK R2 - exact duplicates and visual references
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/r2-audit-final-20261215.yml
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify music duplicates and protected visual roles
+        env:
+          ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
+          COMMENTS_ADMIN_KEY: ${{ secrets.COMMENTS_ADMIN_KEY }}
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request,urllib.error,collections
+          def log(label,value):
+              print(label,json.dumps(value,ensure_ascii=False),flush=True)
+          token=os.environ.get('ADMIN_KEY','').strip()
+          if not token:raise RuntimeError('Missing admin secret')
+          def fetch(path,admin=False):
+              req=urllib.request.Request('https://andrikmetal.com'+path,headers={'User-Agent':'ANDRIK-owner-storage-audit','Cache-Control':'no-cache',**({'Authorization':'Bearer '+token} if admin else {})})
+              with urllib.request.urlopen(req,timeout=60) as r:return json.load(r)
+          inventory=fetch('/api/control/r2-storage-r922',True)
+          files=inventory['files']
+          audio=[x for x in files if x['kind']=='audio']
+          tracks=fetch('/api/music/downloads')['tracks']
+          active={x['key'] for x in tracks}
+          log('AUDIO_SUMMARY',{'total':len(audio),'download_catalogue':len(active),'outside_catalogue':[{k:x.get(k) for k in ('key','title','size')} for x in audio if x['key'] not in active]})
+          v=fetch('/api/control/radio-visuals-r620/status',True)
+          log('VISUAL_STATUS', {slot:{k:x.get(k) for k in ('key','exists','size','sourceKey')} for slot,x in v.get('visuals',{}).items()})
+          v=fetch('/api/radio/visual-settings-r1442')
+          log('ALBUM_VISUALS',{'albumMode':v.get('albumMode'),'albums':{k:{'kind':x.get('kind'),'exists':x.get('video',{}).get('exists'),'size':x.get('video',{}).get('size')} for k,x in v.get('albums',{}).items()}})
+          d=fetch('/api/control/music/dedupe',True)
+          log('AUDIO_EXACT_DRY_RUN',{'ok':d.get('ok'),'scanned':d.get('objectsScanned'),'duplicateCount':d.get('duplicateCount'),'groups':d.get('groups')})
+          a=fetch('/api/control/music/albums',True)
+          # Report only non-sensitive album and archive metadata, not URLs or tokens.
+          def safe(x):
+              if isinstance(x,list):return [safe(z) for z in x]
+              if isinstance(x,dict):return {k:safe(v) for k,v in x.items() if not any(w in k.lower() for w in ('token','secret','url','password','credential','authorization'))}
+              return x
+          log('ALBUM_STATUS',safe(a))
+          log('NON_MEDIA',{'objects':inventory['bucketObjectCount']-inventory['count'],'bytes':inventory['bucketTotalBytes']-inventory['totalBytes']})
+          PY
