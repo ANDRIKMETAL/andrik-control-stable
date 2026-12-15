@@ -66,6 +66,14 @@ jobs:
                   with urllib.request.urlopen(q,timeout=12) as r:
                       return (p,r.status,mark in r.read().decode('utf-8','replace'))
               except Exception as e:return (p,type(e).__name__,False)
-          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-              for p,st,ok in pool.map(probe,checks):print('PUBLICATION',p,st,ok,flush=True)
+          pending=checks
+          for attempt in range(3):
+              with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+                  results=list(pool.map(probe,pending))
+              for p,st,ok in results:print('PUBLICATION',p,st,ok,flush=True)
+              failed={p for p,st,ok in results if st!=200 or not ok}
+              pending=[item for item in pending if item[0] in failed]
+              if not pending:break
+              if attempt<2:time.sleep(4)
+          if pending:raise SystemExit('Publication not yet confirmed: '+str([p for p,m in pending]))
           PY
