@@ -162,7 +162,7 @@
         // Only isolated samples and actual value changes need a marker; do not clutter confirmed zero runs.
         group.forEach((p,i)=>{
           const val=valueOf(p);
-          if(p===last||p===peak)return;
+          if(p===last||(kind==='viewers'&&p===peak&&valueOf(p)>0))return;
           if(group.length>1&&(val===0||i>0&&val===valueOf(group[i-1])))return;
           plot+='<circle class="audience-sample'+(val===0?' is-zero':'')+'" cx="'+a.x(p.minute)+'" cy="'+a.y(val)+'" r="'+(val===0?1.5:2)+'"><title>'+esc(label(p.minute,ctx))+' · '+number(val)+'</title></circle>';
         });
@@ -329,11 +329,13 @@
       modal?.querySelectorAll('[data-audience-readout]').forEach(el=>{el.textContent=message;});
       return;
     }
-    if(!points.length)return;
+    if(!points.length){showLocal('Нет замеров в этом интервале.');return;}
     selected = points.reduce((nearest,point)=>Math.abs(point.minute-minute)<Math.abs(nearest.minute-minute)?point:nearest,points[0]);
+    if(Math.abs(selected.minute-minute)>10){selected=null;svg.querySelectorAll('.selected-line,.selected-dot').forEach(el=>el.remove());showLocal('В этой части графика нет близких замеров.');return;}
     const stamp = Number.isFinite(selected.at) ? fullTimeFormatter.format(new Date(selected.at)) : label(selected.minute,ctx);
     let message = `${stamp} → онлайн ${selected.online==null?'нет данных':number(selected.online)} · всего LIVE ${selected.views==null?'—':number(selected.views)} · прирост API ${selected.launches==null?'—':'+'+number(selected.launches)}`;
     if(svg.dataset.audienceSvg==='views') message=`${stamp} → всего просмотров LIVE: ${selected.views==null?'—':number(selected.views)}`;
+    showLocal(message);
     text('radioAudiencePointR1483',message);
     modal?.querySelectorAll('[data-audience-readout]').forEach(el => { el.textContent = message; });
     // Keep the pointer's SVG in place: replacing it on every mousemove loses focus.
