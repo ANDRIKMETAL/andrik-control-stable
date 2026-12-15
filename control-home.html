@@ -923,6 +923,129 @@ body.control-home-page.control-menu-visible .control-swipe-indicator{display:non
 <!-- Metricool website analytics (R1551) -->
 <script>function loadScript(a){var b=document.getElementsByTagName("head")[0],c=document.createElement("script");c.type="text/javascript",c.src="https://tracker.metricool.com/resources/be.js",c.onreadystatechange=a,c.onload=a,b.appendChild(c)}loadScript(function(){beTracker.t({hash:"534ddb4d05553ee7365464b05baf360c"})});</script>
 <link rel="stylesheet" href="/assets/control-compact-sections.css?v=api-recovery-20261215">
+<style id="andrik-home-centered-neon-20261215">
+/* Home-only visual update. Existing R2 route, radio logic and fixed action buttons are preserved. */
+body.control-home-page .control-menu-page .control-home-menu-card.is-r2{display:none!important}
+body.control-home-page.control-menu-visible .control-menu-page .control-home-menu-card.is-observability{
+  border:1px solid #45d99a!important;
+  background:linear-gradient(112deg,#123529,#071a18 65%,#102b23)!important;
+  box-shadow:inset 0 0 15px #35df9622,0 0 12px #35df9633!important;
+}
+body.control-home-page.control-menu-visible .control-menu-page .control-home-menu-card.is-observability>span{
+  border:1px solid #45d99a!important;
+  background:radial-gradient(circle at 30% 20%,#205842,#091c18)!important;
+  box-shadow:0 0 9px #35df9633,inset 0 0 7px #35df9622!important;
+}
+body.control-home-page.control-menu-visible .control-menu-page .control-home-menu-card.is-observability small{color:#8cebc3!important}
+@media screen and (orientation:portrait){
+  body.control-home-page.control-menu-visible .control-menu-page .control-swipe-page-inner{
+    padding:2px 0 calc(8px + env(safe-area-inset-bottom))!important;
+    gap:0!important;
+    align-items:center!important;
+    justify-content:flex-start!important;
+  }
+  body.control-home-page.control-menu-visible .control-menu-page .control-menu-heading{
+    width:min(80%,340px)!important;
+    flex:0 0 auto!important;
+    margin:0 auto 5px!important;
+    gap:3px!important;
+  }
+  body.control-home-page.control-menu-visible .control-menu-page .control-admin-heading-copy{width:100%!important;text-align:center!important}
+  body.control-home-page.control-menu-visible .control-menu-page .control-home-menu{
+    --home-card-height:clamp(39px,5.9dvh,48px);
+    box-sizing:border-box!important;
+    width:min(80%,340px)!important;
+    max-width:340px!important;
+    flex:0 0 auto!important;
+    grid-template-columns:minmax(0,1fr)!important;
+    grid-template-rows:none!important;
+    grid-auto-rows:var(--home-card-height)!important;
+    align-content:start!important;
+    gap:clamp(4px,.75dvh,6px)!important;
+    margin:0 auto!important;
+    padding:0!important;
+    overflow:visible!important;
+  }
+  body.control-home-page.control-menu-visible .control-menu-page .control-home-menu-card{
+    display:grid!important;
+    width:100%!important;
+    min-width:0!important;
+    min-height:var(--home-card-height)!important;
+    height:var(--home-card-height)!important;
+    max-height:var(--home-card-height)!important;
+    grid-template-columns:clamp(28px,4.4dvh,36px) minmax(0,1fr) 12px!important;
+    align-items:center!important;
+    gap:9px!important;
+    padding:3px 11px!important;
+    border-radius:999px!important;
+  }
+  body.control-home-page.control-menu-visible .control-menu-page .control-home-menu-card.is-r2{display:none!important}
+  body.control-home-page.control-menu-visible .control-menu-page .control-home-menu-card>span{
+    width:clamp(28px,4.4dvh,36px)!important;
+    height:clamp(28px,4.4dvh,36px)!important;
+    min-width:0!important;
+    border-radius:50%!important;
+    font-size:1.04rem!important;
+  }
+  body.control-home-page.control-menu-visible .control-menu-page .control-home-menu-card small{
+    font-size:clamp(.53rem,1.3dvh,.62rem)!important;
+    line-height:1!important;margin:0 0 2px!important;
+  }
+  body.control-home-page.control-menu-visible .control-menu-page .control-home-menu-card strong{
+    font-size:clamp(.82rem,3.8vw,1.02rem)!important;
+    line-height:1.08!important;margin:0!important;white-space:nowrap!important;
+  }
+  body.control-home-page.control-menu-visible .control-menu-page .control-home-menu-card p{display:none!important}
+  body.control-home-page.control-menu-visible .control-menu-page .admin-hub-quick-r418{
+    width:min(80%,340px)!important;flex:0 0 auto!important;
+    margin:6px auto 0!important;gap:8px!important;
+  }
+  body.control-home-page.control-menu-visible .control-menu-page .admin-hub-quick-r418 a{
+    min-height:30px!important;padding:4px 5px!important;
+    border-radius:999px!important;font-size:.72rem!important;white-space:nowrap!important;
+  }
+  body.control-home-page.control-menu-visible .control-menu-page .admin-hub-globe-r418{
+    box-sizing:border-box!important;
+    flex:1 1 0%!important;
+    min-height:82px!important;
+    width:min(56vw,calc(100vw - 150px),232px)!important;
+    max-width:232px!important;
+    margin:5px auto 0!important;
+    padding:0!important;
+    display:grid!important;
+    grid-template-columns:minmax(0,1fr)!important;
+    grid-template-rows:auto auto!important;
+    align-content:center!important;justify-items:center!important;
+    transform:none!important;
+    overflow:visible!important;
+    container-type:size;
+  }
+  body.control-home-page.control-menu-visible .control-menu-page .admin-hub-globe-sphere-r418{
+    --home-globe-size:min(100%,clamp(64px,calc(100dvh - 505px),220px));
+    box-sizing:border-box!important;
+    width:var(--home-globe-size)!important;height:auto!important;aspect-ratio:1!important;
+    margin:0!important;
+    border:1px solid #54d9edaa!important;
+    box-shadow:inset -16px -10px 25px #000b,0 0 22px #36cfe655,0 0 42px #28a4d522!important;
+  }
+  @supports (width:1cqh){
+    body.control-home-page.control-menu-visible .control-menu-page .admin-hub-globe-sphere-r418{--home-globe-size:min(100cqw,calc(100cqh - 22px),220px)}
+  }
+  body.control-home-page.control-menu-visible .control-menu-page .admin-hub-globe-halo-r418{
+    top:auto!important;align-self:center!important;justify-self:center!important;
+    width:100%!important;height:auto!important;aspect-ratio:1!important;
+    max-width:220px!important;margin-top:-17px!important;
+    box-shadow:none!important;
+  }
+  body.control-home-page.control-menu-visible .control-menu-page .admin-hub-globe-r418>strong{
+    margin:4px 0 0!important;font-size:.77rem!important;line-height:1.1!important;color:#d9f9ff!important;
+  }
+  body.control-home-page.control-menu-visible .control-menu-page .control-version-footer,
+  body.control-home-page.control-menu-visible > .control-split-version-r181{
+    display:none!important;visibility:hidden!important;
+  }
+}
+</style>
 </head>
 <body class="trika-standalone-page comments-admin-page control-page control-home-page r137-eye-motion-page">
 <nav class="topbar control-topbar control-home-topbar"><div class="wrap nav-shell control-home-topbar-minimal"><a class="control-center-logo" id="controlCenterLogo" href="https://andrikmetal.com/" aria-label="Открыть главный сайт ANDRIK"><img class="logo-ok" src="/assets/control-topbar-eye-triangle.jpg?v=55.00-r129" alt=""/><img class="logo-error" src="/assets/andrik-control-red-triangle-192.png" alt=""/></a></div></nav>
@@ -954,7 +1077,7 @@ body.control-home-page.control-menu-visible .control-swipe-indicator{display:non
           <header class="control-page-heading control-menu-heading"><a class="andrik-ai-shortcut" href="/ai-agents-admin.html" aria-label="Открыть AI Агенты"><span class="andrik-ai-face">🤖</span><span>AI Агенты</span></a><div class="control-admin-heading-copy"><span class="eyeline">УПРАВЛЕНИЕ ПРОЕКТОМ</span></div></header>
           <section class="control-home-menu" aria-label="Главное меню Live Web AI">
             <a class="control-home-menu-card is-radio" href="/radio-control-admin.html?v=55.00-r1262"><span>🔴</span><div><small>24/7 эфир</small><strong>Радио</strong><p>Запуск, остановка, YouTube Stream, TikTok, Facebook, режим ведущего и живая строка.</p></div><b>›</b></a>
-            <a class="control-home-menu-card is-r2" href="/r2-storage-admin.html?v=55.00-r925"><span>☁️</span><div><small>Cloudflare R2</small><strong>Хранилище</strong><p>3D-индикатор заполнения R2, музыка и видео, переименование и безопасное удаление.</p></div><b>›</b></a>
+            <a class="control-home-menu-card is-r2" hidden href="/r2-storage-admin.html?v=55.00-r925"><span>☁️</span><div><small>Cloudflare R2</small><strong>Хранилище</strong><p>3D-индикатор заполнения R2, музыка и видео, переименование и безопасное удаление.</p></div><b>›</b></a>
             <a class="control-home-menu-card is-service" href="/admin-sections.html?section=service&v=api-recovery-20261215"><span>⚙️</span><div><small>Система</small><strong>Служебное</strong><p>Cron, диагностика и push проекта.</p></div><b>›</b></a>
             <a class="control-home-menu-card is-observability" href="/admin-sections.html?section=monitor&v=55.00-r420"><span>📡</span><div><small>Надёжность</small><strong>Мониторинг</strong><p>Встроенная проверка сайта, Control, Worker и график времени ответа.</p></div><b>›</b></a>
             <a class="control-home-menu-card is-releases" href="/admin-sections.html?section=releases&v=api-recovery-20261215"><span>🚀</span><div><small>Музыка и тексты</small><strong>Релизы</strong><p>Тексты песен, публикации и история релизов.</p></div><b>›</b></a>
