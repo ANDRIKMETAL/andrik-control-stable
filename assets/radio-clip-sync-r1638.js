@@ -19,7 +19,7 @@ if(pending&&Date.now()-pending.at>180000){pending=null;say('Нет подтве�
 if(!ready&&!pending&&!busy)say('Применение заблокировано: '+reasons.join('; ')+'.');
 else if(ready&&!pending&&!busy&&/^(Ожидаю|Применение заблокировано|Не удалось получить)/.test(msg.textContent))say('Готово. Меняется только параметр фазы.');
 }catch(e){ready=false;state.textContent='Нет связи';say('Не удалось получить свежий статус: '+e.message);}finally{refreshing=false;lock();}}
-slider.oninput=()=>{dirty=true;paint(Number(slider.value));};number.onchange=()=>{dirty=true;paint(number.value.trim()===''?selected:Number(number.value));};
+slider.oninput=()=>{dirty=true;paint(Number(slider.value));};number.oninput=()=>{dirty=true;};number.onchange=()=>{dirty=true;paint(number.value.trim()===''?selected:Number(number.value));};
 for(const el of nudges)el.onclick=()=>{dirty=true;paint(selected+Number(el.dataset.clipSyncDelta));};
 reset.onclick=()=>{dirty=true;paint(330);say('330 мс выбрано. Нажми «Применить».');};
 apply.onclick=async()=>{if(!ready||busy||pending)return;paint(number.value.trim()===''?selected:Number(number.value));busy=true;lock();try{const d=await api('command',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'clip-sync-r1638',advanceMs:selected})});if(!d.command?.id)throw Error('Нет ID команды');pending={id:d.command.id,at:Date.now()};say('Команда принята. Ожидаю подтверждение VPS…');}catch(e){say('Отправка не подтверждена: '+e.message+'. Сначала обнови статус.');}finally{busy=false;await refresh();}};
