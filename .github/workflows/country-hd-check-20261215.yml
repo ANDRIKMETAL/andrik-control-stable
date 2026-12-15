@@ -1,0 +1,41 @@
+name: ANDRIK country HD and Russian city names verification
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/country-hd-check-20261215.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate script and Russian names
+        run: |
+          node --check assets/country-map-r352.js
+          node --check assets/country-city-r372.js
+          node --check assets/country-city-history-r439.js
+          node <<'JS'
+          global.window={};
+          require('./assets/country-city-ru-20261215.js');
+          const a=require('assert/strict');
+          for(const [input,expected] of [['Minsk','Минск'],['Bobruysk','Бобруйск'],["Homyel'",'Гомель'],['San Jose','Сан-Хосе'],['Frankfurt am Main','Франкфурт-на-Майне'],['Stuttgart','Штутгарт'],['Freiburg','Фрайбург'],['Kyiv','Киев'],['Kodyma','Кодыма']])a.equal(window.AndrikCityRu.localize(input),expected);
+          console.log('CITY_RU_OK');
+          JS
+      - name: Verify NASA imagery and published files
+        run: |
+          python3 - <<'PY'
+          import urllib.request,urllib.parse,concurrent.futures
+          def probe(country,bbox):
+              q=urllib.parse.urlencode(dict(SERVICE='WMS',VERSION='1.1.1',REQUEST='GetMap',LAYERS='BlueMarble_ShadedRelief_Bathymetry',STYLES='',SRS='EPSG:4326',BBOX=bbox,WIDTH=1536,HEIGHT=768,FORMAT='image/jpeg'))
+              try:
+                  with urllib.request.urlopen('https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?'+q,timeout=25) as r:
+                      data=r.read(); print('NASA_IMAGE',country,r.status,r.headers.get('Content-Type'),len(data),data.startswith(b'\xff\xd8'),flush=True)
+              except Exception as e: print('NASA_IMAGE',country,type(e).__name__,flush=True)
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+              list(pool.map(lambda p:probe(*p),[('UA','22,44,40,53'),('BY','23,51,33,57'),('DE','5,47,16,56')]))
+          try:
+              with urllib.request.urlopen('https://control.andrikmetal.com/assets/country-map-r352.js?v=country-hd-ru-20261215',timeout=15) as r: print('PUBLISHED_HD',b'country-relief-hd' in r.read(),flush=True)
+          except Exception as e:print('PUBLISHED_HD',type(e).__name__,flush=True)
+          PY
