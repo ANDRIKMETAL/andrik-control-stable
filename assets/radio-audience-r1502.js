@@ -160,9 +160,10 @@
         plot += `<path class="viewer-line" d="${line}"/>`;
       }
       const known = points.filter(point => (kind==='views'?point.views:point.online) != null);
-      plot += known.filter((point,index)=>index===0||index===known.length-1||point.videoId!==known[index-1].videoId||point.minute-known[index-1].minute>10||((kind==='views'?point.views:point.online)!==(kind==='views'?known[index-1].views:known[index-1].online))).map((point, index, visible) => `<circle class="viewer-point${index===visible.length-1?' current':''}" cx="${a.x(point.minute)}" cy="${a.y(kind==='views'?point.views:point.online)}" r="${index===visible.length-1?4.8:2.1}"><title>${esc(Number.isFinite(point.at)?fullTimeFormatter.format(new Date(point.at)):point.minute)} · ${number(kind==='views'?point.views:point.online)} ${kind==='views'?'просмотров LIVE':'зр.'}</title></circle>`).join('');
+      const endpoints=new Set(segments.flatMap(group=>[group[0],group.at(-1)]));
+      plot += known.filter((point,index)=>endpoints.has(point)||index===0||index===known.length-1||((kind==='views'?point.views:point.online)!==(kind==='views'?known[index-1].views:known[index-1].online))).map((point, index, visible) => `<circle class="viewer-point${index===visible.length-1?' current':''}" cx="${a.x(point.minute)}" cy="${a.y(kind==='views'?point.views:point.online)}" r="${index===visible.length-1?4.8:2.1}"><title>${esc(Number.isFinite(point.at)?fullTimeFormatter.format(new Date(point.at)):point.minute)} · ${number(kind==='views'?point.views:point.online)} ${kind==='views'?'просмотров LIVE':'зр.'}</title></circle>`).join('');
       const last=known.at(-1);
-      if(last){const value=kind==='views'?last.views:last.online,px=a.x(last.minute),py=a.y(value);annotation=`<text class="r1642-latest" x="${Math.min(width-20,Math.max(a.left+30,px))}" y="${Math.max(16,py-14)}" text-anchor="end">${number(value)}</text>`;if(known.every(p=>(kind==='views'?p.views:p.online)===value))note='За выбранный период значение не менялось.';}
+      if(last){const value=kind==='views'?last.views:last.online,px=a.x(last.minute),py=a.y(value);annotation=`<text class="r1642-latest" x="${Math.min(width-20,Math.max(a.left+30,px))}" y="${Math.max(16,py-14)}" text-anchor="end">${number(value)}</text>`;if(known.length===1)note='В выбранном интервале только один замер.';else if(known.every(p=>(kind==='views'?p.views:p.online)===value))note='Все доступные замеры за выбранный период имеют одинаковое значение.';}
       if (selected && selected.minute >= span.start && selected.minute <= span.end && (kind==='views'?selected.views:selected.online) != null) plot += `<line class="selected-line" x1="${a.x(selected.minute)}" y1="${a.top}" x2="${a.x(selected.minute)}" y2="${a.top+a.plotH}"/><circle class="selected-dot" cx="${a.x(selected.minute)}" cy="${a.y(kind==='views'?selected.views:selected.online)}" r="5"/>`;
     } else {
       definitions += `<linearGradient id="${gradient}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffe69d"/><stop offset="100%" stop-color="#d18722"/></linearGradient>`;
@@ -311,11 +312,6 @@
     const stamp = Number.isFinite(selected.at) ? fullTimeFormatter.format(new Date(selected.at)) : label(selected.minute,ctx);
     let message = `${stamp} → онлайн ${selected.online==null?'нет данных':number(selected.online)} · всего LIVE ${selected.views==null?'—':number(selected.views)} · прирост API ${selected.launches==null?'—':'+'+number(selected.launches)}`;
     if(svg.dataset.audienceSvg==='views') message=`${stamp} → всего просмотров LIVE: ${selected.views==null?'—':number(selected.views)}`;
-    if (svg.dataset.audienceSvg === 'launches') {
-      const bucket = bucketsFor(ctx,span).buckets.find(item=>minute>=item.start&&minute<item.end);
-      if (bucket?.value==null)message='В этом интервале нет замеров прироста.';
-      else message = `${label(bucket.start,ctx)}–${label(bucket.end,ctx,true)} → API +${number(bucket.value)} · замер ${stamp}`;
-    }
     text('radioAudiencePointR1483',message);
     modal?.querySelectorAll('[data-audience-readout]').forEach(el => { el.textContent = message; });
     // Keep the pointer's SVG in place: replacing it on every mousemove loses focus.
