@@ -1,4 +1,4 @@
-name: ANDRIK Radio - restore original cache and install R1638
+name: ANDRIK Radio - install R1638 with active agent detection
 on:
   push:
     branches: [main]
