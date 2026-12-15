@@ -10615,7 +10615,7 @@ function readyMp3ScrollCacheR1646(sourcePath){
        meta.source?.size!==src.size||meta.source?.mtime!==Math.trunc(src.mtimeMs)||
        meta.outputSize!==out.size||out.size<32000||out.size>350*1024*1024||
        !Number.isInteger(meta.frames)||meta.frames<25||meta.frames>5600||
-       Math.abs(Number(meta.speed)/110-1)>0.0200001||
+       !Number.isFinite(Number(meta.speed))||Math.abs(Number(meta.speed)/110-1)>0.0300001||
        meta.tickerTextHash!==createHash('sha256').update(tickerTextR1434()).digest('hex'))return '';
     if(!/^r1436-emoji-[a-f0-9]+-\d+\.png$/.test(meta.ticker?.name||''))return '';
     const png=statSync(CACHE_DIR+'/'+meta.ticker.name);
