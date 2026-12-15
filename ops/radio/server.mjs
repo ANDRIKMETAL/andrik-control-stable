@@ -767,7 +767,7 @@ const DISABLED_ALBUM_PREFIXES = Object.freeze([]);
 
 const state = {
   service: 'ANDRIK Metal Radio 24/7',
-  version: 'R1640-SELECTABLE-ROTATION+R1639-SYNC+R1479-ALBUM',
+  version: 'R1640-SELECTABLE-ROTATION+R1639-SYNC+R1479-ALBUM+R1643-DIAG-PACING',
   cpuHeadroomProfileR794:'R796-LIVE-FAST-SCALE-COMPACT-EQ-FINITE-FADE-PRESCALED-STATIC',
   cpuHeadroomProfileR1129:CPU_HEADROOM_PROFILE_R1129,
   liveClipPrepThrottleR1277:'READRATE-0.35+NICE19+THREAD1',
@@ -1248,6 +1248,29 @@ function setLiveTitleR724(text,{delayMs=0}={}){
 // through the web agent without leaking secrets.
 let diagnosticRingR802=[];
 const ffmpegLogCountersR1160K=new Map();
+// R1643: continuity telemetry is not a reason to block the 25fps writer on disk.
+// Preserve exact totals and peak durations; coalesce only these high-frequency events.
+const continuityDiagR1643=new Map();
+function continuityDiagnosticR1643(event,data={},now=Date.now(),record=diagRecordR802){
+  let s=continuityDiagR1643.get(event);
+  if(!s){s={total:0,suppressed:0,pending:0,lastPersisted:null,lastAt:null,peakGapMs:0,peakHeldMs:0,peakFills:0,last:null};continuityDiagR1643.set(event,s);}
+  s.total++;
+  s.lastAt=new Date(now).toISOString();
+  s.last={...data};
+  s.peakGapMs=Math.max(s.peakGapMs,Number(data.gapMs)||0);
+  s.peakHeldMs=Math.max(s.peakHeldMs,Number(data.heldMs)||0);
+  s.peakFills=Math.max(s.peakFills,Number(data.fills)||0);
+  const serious=(Number(data.gapMs)||0)>=250||(Number(data.heldMs)||0)>=250||(Number(data.fills)||0)>=6;
+  if(!serious&&s.lastPersisted!==null&&now>=s.lastPersisted&&now-s.lastPersisted<15000){
+    s.suppressed++;s.pending++;return null;
+  }
+  const rec=record(event,{...data,occurrencesR1643:s.total,coalescedSincePreviousR1643:s.pending,peakGapMsR1643:s.peakGapMs,peakHeldMsR1643:s.peakHeldMs,peakFillsR1643:s.peakFills});
+  if(rec!==null){s.lastPersisted=now;s.pending=0;}
+  return rec;
+}
+function continuityDiagnosticStatusR1643(){
+  return {version:'R1643',intervalMs:15000,events:Object.fromEntries([...continuityDiagR1643].map(([key,s])=>[key,{...s,last:s.last?{...s.last}:null}]))};
+}
 const stationIntegrityCacheR802=new Map();
 function diagTextR802(value,max=360){
   let text=cleanText(value??'');
@@ -10190,7 +10213,7 @@ function startPublisher(){
         const heldMs=Math.max(0,Date.now()-Number(r1085.continuityStartedAtR1400||Date.now()));
         r1085.continuityActiveR1400=false;
         state.masterVideoContinuityActiveR1400=false;
-        diagRecordR802('r1400-master-video-continuity-recovered',{heldMs,fills:Number(r1085.continuityFillsR1400||0),current:shortText(state.current?.title||'',52)});
+        continuityDiagnosticR1643('r1400-master-video-continuity-recovered',{heldMs,fills:Number(r1085.continuityFillsR1400||0),current:shortText(state.current?.title||'',52)});
       }
     }
     if(isFrame && r1085.armed && Number(r1085.continuityDebtR1402||0)>0 &&
@@ -10204,7 +10227,7 @@ function startPublisher(){
       state.masterVideoContinuityDebtR1402=Number(r1085.continuityDebtR1402||0);
       state.masterVideoContinuityRepayDropsR1402=Number(r1085.continuityRepayDropsR1402||0);
       if(Number(r1085.continuityDebtR1402||0)===0){
-        diagRecordR802('r1402-master-video-continuity-phase-restored',{repayDrops:Number(r1085.continuityRepayDropsR1402||0),leadMs:Math.round((r1085.audioBytes/(AUDIO_SAMPLE_RATE*4)-r1085.videoFrames/VIDEO_FPS)*1000),current:shortText(state.current?.title||'',52)});
+        continuityDiagnosticR1643('r1402-master-video-continuity-phase-restored',{repayDrops:Number(r1085.continuityRepayDropsR1402||0),leadMs:Math.round((r1085.audioBytes/(AUDIO_SAMPLE_RATE*4)-r1085.videoFrames/VIDEO_FPS)*1000),current:shortText(state.current?.title||'',52)});
       }
       return true;
     }
@@ -10359,7 +10382,7 @@ function startPublisher(){
         r1085.continuityStartedAtR1400=now;
         r1085.continuityFillsR1400=0;
         state.masterVideoContinuityActiveR1400=true;
-        diagRecordR802('r1400-master-video-continuity-hold',{gapMs,current:shortText(state.current?.title||'',52),clip:Boolean(clipActive)});
+        continuityDiagnosticR1643('r1400-master-video-continuity-hold',{gapMs,current:shortText(state.current?.title||'',52),clip:Boolean(clipActive)});
       }
       r1085.originalVideoWrite(r1085.lastFrame);
       r1085.videoFrames++;r1085.actualVideoFramesR1160K++;r1085.duplicated++;r1085.continuityFillsR1400++;
@@ -15189,6 +15212,7 @@ function publicStatus(){
       albumPingPongR1473:albumPingPongR1473.status(),
       clipMp3HandoffR1488:{...clipMp3HandoffStatsR1488},
       rotationControlR1640:rotationStatusR1640(),
+      continuityDiagnosticR1643:continuityDiagnosticStatusR1643(),
       musicClipR1480:{
         ...musicClipPhaseR1638(),lastApplied:state.lastMusicClipPhaseR1638||null,
         current:clipActive && clipPublisher?.__r816VideoRelay?.label==='music-clip'
