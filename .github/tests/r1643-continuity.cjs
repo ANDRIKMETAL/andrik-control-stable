@@ -8,7 +8,7 @@ assert(start>=0&&end>start);
 function setup(){
  const box={};vm.createContext(box);vm.runInContext(src.slice(start,end)+';globalThis.api={continuityDiagnosticR1643,continuityDiagnosticStatusR1643}',box);
  const records=[];const record=(event,data)=>{records.push({event,data});return {};};
- const emit=(event,data,at)=>box.api.continuityDiagnosticR1643(event,data,at,record);
+ const emit=(event,data,at,writer=record)=>box.api.continuityDiagnosticR1643(event,data,at,writer);
  return {emit,records,status:()=>JSON.parse(JSON.stringify(box.api.continuityDiagnosticStatusR1643()))};
 }
 test('short events are coalesced, all occurrences and peaks retained',()=>{
@@ -24,5 +24,5 @@ test('independent counters for holds and recoveries',()=>{
  const t=setup();t.emit('hold',{gapMs:80},0);t.emit('recover',{heldMs:10},1);assert.equal(t.records.length,2);
 });
 test('failed write does not mark telemetry persisted',()=>{
- const t=setup();t.emit('hold',{gapMs:80},0);assert.equal(t.status().events.hold.total,1);
+ const t=setup();t.emit('hold',{gapMs:80},0,()=>null);assert.equal(t.status().events.hold.lastPersisted,null);t.emit('hold',{gapMs:81},1);assert.equal(t.records.length,1);assert.equal(t.status().events.hold.total,2);
 });
