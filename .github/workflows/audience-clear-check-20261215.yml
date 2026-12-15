@@ -1,0 +1,64 @@
+name: ANDRIK audience chart verification
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/audience-clear-check-20261215.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate chart rendering with known samples and gaps
+        run: |
+          node --check assets/radio-audience-r1502.js
+          node <<'JS'
+          const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
+          let source=fs.readFileSync('assets/radio-audience-r1502.js','utf8');
+          const start=source.indexOf('  streamInput?.addEventListener');
+          assert(start>0);
+          source=source.slice(0,start)+'globalThis.test={draw,axes,bucketsFor,setData:d=>data=d};})();';
+          const box={value:'2026-12-14'};
+          const sandbox={document:{getElementById:()=>box},window:{innerHeight:740},Intl,Date,console};
+          vm.createContext(sandbox);vm.runInContext(source,sandbox);
+          const {draw,setData,bucketsFor}=sandbox.test;
+          setData({date:'2026-12-14',today:'2026-12-15'});
+          const ctx={date:'2026-12-14',start:Date.parse('2026-12-13T23:00:00Z'),length:1440,points:[
+            {minute:480,online:0,views:10,launches:0,videoId:'a'},
+            {minute:482,online:3,views:12,launches:2,videoId:'a'},
+            {minute:484,online:0,views:12,launches:0,videoId:'a'},
+            {minute:600,online:null,views:null,launches:null,videoId:'a'},
+            {minute:720,online:1,views:13,launches:1,videoId:'a'}
+          ]};
+          const span={start:0,end:1440,width:1440};
+          for(const width of [260,320,680])for(const kind of ['viewers','launches','views']){
+            const out={getBoundingClientRect:()=>({width}),querySelector:()=>null,innerHTML:''};
+            draw(kind,out,ctx,span);
+            assert(out.innerHTML.includes('audience-flat-chart'));
+            assert(!/NaN|Infinity|r1642-plot-depth/.test(out.innerHTML));
+            assert(out.innerHTML.includes('audience-local-readout'));
+            if(kind==='viewers')assert(out.innerHTML.includes('audience-peak'));
+            if(kind==='launches')assert(out.innerHTML.includes('audience-bar'));
+            console.log('RENDER_OK',width,kind);
+          }
+          assert.equal(bucketsFor(ctx,span).total,3);
+          assert.equal(bucketsFor(ctx,span).buckets[10].value,null);
+          const empty={getBoundingClientRect:()=>({width:320}),querySelector:()=>null,innerHTML:''};
+          draw('viewers',empty,{...ctx,points:[]},span);
+          assert(empty.innerHTML.includes('r1156-chart-empty'));
+          console.log('GAPS_AND_EMPTY_OK');
+          JS
+      - name: Check Cloudflare publication
+        run: |
+          python3 - <<'PY'
+          import urllib.request,time
+          host='https://control.andrikmetal.com'
+          for path,marker in [('/radio-youtube-admin.html','audience-clear-20261215'),('/assets/radio-audience-r1502.js','audience-flat-chart'),('/assets/radio-audience-r1485.css','audience-plot-shell')]:
+              try:
+                  q=urllib.request.Request(host+path+'?v=audience-clear-20261215&check='+str(time.time_ns()),headers={'User-Agent':'ANDRIK-owner-storage-audit','Cache-Control':'no-cache'})
+                  with urllib.request.urlopen(q,timeout=12) as r:
+                      print('PUBLICATION',path,r.status,marker in r.read().decode('utf-8','replace'),flush=True)
+              except Exception as e:print('PUBLICATION',path,type(e).__name__,flush=True)
+          PY
