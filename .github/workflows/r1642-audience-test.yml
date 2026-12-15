@@ -1,0 +1,21 @@
+name: ANDRIK R1642 audience charts (frontend tests only)
+on:
+  push:
+    branches: [fix/r1642-audience-3d-charts, main]
+    paths:
+      - .github/workflows/r1642-audience-test.yml
+      - .github/tests/r1642-audience.cjs
+      - assets/radio-audience-r1502.js
+      - assets/radio-audience-r1485.css
+      - radio-youtube-admin.html
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          node --check assets/radio-audience-r1502.js
+          node --test .github/tests/r1642-audience.cjs
