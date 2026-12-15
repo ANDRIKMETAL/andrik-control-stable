@@ -622,6 +622,7 @@ async function localStatus(){
         transport:{container:'FLV',protocol:'RTMPS',lanes:Number(d.rtmpsEstablishedConnectionsR792||0),expectedLanes:Number(d.rtmpsExpectedConnectionsR792||2),dualIngest:Boolean(d.youtubeDualIngestEnabled)}
       },
       runtimeMetricsR1160K:d.runtimeMetricsR1160K||null,
+      clipSyncControlR1638:true,
       watchdogR1293:d.watchdogR1293||null,
       transportWatchdogMode:d.transportWatchdogMode||null,
       transportSelfHealPending:Boolean(d.transportSelfHealPending),
@@ -788,6 +789,29 @@ async function execute(action,command={},headers={}){
       const d=await localControlR721('/control/full-fit');
       return {ok:true,output:`FULL FRAME FIT / NO CROP ✅\nR721 feeder reloaded · RTMPS publisher NOT restarted\n${JSON.stringify(d)}`};
     }catch(e){return {ok:false,output:`FULL FRAME FIT ❌\n${e.message||e}`};}
+  }
+  if(action==='clip-sync-r1638'){
+    const ms=command.advanceMs;
+    if(!Number.isInteger(ms)||ms<0||ms>1000||ms%10!==0)return {ok:false,output:'R1638 invalid value'};
+    const dir='/etc/andrik-radio',file=dir+'/clip-sync-ms';
+    let temp='';
+    try{
+      const before=await jsonFetch('http://127.0.0.1:8080/status',{signal:AbortSignal.timeout(3000)});
+      const r=before.runtimeMetricsR1160K;
+      if(r?.musicClipR1480?.supported!==true||!before.publisherRunning||before.transportHealthy!==true||!r.nodePid||!r.publisherPid)throw new Error('R1638 radio not ready; no changes');
+      fs.mkdirSync(dir,{recursive:true,mode:0o755});
+      if(!fs.lstatSync(dir).isDirectory()||fs.lstatSync(dir).isSymbolicLink())throw new Error('unsafe config directory');
+      temp=dir+'/.clip-sync-ms-'+process.pid+'-'+Date.now();
+      fs.writeFileSync(temp,String(ms)+'\n',{mode:0o644,flag:'wx'});
+      fs.chmodSync(temp,0o644);
+      fs.renameSync(temp,file);
+      temp='';
+      const after=await jsonFetch('http://127.0.0.1:8080/status',{signal:AbortSignal.timeout(3000)});
+      const a=after.runtimeMetricsR1160K;
+      if(a?.musicClipR1480?.advanceMs!==ms||a.nodePid!==r.nodePid||a.publisherPid!==r.publisherPid||!after.publisherRunning||after.transportHealthy!==true)throw new Error('Saved setting; live verification failed, inspect status');
+      return {ok:true,output:'R1638 saved '+ms+' ms; applies at next music clip. Same node/publisher PID; no media writes or restart.'};
+    }catch(e){return {ok:false,output:'R1638: '+String(e?.message||e)};}
+    finally{if(temp){try{fs.unlinkSync(temp)}catch(_){}}}
   }
   if(action==='audio-delay'){
     const delayMs=Number(command.delayMs);
