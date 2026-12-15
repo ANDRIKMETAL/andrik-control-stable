@@ -88,6 +88,8 @@ halo.setAttribute('r',String(base));
 halo.setAttribute('opacity','.78');
 addAnimate(halo,'r',`${base};${(base*2.65).toFixed(1)};${(base*2.85).toFixed(1)}`,'2.45s','0s');
 addAnimate(halo,'opacity','.78;.14;0','2.45s','0s');
+// One native pulse per marker is enough; avoid redundant SVG animation.
+return;
 const extra=document.createElementNS(NS,'circle');
 extra.classList.add('country-city-native-halo-r372','country-city-native-halo-r372-extra');
 extra.setAttribute('cx',point.getAttribute('cx')||'0');
@@ -109,7 +111,8 @@ map.addEventListener('click',event=>{
 const marker=event.target?.closest?.('.country-city-marker-r360');
 if(marker&&map.contains(marker))showCity(marker);
 },true);
-new MutationObserver(()=>requestAnimationFrame(sync))
+let markerFrame=0;
+new MutationObserver(()=>{if(!markerFrame)markerFrame=requestAnimationFrame(()=>{markerFrame=0;sync()})})
 .observe(map,{subtree:true,childList:true});
 ['andrik:country-deep-changed','andrik:country-focus-changed','andrik:ecosystem-layer-changed','andrik:audience-data']
 .forEach(name=>window.addEventListener(name,()=>requestAnimationFrame(sync),{passive:true}));

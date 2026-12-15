@@ -146,6 +146,12 @@ function cityGeoFallback(code,layer){
   return cached||null;
 }
 // NASA GIBS WMS 1.1.1 geographic projection; local Earth texture is always a fallback.
+const reliefWarm=new Map();
+function warmRelief(code){
+ const shape=(window.__ANDRIK_COUNTRY_SHAPES_R341__||{})[code];if(!shape?.bbox||reliefWarm.has(code))return;
+ const images=[];for(let i=0;i<(shape.bbox[2]>180?2:1);i++){const img=new Image();img.decoding='async';img.src='/api/map-relief-v1/'+code+'/'+i+'.jpg';images.push(img)}
+ reliefWarm.set(code,images);if(reliefWarm.size>12)reliefWarm.delete(reliefWarm.keys().next().value);
+}
 function reliefMarkup(shape){
   const [minx,miny,maxx,maxy]=shape.bbox;
   const scale=Math.min(1000/(maxx-minx),600/(maxy-miny))*.88;
@@ -162,7 +168,7 @@ function reliefMarkup(shape){
     const res=Math.min(1536/dx,1024/dy);
     const iw=Math.max(16,Math.round(dx*res)),ih=Math.max(16,Math.round(dy*res));
     const q=new URLSearchParams({SERVICE:'WMS',VERSION:'1.1.1',REQUEST:'GetMap',LAYERS:'BlueMarble_ShadedRelief_Bathymetry',STYLES:'',SRS:'EPSG:4326',BBOX:[west,south,east,north].map(v=>v.toFixed(5)).join(','),WIDTH:String(iw),HEIGHT:String(ih),FORMAT:'image/jpeg'});
-    const url='https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?'+q;
+    const url='/api/map-relief-v1/'+selectedCode()+'/'+(shift?1:0)+'.jpg';
     pieces.push('<image class="country-relief-image country-relief-hd" href="'+esc(url)+'" x="'+(ox+(west+shift-minx)*scale)+'" y="'+(600-oy-(north-miny)*scale)+'" width="'+(dx*scale)+'" height="'+(dy*scale)+'" preserveAspectRatio="none"/>');
   }
   detail(Math.max(-180,minx),Math.min(180,maxx),0);
@@ -241,16 +247,13 @@ clearTimeout(transitionTimer);
 transitionTimer = setTimeout(()=>{
 document.body.classList.remove('is-country-entering');
 transitionTimer = 0;
-}, 120);
+}, 280);
 }
 function renderCountryMap() {
 if (!isDeep()) {
 const overlay = map.querySelector('.country-map-r352');
 if (!overlay) { restoreOverviewLabels(); return; }
-overlay.innerHTML = '';
-overlay.removeAttribute('data-layer');
-overlay.removeAttribute('data-code');
-overlay.removeAttribute('data-signature');
+// Preserve decoded country imagery while hidden; update only on changed data.
 restoreOverviewLabels();
 return;
 }
@@ -333,7 +336,13 @@ svg = `<svg viewBox="${countryViewBox}" role="img" aria-label="Карта стр
 } else {
 svg = `<svg viewBox="0 0 1000 600" role="img" aria-label="Карта страны ${esc(country)}"><rect x="90" y="80" width="820" height="440" rx="80" fill="rgba(20,58,78,.55)" stroke="#92dbff" stroke-width="4" stroke-dasharray="12 12"/></svg>`;
 }
-overlay.innerHTML = svg+(sourceNote?'<div class="country-relief-note">'+esc(sourceNote)+'</div>':'')+(shape?.path?'<span class="country-relief-credit">NASA Blue Marble / GIBS</span>':'');
+const oldImages=[...overlay.querySelectorAll('image.country-relief-image')];
+const next=document.createElement('template');
+next.innerHTML = svg+(sourceNote?'<div class="country-relief-note">'+esc(sourceNote)+'</div>':'')+(shape?.path?'<span class="country-relief-credit">NASA Blue Marble / GIBS</span>':'');
+// Keep matching decoded image nodes across statistics refreshes.
+const candidates=[...next.content.querySelectorAll('image.country-relief-image')];
+for(const img of candidates){const prev=oldImages.find(p=>p.getAttribute('href')===img.getAttribute('href')&&p.getAttribute('x')===img.getAttribute('x')&&p.getAttribute('y')===img.getAttribute('y')&&p.getAttribute('width')===img.getAttribute('width'));if(prev){oldImages.splice(oldImages.indexOf(prev),1);img.replaceWith(prev)}}
+overlay.replaceChildren(next.content);
 overlay.dataset.signature = signature;
 delete overlay.dataset.selectedCity;
 }
@@ -477,7 +486,8 @@ actions.setAttribute('aria-hidden','false');
 actions.classList.add('is-visible');
 }
 }
-function sync(){ closeGrowthOverlays(); ensureActionsVisible(); requestAnimationFrame(renderCountryMap); }
+let syncFrame=0;
+function sync(){ if(syncFrame)return;syncFrame=requestAnimationFrame(()=>{syncFrame=0;closeGrowthOverlays();ensureActionsVisible();renderCountryMap()}); }
 window.addEventListener('andrik:country-deep-changed',event=>{
 if (event?.detail?.active) startCountryEnter();
 else {
@@ -486,7 +496,7 @@ returningToWorld = false;
 }
 sync();
 });
-window.addEventListener('andrik:country-focus-changed',sync);
+window.addEventListener('andrik:country-focus-changed',event=>{if(event.detail?.focused){const code=selectedCode();if(code)warmRelief(code)}sync()});
 window.addEventListener('andrik:ecosystem-layer-changed',sync);
 const syncIfDeep=()=>{ if(isDeep()) sync(); };
 window.addEventListener('andrik:country-growth-data',syncIfDeep);
