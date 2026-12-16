@@ -2040,6 +2040,13 @@ await db.prepare(`
       END,
       updated_at = datetime('now'),
       details_json = excluded.details_json
+    WHERE release_history.title IS NOT excluded.title
+       OR release_history.url IS NOT excluded.url
+       OR (excluded.source != '' AND release_history.source IS NOT excluded.source)
+       OR release_history.push_status IS NOT excluded.push_status
+       OR (excluded.lyrics_status != '' AND release_history.lyrics_status IS NOT excluded.lyrics_status)
+       OR release_history.published_at IS NULL OR release_history.published_at = ''
+       OR release_history.details_json IS NOT excluded.details_json
   `).bind(
 videoId,
 title,
@@ -2060,7 +2067,14 @@ const result = await db.prepare(`
     ORDER BY created_at ASC
     LIMIT 1000
   `).all();
-const rows = result.results || [];
+// D1 economy: replay the final state once per video, not every historical push.
+const byVideoD1R1660=new Map();
+for(const row of (result.results||[])){
+ const prior=byVideoD1R1660.get(row.videoId);
+ byVideoD1R1660.set(row.videoId,{...row,createdAt:prior?.createdAt||row.createdAt,
+  status:prior?.status==='sent'?'sent':row.status});
+}
+const rows=[...byVideoD1R1660.values()];
 if (!rows.length) return;
 const statements = rows.map(row => db.prepare(`
     INSERT INTO release_history (
@@ -2076,6 +2090,11 @@ const statements = rows.map(row => db.prepare(`
       push_status = CASE WHEN release_history.push_status = 'sent' THEN release_history.push_status ELSE excluded.push_status END,
       lyrics_status = CASE WHEN excluded.lyrics_status != 'missing' THEN excluded.lyrics_status ELSE release_history.lyrics_status END,
       updated_at = datetime('now')
+    WHERE release_history.title IS NOT excluded.title
+       OR release_history.url IS NOT excluded.url
+       OR (excluded.source != '' AND release_history.source IS NOT excluded.source)
+       OR (release_history.push_status IS NOT 'sent' AND release_history.push_status IS NOT excluded.push_status)
+       OR (excluded.lyrics_status != 'missing' AND release_history.lyrics_status IS NOT excluded.lyrics_status)
   `).bind(
 row.videoId,
 normalizeReleaseTitle(row.videoTitle || row.title),
@@ -2660,6 +2679,16 @@ await db.prepare(`
       longitude = COALESCE(excluded.longitude, push_subscribers.longitude),
       updated_at = datetime('now'),
       last_seen_at = datetime('now')
+    WHERE push_subscribers.status IS NOT excluded.status
+       OR (push_subscribers.source IS NOT 'owner' AND push_subscribers.source IS NOT excluded.source)
+       OR (excluded.label <> '' AND push_subscribers.label IS NOT excluded.label)
+       OR (excluded.country <> '' AND push_subscribers.country IS NOT excluded.country)
+       OR (excluded.region <> '' AND push_subscribers.region IS NOT excluded.region)
+       OR (excluded.city <> '' AND push_subscribers.city IS NOT excluded.city)
+       OR (excluded.latitude IS NOT NULL AND push_subscribers.latitude IS NOT excluded.latitude)
+       OR (excluded.longitude IS NOT NULL AND push_subscribers.longitude IS NOT excluded.longitude)
+       OR push_subscribers.last_seen_at IS NULL
+       OR push_subscribers.last_seen_at <= datetime('now','-10 minutes')
   `).bind(
 id,
 active ? 'active' : 'inactive',
@@ -21034,12 +21063,12 @@ return [...bytes].map(b=>b.toString(16).padStart(2,'0')).join('');
 async function deletePushStateR627(db,key){
 await db.prepare('DELETE FROM push_state WHERE key = ?').bind(key).run();
 }
-async function radioAgentAuthorizedR627(request,env){
+async function radioAgentAuthorizedR627(request,env,agentRowD1R1660=undefined){
 const db=env.COMMENTS_DB;if(!db)return false;
 const raw=String(request.headers.get('authorization')||'');
 const token=raw.replace(/^Bearer\s+/i,'').trim();
 if(!token)return false;
-const row=await getPushState(db,RADIO_REMOTE_R627.agentKey).catch(()=>null);
+const row=agentRowD1R1660===undefined?await getPushState(db,RADIO_REMOTE_R627.agentKey).catch(()=>null):agentRowD1R1660;
 if(!row?.value)return false;
 let saved={};try{saved=JSON.parse(row.value)}catch(_){return false}
 const supplied=await sha256HexR627(token);
@@ -21525,10 +21554,12 @@ return json({ok:true,command});
 }
 function radioAgentVersionNumberR728(value){const m=String(value||'').match(/R(\d{3,})/i);return m?Number(m[1]):0;}
 async function handleRadioAgentPollR627(request,env){
-if(!await radioAgentAuthorizedR627(request,env))return json({ok:false,error:'unauthorized-agent'},401);
-const db=env.COMMENTS_DB;if(!db)return json({ok:false,error:'database-not-configured'},503);
+const db=env.COMMENTS_DB;
+if(!db||!String(request.headers.get('authorization')||'').replace(/^Bearer\s+/i,'').trim())return json({ok:false,error:'unauthorized-agent'},401);
+const agentRowD1R1660=await getPushState(db,RADIO_REMOTE_R627.agentKey).catch(()=>null);
+if(!await radioAgentAuthorizedR627(request,env,agentRowD1R1660))return json({ok:false,error:'unauthorized-agent'},401);
 const body=await request.json().catch(()=>({}));
-const agent=parseStateValueR627(await getPushState(db,RADIO_REMOTE_R627.agentKey).catch(()=>null))||{};
+const agent=parseStateValueR627(agentRowD1R1660)||{};
 const nowIso=new Date().toISOString();
 const nowMs=Date.now();
 const previousLastSeenMs=Date.parse(agent.lastSeen||'');
