@@ -5147,6 +5147,13 @@ const [youtubeKeyQuotaR1650,youtubeOauthQuotaR1650]=await Promise.all([
  safeRead('youtube-oauth-quota',youtubeQuotaBlockedR1650(env,'oauth','channels'),false)
 ]);
 const youtubeQuotaR1650=youtubeKeyQuotaR1650||youtubeOauthQuotaR1650;
+const fbTokenR1650=String(env.META_USER_ACCESS_TOKEN_R1292||'').trim();
+const [fbBlockedR1650,fbSampleRowR1650]=await Promise.all([
+ safeRead('facebook-token',fbTokenBlockR1650(db,fbTokenR1650),false),
+ safeRead('facebook-sample',getPushState(db,FB_META_SAMPLE_KEY_R1292),null)
+]);
+const fbSampleR1650=parseStateValueR627(fbSampleRowR1650)||{};
+const fbFreshR1650=Boolean(fbTokenR1650&&fbSampleR1650.ok&&Date.now()-Date.parse(fbSampleR1650.sampledAt||'')<30*60000);
 const audienceCounts = await safeRead(
 'push-audience',
 getPushAudienceCounts(env),
@@ -5221,6 +5228,7 @@ oneSignal: { configured: oneSignalConfigured, status: oneSignalStatus, ownerDevi
 pushAudience: { configured: audienceCounts.total > 0, status: audienceCounts.total > 0 ? 'good' : 'warning', counts: audienceCounts, label: `Общая аудитория: ${audienceCounts.total} · слушателей: ${audienceCounts.public} · владельцев: ${audienceCounts.owners}` },
 lastPush: { configured: Boolean(latestPush), status: latestPushStatus, latest: latestPush || null, label: latestPushLabel },
 youtube: { configured: Boolean(env.YOUTUBE_API_KEY), studioConfigured:youtubeAuth.configured, status: !youtubeQuotaR1650 && env.YOUTUBE_API_KEY && youtubeAuth.configured ? 'good' : 'warning', mode: youtubeAuth.configured ? 'YouTube Data API + Studio Worker' : (env.YOUTUBE_API_KEY ? 'YouTube Data API' : 'XML feed'), handle: cleanPlainText(env.YOUTUBE_CHANNEL_HANDLE || '@andrikmetal', 100), uploadsPlaylistId: uploadsPlaylist?.value || cleanPlainText(env.YOUTUBE_UPLOADS_PLAYLIST_ID, 100), label: youtubeQuotaR1650 ? 'Квота YouTube Data API исчерпана · ожидаем сброс; XML — резервный источник новых видео' : youtubeAuth.configured ? `YouTube Data API + Studio автоматически · ${youtubeAuth.source}` : (env.YOUTUBE_API_KEY ? 'Data API работает · Studio ждёт серверный refresh token' : 'YouTube работает через резервный feed') },
+facebook: {configured:Boolean(fbTokenR1650),status:fbBlockedR1650?'error':fbFreshR1650?'good':'warning',label:fbBlockedR1650?'Токен метрик истёк или отозван · требуется обновление':fbFreshR1650?'Метрики Facebook обновлены':fbTokenR1650?'Ожидаем свежие метрики Facebook':'Токен метрик не настроен'},
 cron: {
 configured:Boolean(env.CRON_SECRET),
 status:schedulerWorkHealthyR778 && !youtubeQuotaR1650 ? 'good' : (!schedulerAlive || automationHealth === 'stale') ? 'error' : 'warning',
