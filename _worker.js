@@ -2406,7 +2406,7 @@ const safeDetails = (() => {
 try { return JSON.stringify(entry.details || {}); }
 catch (_) { return '{}'; }
 })();
-const safeMessage=cleanPlainText(entry.message || '',700);
+const safeMessage=upstreamPlainR1650(entry.message || '',700);
 const dedupeNotificationIssueR1212 =
 (logLevel==='warning' || logLevel==='error');
 if(dedupeNotificationIssueR1212){
@@ -3971,10 +3971,11 @@ const url = new URL('https://www.googleapis.com/youtube/v3/channels');
 url.searchParams.set('part', 'contentDetails,snippet');
 url.searchParams.set('forHandle', channelHandle.replace(/^@/, ''));
 url.searchParams.set('key', apiKey);
+await youtubeQuotaGuardR1650(env,'key','channels');
 await trackObservabilityUsage(env, 'youtube-data-api', observabilityQuotaCost('channels'), 1, { endpoint:'channels', source:'resolve-uploads-playlist' }).catch(() => {});
 const response = await fetchWithAbortTimeoutR409(url.toString(), { headers: { accept: 'application/json' } }, 8000, 'youtube-channel-timeout');
 const data = await response.json().catch(() => ({}));
-if (!response.ok) throw new Error(data?.error?.message || 'youtube-channel-api-error');
+if (!response.ok) {await youtubeQuotaCheckR1650(env,data,'key','channels');throw new Error(upstreamPlainR1650(data?.error?.message || 'youtube-channel-api-error'));}
 const playlistId = cleanPlainText(data?.items?.[0]?.contentDetails?.relatedPlaylists?.uploads, 100);
 if (playlistId) await setPushState(db, 'youtube-uploads-playlist-id', playlistId);
 return playlistId;
@@ -3989,10 +3990,11 @@ url.searchParams.set('playlistId', playlistId);
 url.searchParams.set('maxResults', '50');
 url.searchParams.set('key', apiKey);
 if (pageToken) url.searchParams.set('pageToken', pageToken);
+await youtubeQuotaGuardR1650(env,'key','playlistItems');
 await trackObservabilityUsage(env, 'youtube-data-api', observabilityQuotaCost('playlistItems'), 1, { endpoint:'playlistItems', playlistId:cleanPlainText(playlistId,80) }).catch(() => {});
 const response = await fetchWithAbortTimeoutR409(url.toString(), { headers: { accept: 'application/json' } }, 8000, 'youtube-playlist-items-timeout');
 const data = await response.json().catch(() => ({}));
-if (!response.ok) throw new Error(data?.error?.message || 'youtube-api-error');
+if (!response.ok) {await youtubeQuotaCheckR1650(env,data,'key','playlistItems');throw new Error(upstreamPlainR1650(data?.error?.message || 'youtube-api-error'));}
 for (const item of data.items || []) {
 const videoId = item?.contentDetails?.videoId || item?.snippet?.resourceId?.videoId;
 const title = cleanPlainText(item?.snippet?.title, 180);
@@ -4043,18 +4045,22 @@ for (const playlistId of configuredPlaylistIds(env)) {
 if (playlistId !== uploadsPlaylistId) sources.push({ playlistId, source: `Плейлист ${playlistId}` });
 }
 if (!sources.length) throw new Error('youtube-source-not-configured');
-const settled = await Promise.allSettled(sources.map(source => (
-apiKey
-? fetchYoutubePlaylistItems(env, apiKey, source.playlistId, source.source)
-: fetchYoutubePlaylistFeed(source.playlistId, source.source)
-)));
-const items = [];
-const errors = [];
-settled.forEach((result, index) => {
-if (result.status === 'fulfilled') items.push(...result.value);
-else errors.push(`${sources[index].source}: ${String(result.reason?.message || result.reason || 'error')}`);
-});
-if (!items.length && errors.length) throw new Error(errors.join(' | '));
+const items=[],errors=[];
+let fallbackR1650=false,failedSourcesR1650=0;
+for(const source of sources){
+ try{
+  items.push(...await (apiKey?fetchYoutubePlaylistItems(env,apiKey,source.playlistId,source.source):fetchYoutubePlaylistFeed(source.playlistId,source.source)));
+ }catch(error){
+  if(apiKey&&youtubeQuotaErrorR1650(error?.message,error?.youtubeReasons||[])){
+   fallbackR1650=true;
+   if(!errors.includes('Квота YouTube API исчерпана; используются публичные XML-ленты (только последние видео).'))errors.push('Квота YouTube API исчерпана; используются публичные XML-ленты (только последние видео).');
+   try{items.push(...await fetchYoutubePlaylistFeed(source.playlistId,source.source));continue;}catch(feedError){error=feedError;}
+  }
+  failedSourcesR1650++;
+  errors.push(source.source+': '+upstreamPlainR1650(error?.message||error));
+ }
+}
+if(!items.length&&failedSourcesR1650===sources.length)throw new Error(errors.join(' | '));
 const byVideo = new Map();
 for (const item of items) {
 const existing = byVideo.get(item.videoId);
@@ -4064,7 +4070,7 @@ return {
 items: [...byVideo.values()].sort((a, b) => String(b.publishedAt || '').localeCompare(String(a.publishedAt || ''))),
 sources: sources.map(item => item.source),
 errors,
-mode: apiKey ? 'youtube-data-api' : 'youtube-feed'
+mode: fallbackR1650 ? 'youtube-feed-fallback-r1650' : apiKey ? 'youtube-data-api' : 'youtube-feed'
 };
 }
 const YOUTUBE_WEBSUB_HUB_R332 = 'https://pubsubhubbub.appspot.com/subscribe';
@@ -4471,10 +4477,11 @@ url.searchParams.set('part','snippet,contentDetails');
 url.searchParams.set('playlistId',playlistId);
 url.searchParams.set('maxResults','10');
 url.searchParams.set('key',apiKey);
+await youtubeQuotaGuardR1650(env,'key','playlistItems');
 await trackObservabilityUsage(env,'youtube-data-api',observabilityQuotaCost('playlistItems'),1,{endpoint:'playlistItems',playlistId:cleanPlainText(playlistId,80),source:'fast-release-r332'}).catch(() => {});
 const response = await fetchWithAbortTimeoutR409(url.toString(),{headers:{accept:'application/json'}},8000,'youtube-fast-playlist-timeout');
 const data = await response.json().catch(() => ({}));
-if (!response.ok) throw new Error(data?.error?.message || 'youtube-fast-playlist-error');
+if (!response.ok) {await youtubeQuotaCheckR1650(env,data,'key','playlistItems');throw new Error(upstreamPlainR1650(data?.error?.message || 'youtube-fast-playlist-error'));}
 const items=(data.items || []).map(raw=>{
 const videoId=raw?.contentDetails?.videoId || raw?.snippet?.resourceId?.videoId || '';
 const title=cleanPlainText(raw?.snippet?.title || '',180);
@@ -5135,6 +5142,11 @@ const youtubeAuth = await safeRead(
 youtubeAutomaticAuthStatus(env),
 {configured:false,clientConfigured:false,refreshTokenConfigured:false,source:'unavailable'}
 );
+const [youtubeKeyQuotaR1650,youtubeOauthQuotaR1650]=await Promise.all([
+ safeRead('youtube-key-quota',youtubeQuotaBlockedR1650(env,'key','channels'),false),
+ safeRead('youtube-oauth-quota',youtubeQuotaBlockedR1650(env,'oauth','channels'),false)
+]);
+const youtubeQuotaR1650=youtubeKeyQuotaR1650||youtubeOauthQuotaR1650;
 const audienceCounts = await safeRead(
 'push-audience',
 getPushAudienceCounts(env),
@@ -5208,10 +5220,10 @@ label:systemReadErrors.length
 oneSignal: { configured: oneSignalConfigured, status: oneSignalStatus, ownerDevices: ownerDeviceCount, audience: audienceCounts, label: oneSignalLabel, note: 'Массовая рассылка использует явные subscription ID из D1' },
 pushAudience: { configured: audienceCounts.total > 0, status: audienceCounts.total > 0 ? 'good' : 'warning', counts: audienceCounts, label: `Общая аудитория: ${audienceCounts.total} · слушателей: ${audienceCounts.public} · владельцев: ${audienceCounts.owners}` },
 lastPush: { configured: Boolean(latestPush), status: latestPushStatus, latest: latestPush || null, label: latestPushLabel },
-youtube: { configured: Boolean(env.YOUTUBE_API_KEY), studioConfigured:youtubeAuth.configured, status: env.YOUTUBE_API_KEY && youtubeAuth.configured ? 'good' : 'warning', mode: youtubeAuth.configured ? 'YouTube Data API + Studio Worker' : (env.YOUTUBE_API_KEY ? 'YouTube Data API' : 'XML feed'), handle: cleanPlainText(env.YOUTUBE_CHANNEL_HANDLE || '@andrikmetal', 100), uploadsPlaylistId: uploadsPlaylist?.value || cleanPlainText(env.YOUTUBE_UPLOADS_PLAYLIST_ID, 100), label: youtubeAuth.configured ? `YouTube Data API + Studio автоматически · ${youtubeAuth.source}` : (env.YOUTUBE_API_KEY ? 'Data API работает · Studio ждёт серверный refresh token' : 'YouTube работает через резервный feed') },
+youtube: { configured: Boolean(env.YOUTUBE_API_KEY), studioConfigured:youtubeAuth.configured, status: !youtubeQuotaR1650 && env.YOUTUBE_API_KEY && youtubeAuth.configured ? 'good' : 'warning', mode: youtubeAuth.configured ? 'YouTube Data API + Studio Worker' : (env.YOUTUBE_API_KEY ? 'YouTube Data API' : 'XML feed'), handle: cleanPlainText(env.YOUTUBE_CHANNEL_HANDLE || '@andrikmetal', 100), uploadsPlaylistId: uploadsPlaylist?.value || cleanPlainText(env.YOUTUBE_UPLOADS_PLAYLIST_ID, 100), label: youtubeQuotaR1650 ? 'Квота YouTube Data API исчерпана · ожидаем сброс; XML — резервный источник новых видео' : youtubeAuth.configured ? `YouTube Data API + Studio автоматически · ${youtubeAuth.source}` : (env.YOUTUBE_API_KEY ? 'Data API работает · Studio ждёт серверный refresh token' : 'YouTube работает через резервный feed') },
 cron: {
 configured:Boolean(env.CRON_SECRET),
-status:schedulerWorkHealthyR778 ? 'good' : (!schedulerAlive || automationHealth === 'stale') ? 'error' : 'warning',
+status:schedulerWorkHealthyR778 && !youtubeQuotaR1650 ? 'good' : (!schedulerAlive || automationHealth === 'stale') ? 'error' : 'warning',
 health:automationHealth,
 lastCheckAt:schedulerHeartbeatAt || effectiveLastCheck,
 ageMinutes,
@@ -5226,7 +5238,7 @@ summary:parsePushSummary(effectiveLastSummary),
 fastEngagementAgeMinutes:fastEngagementAgeMinutesR778,
 subscriberPollAgeMinutes:subscriberPollAgeMinutesR778,
 youtubeAutomationFresh:youtubeAutomationFreshR778,
-label:schedulerWorkHealthyR778
+label:youtubeQuotaR1650?'Cron активен или ожидает проверки · квота YouTube исчерпана':schedulerWorkHealthyR778
 ? `Cron работает · heartbeat ${schedulerAgeMinutes} мин. · реакции ${fastEngagementAgeMinutesR778} мин. · подписчики ${subscriberPollAgeMinutesR778} мин.`
 : schedulerAlive
 ? `Cron heartbeat есть, но YouTube-автоматика отстаёт · реакции ${fastEngagementAgeMinutesR778 ?? '—'} мин. · подписчики ${subscriberPollAgeMinutesR778 ?? '—'} мин.`
@@ -7491,6 +7503,43 @@ throw error;
 clearTimeout(timer);
 }
 }
+// R1650: confirmed daily quota exhaustion; independent key/OAuth and search/data buckets.
+const youtubeQuotaMemoR1650=new Map();
+function youtubeQuotaErrorR1650(message,reasons=[]){
+ return reasons.some(r=>/^(quotaExceeded|dailyLimitExceeded|dailyLimitExceededUnreg)$/i.test(String(r))) ||
+ /exceeded your\s+(?:<[^>]+>\s*)*quota|quotaExceeded|dailyLimitExceeded|квота YouTube API исчерпана/i.test(String(message||''));
+}
+function upstreamPlainR1650(value,max=300){
+ return cleanPlainText(String(value||'').replace(/<\/?a\b[^>]*>/gi,''),max);
+}
+function youtubeQuotaBucketR1650(mode='key',endpoint=''){
+ return (mode==='oauth'?'oauth':'key')+':'+(String(endpoint).toLowerCase()==='search'?'search':'data');
+}
+async function youtubeQuotaBlockedR1650(env,mode='key',endpoint=''){
+ const day=youtubePacificDateR944(),key='youtube-quota-block-r1650:'+youtubeQuotaBucketR1650(mode,endpoint);
+ const memo=youtubeQuotaMemoR1650.get(key);
+ if(memo?.day===day&&(memo.blocked||Date.now()-memo.at<30000))return memo.blocked;
+ let blocked=false;
+ if(env.COMMENTS_DB){
+  try{blocked=(await getPushState(env.COMMENTS_DB,key))?.value===day;}catch(_){return false;}
+ }
+ youtubeQuotaMemoR1650.set(key,{day,blocked,at:Date.now()});return blocked;
+}
+function youtubeQuotaExceptionR1650(){
+ const error=new Error('Квота YouTube API исчерпана — возобновление после полуночи America/Los_Angeles');
+ error.youtubeHttpStatus=403;error.youtubeReasons=['quotaExceeded'];return error;
+}
+async function youtubeQuotaGuardR1650(env,mode='key',endpoint=''){
+ if(await youtubeQuotaBlockedR1650(env,mode,endpoint))throw youtubeQuotaExceptionR1650();
+}
+async function youtubeQuotaCheckR1650(env,data,mode='key',endpoint=''){
+ const reasons=(Array.isArray(data?.error?.errors)?data.error.errors:[]).map(x=>String(x?.reason||''));
+ if(!youtubeQuotaErrorR1650(data?.error?.message,reasons))return;
+ const day=youtubePacificDateR944(),key='youtube-quota-block-r1650:'+youtubeQuotaBucketR1650(mode,endpoint);
+ youtubeQuotaMemoR1650.set(key,{day,blocked:true,at:Date.now()});
+ if(env.COMMENTS_DB)await setPushState(env.COMMENTS_DB,key,day).catch(()=>{});
+ throw youtubeQuotaExceptionR1650();
+}
 async function youtubeApiJson(env, endpoint, params = {}, options = {}) {
 const url = new URL(`https://www.googleapis.com/youtube/v3/${endpoint}`);
 Object.entries(params).forEach(([key, value]) => {
@@ -7510,13 +7559,15 @@ const accessToken = await getYoutubeOAuthAccessToken(env);
 headers.authorization = `Bearer ${accessToken}`;
 mode = 'oauth';
 }
+await youtubeQuotaGuardR1650(env,mode,endpoint);
 const endpointKeyR1026=cleanPlainText(endpoint,80).toLowerCase();
 const quotaServiceR1026=endpointKeyR1026==='search'?'youtube-search-api':'youtube-data-api';
 await trackObservabilityUsage(env, quotaServiceR1026, observabilityQuotaCost(endpoint), 1, { endpoint:cleanPlainText(endpoint,80), mode }).catch(() => {});
 const response = await fetchWithAbortTimeoutR409(url.toString(), { headers }, Number(options.timeoutMs || 8000), `youtube-${endpoint}-timeout`);
 const data = await response.json().catch(() => ({}));
 if (!response.ok) {
- const error=new Error(data?.error?.message || `youtube-${endpoint}-${response.status}`);
+ await youtubeQuotaCheckR1650(env,data,mode,endpoint);
+ const error=new Error(upstreamPlainR1650(data?.error?.message || `youtube-${endpoint}-${response.status}`));
  error.youtubeHttpStatus=response.status;
  error.youtubeReasons=(Array.isArray(data?.error?.errors)?data.error.errors:[])
    .map(item=>String(item?.reason||'')).filter(Boolean);
@@ -13430,6 +13481,15 @@ async function handleFbScheduleR1292(request,env){
  const local=getBratislavaClock();
  return json({ok:true,schedule,state,schedulerHeartbeatAt:beat?.value||null,localClock:{date:local.date,hour:local.hour,minute:local.minute},caution:'At 13:55 local, the scheduler queues existing R1279 guard-on (counter reset only, and only if guard is already enabled and Facebook is stopped). At 14:00 it queues Facebook RTMPS START. No scheduled STOP. Cron should run at :55 for the 13:55 rearm; a 5-minute trigger aligned to :00/:05/.../:55 is sufficient. Meta publication/auto-Go-Live remains separate.',readyToPublish:false,scheduledStop:false},200,{'cache-control':'no-store'});
 }
+async function fbTokenFingerprintR1650(token){
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));
+ return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+}
+async function fbTokenBlockR1650(db,token){
+ if(!db||!token)return false;
+ const row=await getPushState(db,'facebook-meta-token-block-r1650').catch(()=>null);
+ return Boolean(row?.value&&row.value===await fbTokenFingerprintR1650(token));
+}
 async function fbMetaReadR1292(env,force=false){
  const db=env.COMMENTS_DB;if(!db)return {ok:false,error:'no-d1'};
  const token=String(env.META_USER_ACCESS_TOKEN_R1292||'').trim();
@@ -13438,13 +13498,21 @@ async function fbMetaReadR1292(env,force=false){
  const row=await getPushState(db,FB_META_SAMPLE_KEY_R1292).catch(()=>null);
  const previous=parseStateValueR627(row)||{};
  if(!token)return {ok:true,configured:false,source:'meta-graph-api',liveViewers:null,totalViews:null,history:[],error:'META_USER_ACCESS_TOKEN_R1292 is not configured'};
- if(!force&&Date.now()-(Date.parse(previous.sampledAt||'')||0)<65000)return {...previous,configured:true,source:'meta-graph-api'};
+ if(await fbTokenBlockR1650(db,token))return {...previous,ok:false,configured:true,source:'meta-graph-api',error:'Facebook: истёк или отозван токен доступа — требуется обновление META_USER_ACCESS_TOKEN_R1292',stale:true,authBlocked:true};
+  if(!force&&Date.now()-(Date.parse(previous.sampledAt||'')||0)<65000)return {...previous,configured:true,source:'meta-graph-api'};
  if(!/^\d{10,25}$/.test(videoId))return {ok:false,error:'invalid-video-id'};
  try{
    const u=`https://graph.facebook.com/v26.0/${encodeURIComponent(videoId)}?fields=id,views,live_status`;
    const r=await fetch(u,{headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(8500)});
    const d=await r.json().catch(()=>({}));
-   if(!r.ok||d.error)throw Error(String(d?.error?.message||`Meta HTTP ${r.status}`).slice(0,180));
+   if(!r.ok||d.error){
+      if(Number(d?.error?.code)===190){
+        const fingerprint=await fbTokenFingerprintR1650(token);
+        await setPushState(db,'facebook-meta-token-block-r1650',fingerprint).catch(()=>{});
+        return {...previous,ok:false,configured:true,source:'meta-graph-api',error:'Facebook: истёк или отозван токен доступа — требуется обновление META_USER_ACCESS_TOKEN_R1292',stale:true,authBlocked:true};
+      }
+      throw Error(upstreamPlainR1650(d?.error?.message||`Meta HTTP ${r.status}`,180));
+    }
    const views=Number(d.views),liveStatus=String(d.live_status||'').toUpperCase();
    const history=Array.isArray(previous.history)&&previous.videoId===videoId?previous.history.slice(-1600):[];
    if(Number.isFinite(views)&&views>=0)history.push({at:new Date().toISOString(),views,videoId});
@@ -13511,6 +13579,11 @@ function splitCronErrorSummaryR1509(job, record){
    add(part,r.error);
    if(Array.isArray(r.warnings)&&r.warnings.length)add(part,r.warnings.slice(0,3));
    if(r.failed>0)add(part,`${r.failed} push failed`);
+  }
+ }
+ if(job==='releases'){
+  for(const part of ['release','facebook','pushRecoveryR1505']){
+   const r=info[part]||{};if(r.ok===false||r.httpOk===false)add(part,r.error||r.details||r.reason||r.warning||'partial');
   }
  }
  if(job==='maintenance'){
