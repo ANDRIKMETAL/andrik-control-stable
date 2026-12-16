@@ -1,0 +1,65 @@
+name: ANDRIK quota and integration guard tests
+on:
+  push:
+    branches: [main]
+    paths:
+      - _worker.js
+      - service-admin.html
+      - assets/admin-service-r139.js
+      - .github/workflows/quota-guard-check-20261216.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax and isolated regression tests
+        run: |
+          cp _worker.js /tmp/andrik-worker.mjs
+          node --check /tmp/andrik-worker.mjs
+          node --check assets/admin-service-r139.js
+          node <<'JS'
+          const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+          const source=fs.readFileSync('_worker.js','utf8'),html=fs.readFileSync('service-admin.html','utf8'),ui=fs.readFileSync('assets/admin-service-r139.js','utf8');
+          const a=source.indexOf('const youtubeQuotaMemoR1650='),b=source.indexOf('async function youtubeApiJson(',a);
+          assert(a>=0&&b>a);
+          const fa=source.indexOf('async function fbTokenFingerprintR1650('),fb=source.indexOf('async function fbMetaReadR1292(',fa);
+          assert(fa>=0&&fb>fa);
+          const pa=source.indexOf('async function fetchOfficialPlaylist('),pb=source.indexOf('const YOUTUBE_WEBSUB_HUB_R332',pa);
+          assert(pa>=0&&pb>pa);
+          const state=new Map(),env={COMMENTS_DB:{},YOUTUBE_API_KEY:'mock'};
+          let day='2026-12-15',network=0;
+          const c=vm.createContext({
+            crypto:require('node:crypto').webcrypto,TextEncoder,
+            youtubePacificDateR944:()=>day,cleanPlainText:(s,n)=>String(s).trim().slice(0,n),
+            getPushState:async(db,key)=>({value:state.get(key)}),setPushState:async(db,key,value)=>state.set(key,value),
+            resolveUploadsPlaylistId:async()=>'UU-test',configuredPlaylistIds:()=>['PL-test'],
+            fetchYoutubePlaylistItems:async()=>{network++;throw Error('quotaExceeded')},
+            fetchYoutubePlaylistFeed:async(id,source)=>[{videoId:id,publishedAt:'2026-12-16',source}]
+          });
+          vm.runInContext(source.slice(a,b)+source.slice(fa,fb)+source.slice(pa,pb)+'\nthis.f={youtubeQuotaBlockedR1650,youtubeQuotaCheckR1650,youtubeQuotaGuardR1650,youtubeQuotaErrorR1650,upstreamPlainR1650,fbTokenFingerprintR1650,fbTokenBlockR1650,fetchOfficialPlaylist};',c);
+          (async()=>{
+            const f=c.f;
+            assert.equal(await f.youtubeQuotaBlockedR1650(env,'key','channels'),false);
+            await assert.rejects(f.youtubeQuotaCheckR1650(env,{error:{errors:[{reason:'quotaExceeded'}]}},'key','channels'),/исчерпана/);
+            await assert.rejects(f.youtubeQuotaGuardR1650(env,'key','playlistItems'),/исчерпана/);
+            assert.equal(await f.youtubeQuotaBlockedR1650(env,'oauth','channels'),false);
+            assert.equal(await f.youtubeQuotaBlockedR1650(env,'key','search'),false);
+            day='2026-12-16';
+            assert.equal(await f.youtubeQuotaBlockedR1650(env,'key','channels'),false);
+            assert.equal(f.youtubeQuotaErrorR1650('rateLimitExceeded',['rateLimitExceeded']),false);
+            assert.equal(f.upstreamPlainR1650('exceeded your <a href="/quota">quota</a>'),'exceeded your quota');
+            const pl=await f.fetchOfficialPlaylist(env,env.COMMENTS_DB);
+            assert.equal(pl.mode,'youtube-feed-fallback-r1650');assert.equal(pl.items.length,2);
+            state.set('facebook-meta-token-block-r1650',await f.fbTokenFingerprintR1650('old-token'));
+            assert.equal(await f.fbTokenBlockR1650(env.COMMENTS_DB,'old-token'),true);
+            assert.equal(await f.fbTokenBlockR1650(env.COMMENTS_DB,'replacement-token'),false);
+            assert.match(html,/service-centered-header-20261216/);
+            assert.doesNotMatch(html,/<div class="acs-brand">ANDRIK CONTROL<\/div>/);
+            assert.match(ui,/s\.facebook/);
+            console.log('Quota, feed fallback, token and header tests passed.');
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
