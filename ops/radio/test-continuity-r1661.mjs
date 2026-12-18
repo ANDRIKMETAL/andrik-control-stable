@@ -1,7 +1,8 @@
 // Offline playback through the real station/clip relay. Only the final
 // publisher, catalogue, and optional network-backed asset caches are stubbed.
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
 import {mkdtempSync, writeFileSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -22,9 +23,10 @@ try {
   const waitChild=tail.slice(tail.indexOf('function waitChildExit('),tail.indexOf('async function shutdown('));
   writeFileSync(script, code+'\n'+waitChild+'\nexport default '+checks.toString());
   if(real){
-    execFileSync('ffmpeg',['-hide_banner','-v','error','-f','lavfi','-i','testsrc2=s=1920x1080:r=25:d=8.12',
+    const generator=spawn('ffmpeg',['-hide_banner','-v','error','-f','lavfi','-i','testsrc2=s=1920x1080:r=25:d=8.12',
       '-f','lavfi','-i','sine=frequency=997:sample_rate=44100:duration=8.12','-c:v','libx264','-preset','ultrafast',
-      '-pix_fmt','yuv420p','-threads:v','2','-g','50','-c:a','aac','-ac','2',join(dir,'test.mp4')]);
+      '-pix_fmt','yuv420p','-threads:v','2','-g','50','-c:a','aac','-ac','2',join(dir,'test.mp4')],{stdio:'inherit'});
+    assert.equal((await once(generator,'close'))[0],0);
   }
   await (await import(pathToFileURL(script))).default(assert,Writable,real,baseline);
 }finally{
@@ -86,7 +88,52 @@ async function checks(assert,Writable,real,baseline){
     assert.equal(normalStarts,1);
     assert.ok(state.lastClipGuardRecovery,'real source recovery must still raise WATCH');
     reset();
-    console.log('PASS planned, timed, retry, manual, audio-only and empty queue');
+    const ready=preparedClipReadyNowR742;
+    preparedClipReadyNowR742=()=>null;
+    queue=[clips[0]];queueIndex=0;
+    const cycle=state.cycle;
+    const guardCount=insertRecoveryCountR749;
+    assert.equal(await playVideoClipR691(station,clips[0],null),false);
+    assert.equal(insertRecoveryCountR749,guardCount+1);
+    assert.ok(state.lastInsertRecoveryAt,'a broken insert must still reach WATCH');
+    assert.equal(clipBagR1451.length,3,'failed media cannot consume a clip');
+    assert.equal(state.cycle,cycle,'no new batch on pre-commit failure');
+    assert.equal(queue[0],clips[0],'failed clip available for retry');
+    assert.equal(playedCycleSongsR1456.size,0);
+    preparedClipReadyNowR742=ready;
+    reset();
+    stopping=true;
+    assert.equal(continueVideoQueueR1661(station),null);
+    assert.equal(state.cycle,cycle);
+    stopping=false;
+    console.log('PASS planned, timed, retry, manual, audio-only, empty, missing clip and shutdown');
+    // At every possible mix and phase the new successor must match the next
+    // real scheduler turn, including handoffs in the middle of a clip group.
+    let turns=0;
+    for(let mp3=1;mp3<=10;mp3++)for(let count=1;count<=5;count++){
+      for(let pos=0;pos<mp3+count;pos++){
+        for(const owner of [station,timed]){
+          reset();
+          rotationActiveR1640={mp3,clips:count};
+          tracksSinceVideo=Math.min(pos,mp3);clipsInBlockR1640=Math.max(0,pos-mp3);
+          if(owner===timed)queueIndex=queue.length;
+          const before=state.cycle;
+          const successor=continueVideoQueueR1661(owner);
+          assert.equal(successor.type,pos>=mp3?'clip':'track');
+          assert.equal(state.cycle,before+1);
+          if(owner===station)queueIndex++;
+          sanitizeBoundaryQueueR1469();
+          fixAdjacentSongsR1451(queue,queueIndex);
+          assert.equal(queue[queueIndex],successor);
+          assert.equal(skipAlreadyPlayedR1456(),false);
+          assert.equal(clipBagR1451.length,3);
+          assert.equal(playedCycleSongsR1456.size,0);
+          turns++;
+        }
+      }
+    }
+    console.log('PASS',turns,'station boundaries across all 50 allowed rotations');
+    reset();
   }
   if(!real)return;
   // Simulate backpressure with an asynchronous sink. The bridge's silence and
@@ -107,12 +154,25 @@ async function checks(assert,Writable,real,baseline){
   publisher={pid:12345,exitCode:null,stdio:[null,null,null,audio,video],__r1085AudioMaster:master};
   const keepAlive=setInterval(()=>{},1000);
   try{
-    for(const item of [station,clips[0]]){
+    for(const item of [station,clips[0],timed]){
       const isStation=stationInsertR802(item);
-      rotationActiveR1640.clips=isStation?2:1; // keep the input fade identical with and without prearm
+      rotationActiveR1640.clips=item===station?2:1; // identical fade with and without prearm
       frames=audioBytes=0;
       videoHash=createHash('sha256');pcmHash=createHash('sha256');
-      queue[queueIndex]=item;
+      if(item===timed){
+        // A scheduled hourly insert plays between items, outside the queue.
+        // One track has been heard, so its real successor is another MP3.
+        // The mocked MP3 feeder does not advance clocks. Start this separate
+        // case on an aligned audio/video boundary as after a finished MP3.
+        stopMasterAudioGapBridgeR824('independent timed case');
+        detachNormalVideoAtBoundaryR752();
+        master.videoFrames=25*120;
+        master.audioBytes=120*AUDIO_SAMPLE_RATE*4;
+        state.lastClipGuardRecovery=null;
+        tracksSinceVideo=1;
+        clipToTrackBoundaryPendingR753=null;
+        queue=[tracks[0]];queueIndex=1;
+      }else queue[queueIndex]=item;
       assert.equal(await playVideoClipR691(tracks[0],item,null),true,state.lastError);
       const result={type:item.sourceType,frames,audioBytes,videoHash:videoHash.digest('hex'),pcmHash:pcmHash.digest('hex'),
         recovery:!!state.lastClipGuardRecovery,normalStarts,mode:state.videoHandoffMode};
@@ -121,16 +181,22 @@ async function checks(assert,Writable,real,baseline){
       assert.equal(audioBytes,Math.round(8.12*AUDIO_SAMPLE_RATE)*4);
       if(baseline){
         assert.ok(result.recovery);
-        assert.equal(result.normalStarts,isStation?1:2);
+        assert.equal(result.normalStarts,item===station?1:item===timed?3:2);
       }else{
         assert.equal(result.recovery,false);
         assert.equal(result.normalStarts,0);
-        assert.match(result.mode,/BLACK-HOLD/);
-        if(isStation){
+        if(item===timed){
+          assert.equal(queue[queueIndex].type,'track');
+          assert.equal(tracksSinceVideo,1);
+          assert.equal(clipToTrackBoundaryPendingR753.identity,primaryIdentity(queue[queueIndex]));
+          assert.match(result.mode,/BLACK/);
+        }else if(isStation){
+          assert.match(result.mode,/VIDEO-TO-VIDEO-BLACK-HOLD/);
           assert.equal(queue[queueIndex+1],clips[0]);
           assert.equal(tracksSinceVideo,3);
           assert.equal(clipBagR1451.length,3);
         }else{
+          assert.match(result.mode,/CLIP-TO-MP3-BLACK-HOLD/);
           assert.equal(tracksSinceVideo,0);
           assert(!clipBagR1451.includes(primaryIdentity(item)));
           assert.equal(queue[queueIndex+1].type,'track');
@@ -144,6 +210,7 @@ async function checks(assert,Writable,real,baseline){
     stopping=true;clearInterval(keepAlive);
     stopMasterAudioGapBridgeR824('test');
     await clearInsertPrearmR1069('test');
+    await clearStationBlackPrearmR1145('test');
     detachNormalVideoAtBoundaryR752();
   }
 }
