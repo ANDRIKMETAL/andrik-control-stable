@@ -1,0 +1,46 @@
+name: Honor SFTP preflight
+on:
+  push:
+    branches: [diagnostics/vps-20261218-1649]
+    paths:
+      - .github/workflows/honor-preflight-20261218.yml
+permissions:
+  contents: read
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Configure existing verified SSH connection
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do test -n "${!v}" || exit 1; done
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
+      - name: Honor SFTP preflight
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /bin/bash -se' <<'CHECK'
+          /usr/sbin/sshd -t
+          /usr/sbin/sshd -T | grep -E '^(port |authorizedkeysfile |chrootdirectory |pubkeyauthentication |usepam |allowusers |denyusers |allowgroups |denygroups |forcecommand )' | cut -d' ' -f1-2
+          grep -iE '^\s*(include|match) ' /etc/ssh/sshd_config || true
+          systemctl is-active ssh || true
+          getent passwd andrik-phone && echo EXISTS || echo UNUSED
+          ls -ld /srv /srv/andrik-phone /etc/ssh/sshd_config || true
+          awk '{print "HOSTPUB",$1,$2}' /etc/ssh/ssh_host_ed25519_key.pub
+          ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f1,2
+          which nologin
+          df -h /srv
+          systemctl is-active andrik-radio
+          CHECK
