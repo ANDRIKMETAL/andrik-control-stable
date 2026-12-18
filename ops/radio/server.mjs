@@ -6281,11 +6281,53 @@ function detachVideoFrameRelayR816(child){
   return {frames:Number(relay.frames||0),dropped};
 }
 
+// R1661: 1080p YUV420P at 25 fps used to allocate and concatenate 77.76 MB
+// of full frames per second in addition to the incoming pipe chunks. Assemble
+// directly into a private buffer. Never recycle a queued, retained or in-flight
+// frame. The master may repeat its last frame even after the initial write.
+function rawFrameWriterR1661(sink,master){
+  const owned=new WeakSet(),spare=[];
+  let partial=null,retired=null;
+  function drained(){
+    if(!retired||sink.destroyed||sink.writableLength!==0||sink.writableNeedDrain)return;
+    if(retired!==master.lastFrame&&spare.length<3)spare.push(retired);
+    retired=null;
+  }
+  function append(chunk,offset,position,length){
+    if(!partial){
+      partial=spare.pop();
+      if(!partial){
+        partial=Buffer.allocUnsafe(VIDEO_FRAME_BYTES_R816);
+        owned.add(partial);
+      }
+    }
+    if(offset===0&&length===chunk.length)partial.set(chunk,position);
+    else chunk.copy(partial,position,offset,offset+length);
+    if(position+length!==VIDEO_FRAME_BYTES_R816)return null;
+    const complete=partial;
+    partial=null;
+    return complete;
+  }
+  function write(frame){
+    const previous=master?.lastFrame;
+    const ok=sink.write(frame);
+    // Only the displaced frame can retire. A station lock may retain BLACK,
+    // and a second relay may own frames that were buffered before promotion.
+    if(previous&&previous!==master.lastFrame&&owned.has(previous)){
+      retired=previous;
+      drained();
+    }
+    return ok;
+  }
+  return {append,write,drained};
+}
+
 function attachVideoFrameRelayR816(child,videoSink,label='video'){
   const source=child?.stdout;
   if(!source||!videoSink||videoSink.destroyed||videoSink.writableEnded)throw new Error(`R816 ${label} rawvideo relay unavailable`);
   detachVideoFrameRelayR816(child);
-  const relay={source,sink:videoSink,label,active:true,frameParts:[],frameBytes:0,deferred:[],frames:0,waitingDrain:false,onDrain:null,onData:null,onError:null};
+  const relay={source,sink:videoSink,label,active:true,frameBytes:0,deferred:[],frames:0,waitingDrain:false,onDrain:null,onData:null,onError:null};
+  const writer=rawFrameWriterR1661(videoSink,publisher?.__r1085AudioMaster);
   const deferRemainder=(chunk,offset)=>{if(offset<chunk.length)relay.deferred.push(chunk.subarray(offset));};
   const consume=(chunk)=>{
     if(!relay.active||!chunk?.length)return;
@@ -6294,12 +6336,10 @@ function attachVideoFrameRelayR816(child,videoSink,label='video'){
     while(offset<chunk.length&&relay.active){
       const need=VIDEO_FRAME_BYTES_R816-relay.frameBytes;
       const take=Math.min(need,chunk.length-offset);
-      relay.frameParts.push(chunk.subarray(offset,offset+take));
+      const frame=writer.append(chunk,offset,relay.frameBytes,take);
       relay.frameBytes+=take;
       offset+=take;
-      if(relay.frameBytes===VIDEO_FRAME_BYTES_R816){
-        const frame=relay.frameParts.length===1?relay.frameParts[0]:Buffer.concat(relay.frameParts,VIDEO_FRAME_BYTES_R816);
-        relay.frameParts=[];
+      if(frame){
         relay.frameBytes=0;
 
         // R1160E: an old/racing normal feeder is never allowed to write even one
@@ -6493,7 +6533,7 @@ function attachVideoFrameRelayR816(child,videoSink,label='video'){
           diagRecordR802('r1160l-normal-video-exact-cadence',{childPid:Number(child.pid||0),mode:'ALL-REAL-FRAMES-NO-DROP-DUP',fps:VIDEO_FPS});
         }
         try{
-          ok=videoSink.write(frame);
+          ok=writer.write(frame);
         }finally{
           if(masterR1150){masterR1150.normalMp3EdgePassThroughR1150=false;masterR1150.normalVisualPassThroughR1160L=false;}
         }
@@ -6516,6 +6556,7 @@ function attachVideoFrameRelayR816(child,videoSink,label='video'){
           try{source.pause()}catch(_){ }
           relay.onDrain=()=>{
             if(!relay.active)return;
+            writer.drained();
             relay.waitingDrain=false;
             const queued=relay.deferred.splice(0);
             for(let i=0;i<queued.length&&relay.active;i++){
@@ -12300,6 +12341,7 @@ function attachAudioMasterPacedVideoRelayR1123(child,videoSink,label='video'){
     throw new Error('R1123 no R1120 buffered video frames to adopt');
   }
 
+  const writer=rawFrameWriterR1661(videoSink,master);
   const targetLeadSec=Number(master.targetAudioLeadSec||2.000);
   const smoothMusicClipR1135=String(label||'')==='music-clip';
   const stationInsertRelayR1142=String(label||'')==='station-insert';
@@ -12314,7 +12356,7 @@ function attachAudioMasterPacedVideoRelayR1123(child,videoSink,label='video'){
     master,targetLeadSec,minCatchupMs,minCatchupNs,
     queue:initialFrames,
     maxQueueFrames:Math.max(initialFrames.length+VIDEO_FPS*2,VIDEO_FPS*3),
-    frameParts:[],frameBytes:0,deferred:[],frames:0,
+    frameBytes:0,deferred:[],frames:0,
     waitingDrain:false,onDrain:null,onData:null,onError:null,onEnd:null,
     paceTimer:null,sourceEnded:false,tailResolve:null,tailTimer:null,
     underflows:0,overflowDrops:0,firstFrame:true,lastWriteNs:0n,
@@ -12411,16 +12453,11 @@ function attachAudioMasterPacedVideoRelayR1123(child,videoSink,label='video'){
       const need=VIDEO_FRAME_BYTES_R816-relay.frameBytes;
       const take=Math.min(need,chunk.length-offset);
 
-      relay.frameParts.push(chunk.subarray(offset,offset+take));
+      const frame=writer.append(chunk,offset,relay.frameBytes,take);
       relay.frameBytes+=take;
       offset+=take;
 
-      if(relay.frameBytes===VIDEO_FRAME_BYTES_R816){
-        const frame=relay.frameParts.length===1
-          ? relay.frameParts[0]
-          : Buffer.concat(relay.frameParts,VIDEO_FRAME_BYTES_R816);
-
-        relay.frameParts=[];
+      if(frame){
         relay.frameBytes=0;
         relay.queue.push(frame);
 
@@ -12471,7 +12508,6 @@ function attachAudioMasterPacedVideoRelayR1123(child,videoSink,label='video'){
     if(relay.frameBytes>0){
       state.videoRelayPartialBytesDropped=
         Number(state.videoRelayPartialBytesDropped||0)+Number(relay.frameBytes||0);
-      relay.frameParts=[];
       relay.frameBytes=0;
     }
     finishTail();
@@ -12508,6 +12544,7 @@ function attachAudioMasterPacedVideoRelayR1123(child,videoSink,label='video'){
 
   const onDrain=()=>{
     if(!relay.active)return;
+    writer.drained();
     relay.waitingDrain=false;
     relay.onDrain=null;
     const nowDrainR1480=smoothMusicClipR1135?process.hrtime.bigint():0n;
@@ -12683,7 +12720,7 @@ function attachAudioMasterPacedVideoRelayR1123(child,videoSink,label='video'){
       if(gapR1480>relay.maxFrameGapNsR1480)relay.maxFrameGapNsR1480=gapR1480;
       if(gapR1480>80000000n)relay.frameGapsOver80MsR1480++;
     }
-    const ok=videoSink.write(frame);
+    const ok=writer.write(frame);
 
     relay.frames++;
     if(stationInsertRelayR1142 && !relay.sourceEnded){
