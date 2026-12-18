@@ -1,0 +1,53 @@
+name: ANDRIK VPS read-only status
+on:
+  push:
+    branches: [diagnostics/vps-20261218-1649]
+    paths:
+      - .github/workflows/vps-readonly-20261218.yml
+permissions:
+  contents: read
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Configure existing verified SSH connection
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do test -n "${!v}" || exit 1; done
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
+      - name: Check disk space, inodes and stream counters
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'bash -s' <<'CHECK'
+          export LC_ALL=C
+          date -u
+          df -h / /var/log /run /tmp /opt
+          df -i / /var/log /run /tmp /opt
+          systemctl is-active andrik-radio.service systemd-journald.service
+          python3 -B - <<'PY'
+          import json, time, urllib.request
+          for i in range(2):
+              try:
+                  with urllib.request.urlopen('http://127.0.0.1:8080/status',timeout=6) as f:
+                      s=json.load(f)
+                  m=s.get('runtimeMetricsR1160K') or {}
+                  print('LIVE',s.get('publisherRunning'),s.get('transportHealthy'),m.get('publisherPid'),m.get('audioBytesSubmitted'),m.get('actualVideoFramesSubmitted'))
+              except Exception as e: print(type(e).__name__)
+              if not i: time.sleep(4)
+          PY
+          sudo -n journalctl --disk-usage
+          sudo -n timeout 40 ionice -c3 nice -n 19 du -x -B1M -d1 /var /opt /home /var/log /opt/andrik-radio /var/lib /var/cache /tmp /root 2>/dev/null | sort -rn | head -25
+          CHECK
