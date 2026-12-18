@@ -1,0 +1,36 @@
+name: Honor local Chrome regression
+on:
+  push:
+    branches: [diagnostics/vps-20261218-1649]
+    paths: [.github/workflows/honor-browser-test.yml]
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check form submission
+        run: |
+          python3 - <<'PY'
+          import http.server as http, subprocess, threading, tempfile
+          class H(http.BaseHTTPRequestHandler):
+              def do_GET(self):
+                  self.send_response(200)
+                  self.send_header('Content-Type','text/html')
+                  self.send_header('Referrer-Policy',policy)
+                  self.end_headers()
+                  if self.path=='/':
+                      self.wfile.write(b'<form method="post"></form><script>document.forms[0].submit()</script>')
+              def do_POST(self):
+                  origins.append(self.headers.get('Origin'))
+                  self.send_response(200)
+                  self.end_headers()
+          with http.ThreadingHTTPServer(('127.0.0.1',18790),H) as s:
+              threading.Thread(target=s.serve_forever,daemon=True).start()
+              for policy in ['no-referrer','same-origin']:
+                  origins=[]
+                  with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+                      subprocess.run(['google-chrome','--headless','--no-sandbox','--user-data-dir='+d,'--dump-dom','http://127.0.0.1:18790/'],timeout=25,capture_output=True,check=True)
+                  print(policy,origins)
+                  if policy=='same-origin': assert 'http://127.0.0.1:18790' in origins
+          PY
