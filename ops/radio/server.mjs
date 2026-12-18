@@ -767,7 +767,7 @@ const DISABLED_ALBUM_PREFIXES = Object.freeze([]);
 
 const state = {
   service: 'ANDRIK Metal Radio 24/7',
-  version: 'R1640-SELECTABLE-ROTATION+R1639-SYNC+R1479-ALBUM+R1643-DIAG-PACING+R1646-MP3-CACHE',
+  version: 'R1640-SELECTABLE-ROTATION+R1639-SYNC+R1479-ALBUM+R1643-DIAG-PACING+R1646-MP3-CACHE+R1661-CONTINUITY',
   cpuHeadroomProfileR794:'R796-LIVE-FAST-SCALE-COMPACT-EQ-FINITE-FADE-PRESCALED-STATIC',
   cpuHeadroomProfileR1129:CPU_HEADROOM_PROFILE_R1129,
   liveClipPrepThrottleR1277:'READRATE-0.35+NICE19+THREAD1',
@@ -12884,6 +12884,34 @@ async function waitForClipEnd(exit,child,guardMs,duration,item,station){
   }
 }
 
+// A planned station occupies queue[queueIndex]. A timed one plays BETWEEN
+// entries, with queueIndex already pointing at the next listener item.
+// Both can end a batch. Keep the actual successor in the scheduler, so the
+// existing black bridge and prearm see the same owner as the next loop turn.
+function continueVideoQueueR1661(item){
+  if(stopping)return null;
+  const queued=queue[queueIndex]===item;
+  const at=queueIndex+(queued?1:0);
+  if(queue[at])return queue[at]; // includes a manual pick made during playback
+  if(at!==queue.length||!library.length)return null;
+  try{
+    const batch=rebalanceClipRotationR905(buildQueue());
+    if(!batch.length)return null;
+    fixAdjacentSongsR1451(batch,0);
+    // Discard the consumed prefix. The caller advances a queued item exactly
+    // once after its handoff. Timed inserts never advance the music cursor.
+    queue=queued?[item,...batch]:batch;
+    queueIndex=0;
+    state.queueLength=queue.length;
+    state.queuePosition=queued?1:0;
+    diagRecordR802('r1661-queue-continuation',{queued,station:stationInsertR802(item),nextType:batch[0].type});
+    return batch[0];
+  }catch(error){
+    state.lastWarning='R1661 queue refill: '+cleanText(error?.message||error);
+    return null; // keep the normal R745 recovery and WATCH alert on real failure
+  }
+}
+
 async function playVideoClipR691(previous,item,next,nextListenerPreviewR1135=null,followingAfterNextR1136=null){
   const itemId=primaryIdentity(item);
   if(suppressedVideoIdentityR744&&suppressedVideoIdentityR744===itemId){
@@ -12901,6 +12929,23 @@ async function playVideoClipR691(previous,item,next,nextListenerPreviewR1135=nul
   }catch(error){return await abortInsertHandoffR749(item,next,`clip cache: ${cleanText(error?.message||error)}`);}
 
   const stationInsert=item.sourceType==='radio-bumper'||String(item.sourceType||'').startsWith('radio-special');
+  // Stations do not consume rotation history. Their successor can be prepared
+  // now, including the end-of-batch station -> clip boundary.
+  if(stationInsert&&!next){
+    next=continueVideoQueueR1661(item);
+    followingAfterNextR1136=queue[queueIndex+(queue[queueIndex]===item?2:1)]||null;
+  }
+  // Music must first leave the shuffle bag. Commit only after live playback
+  // (including the existing no-replay EOF path), before finally picks a bridge.
+  const finishPlaybackR1661=()=>{
+    if(stopping)return false;
+    if(!stationInsert&&!item.filmSlot){
+      rememberSongR1451(item);
+      commitPlayedClipR1456(item);
+      if(!next)next=continueVideoQueueR1661(item);
+    }
+    return true;
+  };
   // R1280: a live cover transcode may use almost one whole vCPU even at nice19.
   // Freeze it before clip/station preparation so the proven R1278 station A/V timing
   // cannot be stretched by scheduler contention.
@@ -13367,7 +13412,7 @@ async function playVideoClipR691(previous,item,next,nextListenerPreviewR1135=nul
 
         // Station was already shown successfully.
         // Do NOT return it to the R814 retry loop.
-        return !stopping;
+        return finishPlaybackR1661();
       }
 
       if(postCommitNormalR1139){
@@ -13395,7 +13440,7 @@ async function playVideoClipR691(previous,item,next,nextListenerPreviewR1135=nul
             reason:'R1139-SOFT-EOF-TO-MP3'
           };
         }
-        return !stopping;
+        return finishPlaybackR1661();
       }
 
       state.lastError=`R816 clip EOF guard: ${eofReasonR1139}`;
@@ -13412,7 +13457,7 @@ async function playVideoClipR691(previous,item,next,nextListenerPreviewR1135=nul
       };
     }
     state.lastError='';
-    return !stopping;
+    return finishPlaybackR1661();
   }catch(error){
     stationHandoffActiveR804=false;
     state.lastError=`R816 VIDEO/AUDIO boundary handoff: ${cleanText(error?.message||error)}`;
@@ -14683,8 +14728,6 @@ async function radioLoop(){
           normalClipRetryR814.delete(primaryIdentity(item));
           // R764: only media that actually reached LIVE may become PREVIOUS.
           lastPlayed=item;
-          rememberSongR1451(item);
-          commitPlayedClipR1456(item);
           queueIndex++;
           if(item?.sourceType==='radio-bumper' && (item?.__manualPlannedR943===true||item?.__manualSelectedR1155===true)){
             songsSinceBumperR724=0;
