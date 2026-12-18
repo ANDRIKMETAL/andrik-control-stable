@@ -1,0 +1,87 @@
+name: Honor SFTP queue
+on:
+  push:
+    branches: [diagnostics/vps-20261218-1649]
+    paths:
+      - .github/workflows/honor-queue-20261218.yml
+permissions:
+  contents: read
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Configure existing verified SSH connection
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do test -n "${!v}" || exit 1; done
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
+      - name: Honor SFTP queue
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /bin/bash -se' <<'CHECK'
+          set -eu
+          cd /srv/andrik-phone
+          test "$(stat -c %u .)" = 0
+          test -d INPUT
+          if [ ! -e QUEUE ]; then install -d -m 755 -o root -g root QUEUE; fi
+          if [ ! -e RESULT ]; then install -d -m 700 -o andrik-phone -g andrik-phone RESULT; fi
+          test ! -L QUEUE && test ! -L RESULT
+          test "$(stat -c %u QUEUE)" = 0
+          install -d -m 700 /root/andrik-honor
+          cat >/root/andrik-honor/jobs.py <<'PY'
+          import os,sys,stat,json,fcntl,re,secrets,time
+          from pathlib import Path
+          os.chdir('/srv/andrik-phone')
+          lock=open('/root/andrik-honor/lock','a')
+          fcntl.flock(lock,fcntl.LOCK_EX)
+          f=Path('QUEUE/jobs.json')
+          jobs=json.loads(f.read_text()) if f.exists() else []
+          def result(i):
+              try:
+                  fd=os.open('RESULT/'+i+'.json',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+                  with os.fdopen(fd,'rb') as stream:
+                      if not stat.S_ISREG(os.fstat(fd).st_mode):return None
+                      v=json.loads(stream.read(256))
+                      if v.get('id')==i and v.get('status') in ('ok','declined'):return v['status']
+              except (OSError,ValueError,AttributeError):pass
+          op=sys.argv[1]
+          active=[]
+          for job in jobs:
+              status=result(job['id'])
+              print(job['id'],job['op'],status or 'pending')
+              if not status:active.append(job)
+          if op=='status':sys.exit(0)
+          if op not in ('ping','short','jpg','mp3','upload'):sys.exit(2)
+          i=sys.argv[2] if len(sys.argv)>2 else secrets.token_hex(8)
+          if not re.fullmatch('[a-f0-9]{16}',i):sys.exit(3)
+          if any(j['id']==i for j in jobs) or result(i):sys.exit(0)
+          if len(active)>=30:sys.exit('Queue full')
+          active.append(dict(id=i,op=op))
+          temp=Path('QUEUE/.pending')
+          temp.write_text(json.dumps(active))
+          temp.chmod(0o644)
+          temp.replace(f)
+          print('QUEUED',op,i)
+          PY
+          python3 -I /root/andrik-honor/jobs.py ping 90a0000000000001
+          runuser -u andrik-phone -- test -r QUEUE/jobs.json
+          runuser -u andrik-phone -- test ! -w QUEUE
+          runuser -u andrik-phone -- test -w RESULT
+          runuser -u andrik-phone -- test -w INPUT
+          python3 -I /root/andrik-honor/jobs.py status
+          systemctl is-active andrik-radio
+          echo QUEUE_READY
+          CHECK
