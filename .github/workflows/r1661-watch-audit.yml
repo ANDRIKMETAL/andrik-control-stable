@@ -13,7 +13,11 @@ concurrency:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 36
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [snapshot, measure]
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,8 +38,14 @@ jobs:
           ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
       - name: Read sanitized radio events and measure real CPU headroom
         env:
+          MODE: ${{ matrix.mode }}
           HOST: ${{ secrets.RADIO_SSH_HOST }}
           USER: ${{ secrets.RADIO_SSH_USER }}
         run: |
           set -euo pipefail
-          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' < ops/radio/audit-continuity-r1661.py
+          cp ops/radio/audit-continuity-r1661.py "$RUNNER_TEMP/audit.py"
+          if [[ "$MODE" == measure ]]; then
+            echo '    measure_updated_radio()' >> "$RUNNER_TEMP/audit.py"
+          fi
+          python3 -m py_compile "$RUNNER_TEMP/audit.py"
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' < "$RUNNER_TEMP/audit.py"
