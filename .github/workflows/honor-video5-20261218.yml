@@ -1,0 +1,56 @@
+name: Honor SFTP video5
+on:
+  push:
+    branches: [diagnostics/vps-20261218-1649]
+    paths:
+      - .github/workflows/honor-video5-20261218.yml
+permissions:
+  contents: read
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Configure existing verified SSH connection
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do test -n "${!v}" || exit 1; done
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
+      - name: Honor SFTP video5
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /bin/bash -se' <<'CHECK'
+          set -eu
+          cd /root/andrik-honor
+          python3 -I - <<'PY'
+          from pathlib import Path
+          import shutil,subprocess
+          p=Path('jobs.py')
+          s=p.read_text()
+          old="'scene','summary'):sys.exit(2)"
+          assert s.count(old)==1
+          s=s.replace(old,"'scene','summary','review','detail','grade','offset','master','compare','vertical'):sys.exit(2)")
+          new=Path('jobs.v5')
+          shutil.copy2(p,new)
+          new.write_text(s)
+          subprocess.run(['python3','-I',str(new),'status'],check=True,stdout=subprocess.DEVNULL)
+          backup=Path('jobs.before-video5')
+          assert not backup.exists()
+          shutil.copy2(p,backup)
+          new.replace(p)
+          PY
+          systemctl is-active andrik-radio
+          echo VIDEO_MASTER_READY
+          CHECK
