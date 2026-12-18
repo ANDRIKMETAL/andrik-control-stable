@@ -1,0 +1,445 @@
+name: ANDRIK EYE eye62test
+on:
+  push:
+    branches: [diagnostics/vps-20261218-1649]
+    paths: [.github/workflows/eye62test.yml]
+permissions: {}
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Build and verify signed APK
+        run: |
+          mkdir -p res/{drawable,xml,values}
+          cat > AndroidManifest.xml <<'END_SOURCE'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.andrikmetal.eye" android:versionCode="62" android:versionName="6.2">
+          <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35"/>
+          <queries><package android:name="com.lemon.lvoverseas"/></queries>
+          <application android:allowBackup="false" android:icon="@drawable/mark" android:label="ANDRIK EYE" android:theme="@android:style/Theme.Material.NoActionBar">
+          <activity android:name=".Home" android:exported="true">
+          <intent-filter android:label="Передать шаг в EYE"><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>
+          <intent-filter android:label="Шаг EYE"><action android:name="android.intent.action.PROCESS_TEXT"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>
+          <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+          </activity>
+          <activity android:name=".Demo" android:exported="false"/>
+          <activity android:name=".Preview" android:exported="false" android:excludeFromRecents="true"/>
+          <service android:name=".Eye" android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:label="ANDRIK EYE · CapCut">
+          <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+          <meta-data android:name="android.accessibilityservice" android:resource="@xml/eye"/>
+          </service>
+          </application></manifest>
+          END_SOURCE
+          cat > Demo.java <<'END_SOURCE'
+          package com.andrikmetal.eye;
+          import android.os.*;
+          import android.graphics.Color;
+          import android.widget.*;
+          import android.view.*;
+          import android.view.accessibility.AccessibilityNodeInfo;
+          public class Demo extends Home{
+           boolean fromEye;
+           public void onCreate(Bundle b){
+            super.onCreate(b);base();line("Проверка управления",24,Color.WHITE);
+            TextView result=line("Нажми «Выполнить 1 шаг» на плавающей панели EYE. Тестовую кнопку не трогай.",16,0xffc7e4ff);
+            result.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            add("Тест кнопки",0xff1a4466,()->{
+             result.setText(fromEye?"✓ EYE нажал кнопку · тест пройден":"Ручное нажатие · тест не пройден. Подтверди шаг в панели EYE.");
+             result.setTextColor(fromEye?0xff70efc6:0xffffcf85);
+             if(fromEye)android.util.Log.i("EyeSelfTest","DEMO_ACTION_VERIFIED");
+            });
+            View test=list.getChildAt(list.getChildCount()-1);
+            test.setId(R.id.eye_test);
+            // Only this local test control is intentionally exposed. Keep obscured-touch filtering enabled.
+            test.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_NO);
+            test.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            test.setContentDescription("Тест кнопки");
+            test.setAccessibilityDelegate(new View.AccessibilityDelegate(){
+             @Override public boolean performAccessibilityAction(View view,int action,Bundle args){
+              Eye e=Eye.current;
+              fromEye=action==AccessibilityNodeInfo.ACTION_CLICK&&e!=null&&e.demo&&e.started&&e.proof!=null&&args!=null&&e.proof.equals(args.getString("eye.step"));
+              if(fromEye)e.proof=null;
+              try{return super.performAccessibilityAction(view,action,args);}finally{fromEye=false;}
+             }
+            });
+            add("Вернуться",0xff163145,()->{if(Eye.current!=null)Eye.current.stopEye();finish();});
+           }
+          }
+          END_SOURCE
+          cat > Eye.java <<'END_SOURCE'
+          package com.andrikmetal.eye;
+          import android.accessibilityservice.AccessibilityService;
+          import android.app.*;
+          import android.content.*;
+          import android.graphics.*;
+          import android.hardware.HardwareBuffer;
+          import android.os.*;
+          import android.view.*;
+          import android.view.accessibility.*;
+          import android.widget.*;
+          import java.util.*;
+          
+          public class Eye extends AccessibilityService {
+           static final String CAP="com.lemon.lvoverseas";
+           static Eye current;
+           static Bitmap picture;
+           Handler h=new Handler(Looper.getMainLooper());
+           WindowManager wm; LinearLayout card; WindowManager.LayoutParams layout;
+           String proof;
+           String target="",request="";boolean demo,started;int generation;long deadline;
+           public void onServiceConnected(){current=this;wm=getSystemService(WindowManager.class);}
+           public void onAccessibilityEvent(AccessibilityEvent e){}
+           public void onInterrupt(){stopEye();}
+           public void onDestroy(){stopEye();if(current==this)current=null;super.onDestroy();}
+           void stopEye(){
+            generation++;proof=null;target="";request="";started=false;h.removeCallbacksAndMessages(null);
+            if(card!=null){try{wm.removeViewImmediate(card);}catch(Exception ignored){}card=null;}
+           }
+           void arm(boolean test,String q){
+            stopEye();demo=test;target=test?getPackageName():CAP;request=q;deadline=SystemClock.elapsedRealtime()+300000;
+            h.postDelayed(this::tick,450);
+           }
+           AccessibilityNodeInfo root(){
+            if(target.isEmpty()||SystemClock.elapsedRealtime()>=deadline||getSystemService(KeyguardManager.class).isKeyguardLocked()||!getSystemService(PowerManager.class).isInteractive())return null;
+            AccessibilityNodeInfo n=getRootInActiveWindow();
+            if(n==null||!target.contentEquals(n.getPackageName()==null?"":n.getPackageName())||n.isPassword())return null;
+            AccessibilityWindowInfo win=n.getWindow();
+            if(win==null||win.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION||!win.isActive())return null;
+            if(demo&&!hasDemo(n))return null;
+            return n;
+           }
+           static final String TEST_ID="com.andrikmetal.eye:id/eye_test";
+           boolean hasDemo(AccessibilityNodeInfo n){return !n.findAccessibilityNodeInfosByViewId(TEST_ID).isEmpty()||!n.findAccessibilityNodeInfosByText("Проверка управления").isEmpty();}
+           void testReady(int session,int tries){
+            if(generation!=session||card==null||!demo)return;
+            AccessibilityNodeInfo n=root();
+            if(n==null){stopEye();return;}
+            ArrayList<Step> a=options(n);
+            if(a.size()==1){confirm(a.get(0));return;}
+            if(tries>0)h.postDelayed(()->testReady(session,tries-1),250);
+            else {header("Нет кнопки · ID "+n.findAccessibilityNodeInfosByViewId(TEST_ID).size()+" · текст "+n.findAccessibilityNodeInfosByText("Тест кнопки").size()+"");btn(row(),"Повторить поиск",0xff006455,()->testReady(session,10));}
+           }
+           void tick(){
+            if(target.isEmpty())return;
+            try{
+             AccessibilityNodeInfo n=root();
+             if(n==null){if(started||SystemClock.elapsedRealtime()>deadline-285000){stopEye();return;}}
+             else if(!started){
+              started=true;card=new LinearLayout(this);card.setOrientation(1);card.setBackground(Home.bg(this,0xfa0b2031));int p=Home.px(this,8);card.setPadding(p,p,p,p);
+              layout=new WindowManager.LayoutParams(-1,-2,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
+              layout.gravity=Gravity.BOTTOM;layout.y=Home.px(this,32);wm.addView(card,layout);
+              if(demo){header("Ищу тестовую кнопку…");testReady(generation,12);}
+              else if(request.isEmpty())menu("CapCut · выбери шаг");
+              else{String q=request;request="";choose(q);}
+             }
+             h.postDelayed(this::tick,500);
+            }catch(Exception e){stopEye();}
+           }
+           LinearLayout row(){LinearLayout r=new LinearLayout(this);card.addView(r);return r;}
+           void btn(LinearLayout r,String title,int c,Runnable action){
+            Button b=Home.button(this,title,c,()->{if(card==null)return;try{if(root()==null){stopEye();return;}action.run();}catch(Exception e){stopEye();}});
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(3,3,3,3);r.addView(b,lp);
+           }
+           void header(String text){
+            card.removeAllViews();LinearLayout bar=row();
+            btn(bar,"EYE  ↕",0xff153d59,()->{layout.gravity=layout.gravity==Gravity.BOTTOM?Gravity.TOP:Gravity.BOTTOM;wm.updateViewLayout(card,layout);});
+            btn(bar,"Кадр",0xff233953,this::capture);btn(bar,"Стоп",0xff842d42,this::stopEye);
+            TextView info=new TextView(this);info.setTextColor(0xffa8f4ec);info.setTextSize(15);info.setText(text);info.setPadding(12,9,12,9);card.addView(info);
+           }
+           static class Step{
+            AccessibilityNodeInfo node;int action;String label,identity;
+            Step(AccessibilityNodeInfo n,int a,String s){node=n;action=a;label=s;Rect b=new Rect();n.getBoundsInScreen(b);identity=n.getWindowId()+"|"+a+"|"+s+"|"+b.flattenToString()+"|"+n.getViewIdResourceName();}
+           }
+           static String clean(String s){return s.trim().replaceAll("\\s+"," ").toLowerCase(Locale.ROOT);}
+           static boolean safe(String s){
+            return !clean(s).matches(".*(удал|стереть|опублик|публикац|поделит|отправ|плат|подпис|купить|разреш|доступ|войти|парол|сброс|подтверд|delete|remove|publish|share|send|pay|buy|subscri|allow|permission|login|password|confirm|purchase|sign in|checkout|reset|post|discard|platb|zdieľ|odstrá|vyma|prihl|odosla|видал|надісл|оплат|[0-9]{6}).*");
+           }
+           ArrayList<Step> options(AccessibilityNodeInfo n){
+            ArrayList<Step> a=new ArrayList<>();if(n==null)return a;
+            if(demo){
+             List<AccessibilityNodeInfo> candidates=n.findAccessibilityNodeInfosByViewId(TEST_ID);
+             if(candidates.isEmpty())candidates=n.findAccessibilityNodeInfosByText("Тест кнопки");
+             for(AccessibilityNodeInfo k:candidates){
+              if(k.isEnabled()&&k.isClickable()&&!k.isPassword()&&getPackageName().equals(String.valueOf(k.getPackageName()))&&
+               (TEST_ID.equals(k.getViewIdResourceName())||"тест кнопки".equals(clean(String.valueOf(k.getContentDescription())))))
+               a.add(new Step(k,AccessibilityNodeInfo.ACTION_CLICK,"Тест кнопки"));
+             }
+             return a;
+            }
+            ArrayDeque<AccessibilityNodeInfo> q=new ArrayDeque<>();q.add(n);
+            for(int i=0;i<500&&!q.isEmpty();i++){
+             AccessibilityNodeInfo k=q.remove();
+             if(k.isPassword()||k.isEditable()||!target.equals(String.valueOf(k.getPackageName())))continue;
+             if(k.isVisibleToUser()&&k.isEnabled()){
+              String s=k.getText()==null?"":k.getText().toString().trim();
+              String desc=k.getContentDescription()==null?"":k.getContentDescription().toString().trim();
+              if(s.isEmpty())s=desc;
+              if(k.isClickable()&&!s.isEmpty()&&s.length()<=55&&safe(s+" "+desc+" "+k.getViewIdResourceName())&&(!demo||s.equals("Тест кнопки")))a.add(new Step(k,AccessibilityNodeInfo.ACTION_CLICK,s));
+              if(!demo&&k.isScrollable()){
+               for(AccessibilityNodeInfo.AccessibilityAction act:k.getActionList()){
+                int id=act.getId();
+                if(id==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD||id==AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)a.add(new Step(k,id,(id==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD?"Прокрути вниз":"Прокрути вверх")));
+               }
+              }
+             }
+             for(int j=0;j<k.getChildCount()&&q.size()<500;j++){AccessibilityNodeInfo c=k.getChild(j);if(c!=null)q.add(c);}
+            }return a;
+           }
+           void menu(String msg){header(msg);LinearLayout r=row();btn(r,"Кнопки экрана",0xff006455,()->page(0));btn(r,"Свернуть",0xff203e55,()->{
+            card.removeAllViews();LinearLayout b=row();btn(b,"EYE · раскрыть",0xff193758,()->menu("Выбери шаг"));btn(b,"Стоп",0xff842d42,this::stopEye);
+           });}
+           void page(int offset){
+            ArrayList<Step> a=options(root());if(offset>=a.size())offset=0;
+            header(a.isEmpty()?"Нет доступных кнопок. Можно снять кадр.":"Элементы · "+(offset+1)+"–"+Math.min(offset+4,a.size())+" из "+a.size());
+            for(int i=offset;i<Math.min(offset+4,a.size());i++){Step s=a.get(i);btn(row(),s.label,0xff193850,()->confirm(s));}
+            int next=offset+4;LinearLayout r=row();btn(r,"Назад",0xff254157,()->menu("Выбери шаг"));if(a.size()>4)btn(r,next<a.size()?"Дальше":"Сначала",0xff254157,()->page(next));
+           }
+           void choose(String q){
+            String name=clean(q).replaceFirst("^(нажми|открой|tap) +","");
+            Step found=null;
+            for(Step s:options(root()))if(clean(s.label).equals(name)){if(found!=null){menu("Несколько совпадений. Выбери вручную.");return;}found=s;}
+            if(found==null)menu("Точного совпадения нет. Выбери вручную.");else confirm(found);
+           }
+           void confirm(Step s){
+            Rect r=new Rect();s.node.getBoundsInScreen(r);
+            header((demo?"Тест":"CapCut")+" · "+s.label+" · "+r.centerX()+", "+r.centerY());
+            LinearLayout bar=row();btn(bar,"Выполнить 1 шаг",0xff006657,()->{
+             ArrayList<Step> latest=options(root());Step match=null;
+             for(Step v:latest)if(v.node.equals(s.node)&&(v.identity.equals(s.identity)||(demo&&latest.size()==1))){if(match!=null){menu("Неоднозначная кнопка");return;}match=v;}
+             if(match==null){menu("Экран изменился. Выбери заново.");return;}
+             if(demo){
+              proof=UUID.randomUUID().toString();
+              Bundle data=new Bundle();data.putString("eye.step",proof);
+              boolean accepted=match.node.performAction(AccessibilityNodeInfo.ACTION_CLICK,data);
+              header(accepted?"Проверь результат на тестовом экране":"Android отклонил шаг");
+              btn(row(),"Повторить тест",0xff006455,()->testReady(generation,10));
+              return;
+             }
+             boolean ok=match.node.performAction(match.action);
+             menu(ok?"Шаг принят Android. Проверь результат.":"Приложение отклонило действие.");
+            });btn(bar,"Отмена",0xff2e405b,()->menu("Отменено"));
+           }
+           void capture(){
+            AccessibilityNodeInfo n=root();int win=n.getWindowId(),id=generation;
+            header("Снимок текущего окна · локально");
+            takeScreenshotOfWindow(win,getMainExecutor(),new TakeScreenshotCallback(){
+             public void onFailure(int e){if(id==generation&&card!=null)menu("Снимок недоступен · "+e);}
+             public void onSuccess(ScreenshotResult s){
+              try(HardwareBuffer buf=s.getHardwareBuffer()){
+               if(id!=generation||card==null)return;
+               AccessibilityNodeInfo v=root();if(v==null||v.getWindowId()!=win){stopEye();return;}
+               Bitmap b=Bitmap.wrapHardwareBuffer(buf,s.getColorSpace());
+               if(b==null){menu("Снимок недоступен");return;}
+               picture=b.copy(Bitmap.Config.ARGB_8888,false);b.recycle();
+               startActivity(new Intent(Eye.this,Preview.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));stopEye();
+              }catch(Exception e){picture=null;stopEye();}
+             }
+            });
+           }
+          }
+          END_SOURCE
+          cat > Home.java <<'END_SOURCE'
+          package com.andrikmetal.eye;
+          import android.app.*;
+          import android.content.*;
+          import android.graphics.*;
+          import android.graphics.drawable.GradientDrawable;
+          import android.net.Uri;
+          import android.os.*;
+          import android.provider.Settings;
+          import android.speech.RecognizerIntent;
+          import android.view.*;
+          import android.widget.*;
+          import java.util.*;
+          
+          public class Home extends Activity {
+           LinearLayout list; TextView status; EditText command;
+           static int px(Context c,int v){return Math.round(v*c.getResources().getDisplayMetrics().density);}
+           static GradientDrawable bg(Context c,int color){
+            GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(px(c,16));d.setStroke(px(c,1),0xff285169);return d;
+           }
+           static Button button(Context c,String label,int color,Runnable call){
+            Button b=new Button(c);b.setText(label);b.setTextSize(15);b.setTextColor(Color.WHITE);b.setAllCaps(false);
+            b.setBackground(bg(c,color));b.setFilterTouchesWhenObscured(true);b.setPadding(px(c,9),px(c,7),px(c,9),px(c,7));
+            b.setOnClickListener(v->call.run());return b;
+           }
+           TextView line(String s,int size,int color){
+            TextView v=new TextView(this);v.setText(s);v.setTextColor(color);v.setTextSize(size);v.setPadding(0,px(this,6),0,px(this,8));list.addView(v);return v;
+           }
+           void add(String s,int color,Runnable r){
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,px(this,4),0,px(this,4));list.addView(button(this,s,color,r),lp);
+           }
+           void base(){
+            ScrollView sc=new ScrollView(this);sc.setBackgroundColor(0xff061321);list=new LinearLayout(this);list.setOrientation(1);
+            int t=px(this,18);list.setPadding(t,t*2,t,t*3);sc.addView(list);setContentView(sc);
+            line("A N D R I K    /    E Y E    6.2",14,0xff6ce6ff);
+           }
+           void go(boolean demo){
+            if(Eye.current==null){status.setText("Включи службу EYE в специальных возможностях и вернись сюда.");return;}
+            Intent target=demo?new Intent(this,Demo.class):getPackageManager().getLaunchIntentForPackage(Eye.CAP);
+            if(target==null){status.setText("Не найдена международная версия CapCut. Попробуй тест.");return;}
+            String q=demo?"Тест кнопки":command.getText().toString().trim();
+            if(q.length()>100){status.setText("Вставь только одну короткую команду.");return;}
+            Eye.current.arm(demo,q);
+            try{startActivity(target);}catch(Exception e){Eye.current.stopEye();status.setText("Не удалось открыть приложение.");}
+           }
+           @Override public void onCreate(Bundle b){
+            super.onCreate(b);if(getClass()!=Home.class)return;
+            base();line("Управление CapCut",24,Color.WHITE);
+            status=line("",15,0xff6be8ca);
+            line("Служба читает кнопки и может сделать снимок окна. Работает до 5 минут. Каждый шаг требует подтверждения. Снимки остаются на телефоне.",14,0xffb2c9dd);
+            add("1   Специальные возможности",0xff14344c,()->new AlertDialog.Builder(this).setTitle("Доступ к экрану").setMessage("Android предоставляет службе широкие права. EYE ограничивает их в коде окном CapCut и тестом. Если согласен, включи ANDRIK EYE и вернись. Отключить службу можно там же.").setPositiveButton("Открыть настройки",(d,i)->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))).setNegativeButton("Отмена",null).show());
+            add("2   Проверить на тестовом экране",0xff14344c,()->go(true));
+            line("Один шаг из чата или голосом",18,Color.WHITE);
+            command=new EditText(this);command.setHint("Например, нажми Аудио");command.setTextColor(Color.WHITE);command.setSingleLine(true);command.setTextSize(16);list.addView(command);
+            Intent incoming=getIntent();
+            if(Intent.ACTION_SEND.equals(incoming.getAction())||Intent.ACTION_PROCESS_TEXT.equals(incoming.getAction())){
+             CharSequence cs=incoming.getCharSequenceExtra(Intent.ACTION_SEND.equals(incoming.getAction())?Intent.EXTRA_TEXT:Intent.EXTRA_PROCESS_TEXT);
+             if(cs!=null&&cs.length()<=100&&!cs.toString().contains("\n"))command.setText(cs.toString().trim());
+             else command.setHint("Передай одну строку до 100 знаков");
+            }
+            add("Продиктовать шаг",0xff242746,()->{
+             try{startActivityForResult(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE,"ru-RU").putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true),22);}
+             catch(Exception e){status.setText("Введи текст вручную.");}
+            });
+            add("Запустить CapCut с EYE",0xff00645e,()->go(false));
+            add("Стоп",0xff702e40,()->{if(Eye.current!=null)Eye.current.stopEye();status.setText("Сеанс остановлен");});
+            line("Можно передать одну строку из чата через «Поделиться» → EYE. Оставь строку пустой для выбора кнопки на экране. Поддерживаются «нажми» и точное название, «прокрути вниз» или «прокрути вверх». Распознавание речи выполняет служба Android, она может использовать сеть.",13,0xffaac5d5);
+            add("Video Master · панель 5.0",0xff14344c,()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("http://127.0.0.1:18790/#vm5")));}catch(Exception e){status.setText("Открой панель через виджет Honor90.");}});
+           }
+           @Override protected void onResume(){super.onResume();if(status!=null)status.setText(Eye.current==null?"Служба выключена":"Служба подключена · запуск вручную");}
+           @Override protected void onActivityResult(int n,int result,Intent data){
+            super.onActivityResult(n,result,data);if(n==22&&result==RESULT_OK&&data!=null){
+             ArrayList<String> a=data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);if(a!=null&&!a.isEmpty())command.setText(a.get(0));
+            }
+           }
+          }
+          END_SOURCE
+          cat > Preview.java <<'END_SOURCE'
+          package com.andrikmetal.eye;
+          import android.graphics.*;
+          import android.content.*;
+          import android.provider.MediaStore;
+          import android.os.Bundle;
+          import android.net.Uri;
+          import android.view.*;
+          import android.widget.*;
+          import java.io.*;
+          public class Preview extends Home {
+           Bitmap image;
+           public void onCreate(Bundle b){
+            super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            image=Eye.picture;Eye.picture=null;if(image==null){finish();return;}
+            base();line("Кадр · сеанс завершён",20,Color.WHITE);
+            line("Проверь личные данные. Сохранённое фото может синхронизироваться с облаком. Для анализа прикрепи его в чат и попроси один шаг.",14,0xffbed7eb);
+            add("Сохранить в Pictures/ANDRIK",0xff006758,this::save);
+            add("Закрыть без сохранения",0xff273b54,this::finish);
+            ImageView v=new ImageView(this);v.setAdjustViewBounds(true);v.setImageBitmap(image);list.addView(v);
+           }
+           void save(){
+            ContentResolver cr=getContentResolver();Uri u=null;
+            try{
+             ContentValues c=new ContentValues();c.put("display_name","EYE_"+System.currentTimeMillis()+".png");c.put("mime_type","image/png");c.put("relative_path","Pictures/ANDRIK");c.put("is_pending",1);
+             u=cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,c);if(u==null)throw new IOException();
+             try(OutputStream o=cr.openOutputStream(u)){if(!image.compress(Bitmap.CompressFormat.PNG,100,o))throw new IOException();}
+             c.clear();c.put("is_pending",0);if(cr.update(u,c,null,null)!=1)throw new IOException();
+             Toast.makeText(this,"Сохранено в Pictures/ANDRIK",Toast.LENGTH_LONG).show();finish();
+            }catch(Exception e){if(u!=null)cr.delete(u,null,null);Toast.makeText(this,"Ошибка сохранения",Toast.LENGTH_LONG).show();}
+           }
+           protected void onDestroy(){image=null;super.onDestroy();}
+          }
+          END_SOURCE
+          cat > build.sh <<'END_SOURCE'
+          set -eu
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          bt=$(ls -d "$sdk"/build-tools/[0-9]* | sort -V | tail -1)
+          jar="$sdk/platforms/android-35/android.jar"
+          test -f "$jar" || jar=$(ls "$sdk"/platforms/android-*/android.jar|sort -V|tail -1)
+          mkdir -p classes dex
+          "$bt/aapt2" compile --dir res -o compiled.zip
+          "$bt/aapt2" link -I "$jar" --java . --manifest AndroidManifest.xml -o base.apk compiled.zip
+          javac -encoding UTF-8 -source 8 -target 8 -classpath "$jar" -d classes *.java com/andrikmetal/eye/R.java
+          "$bt/d8" --min-api 34 --lib "$jar" --output dex classes/com/andrikmetal/eye/*.class
+          zip -qj base.apk dex/classes.dex
+          "$bt/zipalign" -f -p 4 base.apk aligned.apk
+          export SIGNPASS=$(openssl rand -hex 22)
+          keytool -genkeypair -keystore temp.p12 -alias mobile -keyalg RSA -keysize 3072 -validity 3650 -storepass:env SIGNPASS -dname "CN=ANDRIK EYE Personal Build"
+          "$bt/apksigner" sign --ks temp.p12 --ks-pass env:SIGNPASS --out ANDRIK-EYE-6.2.apk aligned.apk
+          "$bt/apksigner" verify --verbose ANDRIK-EYE-6.2.apk
+          "$bt/aapt" dump badging ANDRIK-EYE-6.2.apk | grep -E '^package:|launchable-activity'
+          sha256sum ANDRIK-EYE-6.2.apk
+          base64 -w 512 ANDRIK-EYE-6.2.apk | sed 's/^/APKDATA /'
+          END_SOURCE
+          cat > res/drawable/mark.xml <<'END_SOURCE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="96dp" android:height="96dp" android:viewportWidth="96" android:viewportHeight="96">
+          <path android:fillColor="#081c30" android:pathData="M48,0a48,48 0,1 0,0.1,0"/>
+          <path android:strokeColor="#61ddff" android:strokeWidth="3" android:pathData="M48,15L80,71H16Z M28,54Q48,34 68,54Q48,74 28,54Z"/>
+          <path android:fillColor="#9af4ff" android:pathData="M48,46a8,8 0,1 0,0.1,0"/>
+          </vector>
+          END_SOURCE
+          cat > res/values/ids.xml <<'END_SOURCE'
+          <resources><item name="eye_test" type="id"/></resources>
+          END_SOURCE
+          cat > res/values/strings.xml <<'END_SOURCE'
+          <resources><string name="why">Во время сеанса EYE читает названия кнопок CapCut и выполняет одно подтверждённое нажатие или прокрутку. Снимок окна только по кнопке. Нет доступа к сети. Сеанс останавливается через 5 минут.</string></resources>
+          END_SOURCE
+          cat > res/xml/eye.xml <<'END_SOURCE'
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+          android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+          android:packageNames="com.lemon.lvoverseas,com.andrikmetal.eye"
+          android:accessibilityFeedbackType="feedbackGeneric"
+          android:notificationTimeout="200"
+          android:canRetrieveWindowContent="true"
+          android:canTakeScreenshot="true"
+          android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"
+          android:description="@string/why"/>
+          END_SOURCE
+          bash build.sh
+      - name: Check confirmed button on disposable Android 15 emulator
+        run: |
+          set -eu
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          test -e /dev/kvm
+          sudo setfacl -m u:"$USER":rw /dev/kvm || sudo chmod g+rw /dev/kvm
+          img="system-images;android-35;google_apis;x86_64"
+          sdkmanager "$img" "emulator" >/tmp/install.log 2>&1 || { tail -c 800 /tmp/install.log; exit 1; }
+          echo no | avdmanager create avd --name eye --package "$img" --device pixel_5
+          emulator -avd eye -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -cores 2 -memory 2048 >/tmp/emu.log 2>&1 &
+          trap 'tail -c 600 /tmp/emu.log; adb emu kill || true' EXIT
+          timeout 90 adb wait-for-device
+          for i in {1..70}; do if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi; sleep 2; done
+          adb shell input keyevent 82
+          adb install ANDRIK-EYE-6.2.apk
+          adb shell settings put secure enabled_accessibility_services com.andrikmetal.eye/com.andrikmetal.eye.Eye
+          adb shell settings put secure accessibility_enabled 1
+          sleep 3
+          adb shell am start -W -n com.andrikmetal.eye/.Home
+          python3 -m pip install -q pillow
+          cat > check.py <<'PY'
+          from PIL import Image
+          import io,subprocess,time
+          def tap(color,num):
+           for i in range(10):
+            time.sleep(1)
+            im=Image.open(io.BytesIO(subprocess.check_output(['adb','exec-out','screencap','-p']))).convert('RGB')
+            w,h=im.size
+            runs=[]
+            for y in range(h):
+             c=im.getpixel((int(w*.11),y))
+             if max(abs(x-z) for x,z in zip(color,c))<=2:
+              if not runs or runs[-1][1]+3<y:runs.append([y,y])
+              runs[-1][1]=y
+            runs=[a for a in runs if a[1]-a[0]>25]
+            if len(runs)>num:
+             print('button',runs)
+             subprocess.check_call(['adb','shell','input','tap',str(int(w*.11)),str(sum(runs[num])//2)])
+             return
+           print('visible',sorted(im.getcolors(1000000),reverse=True)[:12])
+           raise RuntimeError('button missing')
+          tap((20,52,76),1)
+          tap((0,102,87),0)
+          PY
+          python3 check.py || { adb logcat -d -s AndroidRuntime:E EyeSelfTest:I | tail -25; exit 1; }
+          sleep 2
+          adb logcat -d -s EyeSelfTest:I | grep DEMO_ACTION_VERIFIED
+          echo EYE_ANDROID15_PASS
