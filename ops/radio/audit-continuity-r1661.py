@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import time
+import subprocess
 from urllib.request import urlopen
 
 
@@ -63,6 +64,12 @@ def incident_report(s):
                       handoffs=numbers(m['clipMp3HandoffR1488'], 'attempts cleanCount failedCount'),
                       unready=sum(not c.get('ready') for c in audit['clips']),
                       **numbers(s,'normalClipSoftEofCutsR1139 insertRecoveryCount insertAudioStartFailures')))
+    log('ROTATION', numbers(s, 'queueLength queuePosition cycle libraryVideos libraryTracks libraryBumpers'))
+    log('GUARD_NEXT_PRESENT', bool((audit.get('lastGuard') or {}).get('next')))
+    log('BRIDGE_FLAGS', numbers(s, 'youtubeDualIngestEnabled youtubeBackupIngestArmed safeRestartBackupHoldActiveR1287'))
+    for prog in ('node', 'ffmpeg'):
+        version = subprocess.check_output([prog, '--version' if prog == 'node' else '-version'], timeout=3)
+        log(prog, re.findall(r'\d+\.\d+[.\d]*', version.decode().splitlines()[0])[:1])
     for key in ('lastGuard', 'lastRecovery', 'lastCut', 'lastDeferred', 'lastExtended'):
         if audit.get(key):
             log(key, evidence(audit[key]))
@@ -92,7 +99,7 @@ def incident_report(s):
         name = ev.get('event','')
         if alert.search(name) and name not in ('ffmpeg-error','r1423-long-insert-mp3-prearm-skipped'):
             indexes.update(range(max(0,i-5), min(len(evs),i+6)))
-        if '2026-12-18T06:53' <= ev.get('at','') < '2026-12-18T07:02':
+        if name in ('r1480-music-clip-summary', 'r1661-queue-bridge', 'r1661-queue-continuation', 'r1661-queue-recovery'):
             indexes.add(i)
     for i in sorted(indexes)[-100:]:
         log('EV', evidence(evs[i]))
@@ -119,8 +126,15 @@ def snapshot():
             pass
     cpu = list(map(int, Path('/proc/stat').read_text().splitlines()[0].split()[1:9]))
     item = s.get('current') or {}
-    identity = [token(item.get('title')), item.get('type') if item.get('type') in ('track','clip','special','bumper') else '?',
-                bool((s.get('visualCpuLowR1132') or {}).get('bakedScrollCacheR1646'))]
+    kind = item.get('type') if item.get('type') in ('track','clip','special','bumper') else '?'
+    mode = s.get('albumTickerModeR1526') or ''
+    visual = ('studio' if s.get('studioMonitorModeR1321') == 'ACTIVE' else
+              'baked' if mode.startswith('R1646') else 'scroll' if 'SCROLL' in mode else
+              'pages' if 'PAGE' in mode else 'other')
+    identity = [token(item.get('title')), kind, visual if kind=='track' else '-']
+    m['fills'] = (m.get('continuityDiagnosticR1643', {}).get('events', {})
+                  .get('r1400-master-video-continuity-hold', {}).get('total', 0))
+    m['gaps'] = ((m.get('musicClipR1480') or {}).get('current') or {}).get('frameGapsOver80Ms', 0)
     return time.monotonic(), cpu, processes, identity, m, s.get('transportHealthy')
 
 
@@ -128,7 +142,11 @@ def sample(count, seconds):
     prev = snapshot()
     for _ in range(count):
         time.sleep(seconds)
-        cur = snapshot()
+        try:
+            cur = snapshot()
+        except (ValueError, KeyError, OSError):
+            log('MISSED_STATUS', 1)
+            continue
         delta = [b-a for a,b in zip(prev[1],cur[1])]
         total = sum(delta)
         def percent(n):
@@ -141,6 +159,7 @@ def sample(count, seconds):
         def rate(key):
             return round((cur[4][key]-prev[4][key])/dt, 2)
         log('CPU', dict(id=cur[3], stable=prev[3]==cur[3] and prev[4]['publisherPid']==cur[4]['publisherPid'],
+                        holds=cur[4]['fills']-prev[4]['fills'], gaps=cur[4]['gaps']-prev[4]['gaps'],
                         healthy=cur[5], idle=percent(delta[3]), steal=percent(delta[7]), iowait=percent(delta[4]),
                         processes={k:percent(v) for k,v in ticks.items()}, fps=rate('actualVideoFramesSubmitted'),
                         pcm=rate('audioBytesSubmitted'), seconds=round(dt,2)))
@@ -149,4 +168,5 @@ def sample(count, seconds):
 
 if __name__ == '__main__':
     incident_report(status())
-    sample(12, 5)
+    sample(180, 10)
+    incident_report(status())

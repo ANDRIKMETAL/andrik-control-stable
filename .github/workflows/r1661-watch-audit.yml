@@ -8,12 +8,12 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: andrik-radio-production
+  group: andrik-radio-audit-r1661
   cancel-in-progress: false
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 36
     steps:
       - uses: actions/checkout@v4
         with:
