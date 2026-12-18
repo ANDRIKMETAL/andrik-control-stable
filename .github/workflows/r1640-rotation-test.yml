@@ -6,6 +6,10 @@ on:
       - .github/workflows/r1640-rotation-test.yml
       - ops/radio/server.mjs
       - ops/radio/test-rotation.mjs
+      - ops/radio/test-continuity-r1661.mjs
+      - ops/radio/apply-r1661.py
+      - .github/tests/r1661-frames.cjs
+      - .github/tests/r1661-rollout.py
       - radio247/vm-lite/andrik-radio-web-agent-r803.mjs
       - assets/radio-rotation-r1640.js
       - _worker.js
@@ -26,3 +30,6 @@ jobs:
           node --check assets/radio-rotation-r1640.js
           node --test .github/tests/awakening.cjs .github/tests/r1633.cjs .github/tests/r1639.cjs
           node ops/radio/test-rotation.mjs
+          node ops/radio/test-continuity-r1661.mjs
+          node --test .github/tests/r1661-frames.cjs .github/tests/r1643-continuity.cjs
+          python3 -B .github/tests/r1661-rollout.py

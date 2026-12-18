@@ -1,6 +1,7 @@
 """Read-only incident/CPU sampling for ANDRIK Radio. No media or credentials in logs."""
 from collections import Counter
 from datetime import datetime
+import argparse
 import hashlib
 import json
 import os
@@ -205,24 +206,12 @@ def sample(count, seconds):
         prev = cur
 
 
-def measure_updated_radio():
-    # Keep warm-up and any handoff between revisions out of the CPU window.
-    until = time.monotonic() + 1920
-    while time.monotonic() < until:
-        try:
-            s = status()
-            if ('R1661-CONTINUITY' in s.get('version','') and
-                    s['runtimeMetricsR1160K']['nodeUptimeSeconds'] >= 90):
-                break
-        except (ValueError, KeyError, OSError):
-            pass
-        time.sleep(10)
-    else:
-        raise RuntimeError('No new radio revision observed within the measurement window')
-    incident_report(s)
-    sample(180, 10)
-    incident_report(status())
-
-
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--measure', action='store_true',
+                        help='Also sample 180 ten-second intervals on the current revision')
+    args = parser.parse_args()
     incident_report(status())
+    if args.measure:
+        sample(180, 10)
+        incident_report(status())
