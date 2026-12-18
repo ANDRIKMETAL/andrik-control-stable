@@ -1,0 +1,110 @@
+name: Honor SFTP install
+on:
+  push:
+    branches: [diagnostics/vps-20261218-1649]
+    paths:
+      - .github/workflows/honor-install-20261218.yml
+permissions:
+  contents: read
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Configure existing verified SSH connection
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do test -n "${!v}" || exit 1; done
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
+      - name: Honor SFTP install
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /bin/bash -se' <<'CHECK'
+          set -euo pipefail
+          umask 077
+          u=andrik-phone
+          j=/srv/andrik-phone
+          cfg=/etc/ssh/sshd_config
+          auth=/etc/ssh/andrik-phone.keys
+          backup=/root/sshd_config.before-honor-20261218
+          test "$(awk '{print $2}' /etc/ssh/ssh_host_ed25519_key.pub)" = 'AAAAC3NzaC1lZDI1NTE5AAAAIFUutfLzQZQQSwTUss99k3hHFFc7WJjILxk8PVMOWzPe'
+          if id "$u" >/dev/null 2>&1 || getent group "$u" >/dev/null; then exit 2; fi
+          for f in "$j" "$auth" "$backup"; do test ! -e "$f" && test ! -L "$f"; done
+          test -f "$cfg" && test ! -L "$cfg"
+          systemctl is-active --quiet ssh
+          pid=$(systemctl show -p MainPID --value andrik-radio)
+          tmp=$(mktemp -d /run/honor.XXXXXXXX)
+          created=0; changed=0; ok=0
+          finish(){
+            set +e
+            if [ "$ok" = 0 ]; then
+              rm -f "$auth"
+              if [ "$changed" = 1 ]; then cp -p "$backup" "$cfg"; /usr/sbin/sshd -t && systemctl reload ssh; fi
+              if [ "$created" = 1 ]; then userdel "$u"; fi
+              rmdir "$j/INPUT" "$j" 2>/dev/null || true
+              echo ROLLED_BACK
+            fi
+            rm -rf -- "$tmp"
+          }
+          trap finish EXIT
+          printf 'ssh-ed25519 %s ANDRIK-HONOR90\n' 'AAAAC3NzaC1lZDI1NTE5AAAAIGnAQomvL9C+0Ik/7HrQmJWspM+KUdKSZElWWezW2Jue' > "$tmp/phone.pub"
+          test "$(ssh-keygen -lf "$tmp/phone.pub" | cut -d' ' -f2)" = 'SHA256:YyTm2G1V9TyX8qJYfzIXuLjcwFzuAlzXJsrtHCvR/z4'
+          cp -p "$cfg" "$backup"
+          cp "$cfg" "$tmp/config"
+          cat >> "$tmp/config" <<'END'
+          
+          # Honor 90 file exchange
+          Match User andrik-phone
+              ChrootDirectory /srv/andrik-phone
+              AuthorizedKeysFile /etc/ssh/andrik-phone.keys
+              AuthenticationMethods publickey
+              PasswordAuthentication no
+              KbdInteractiveAuthentication no
+              DisableForwarding yes
+              PermitTTY no
+              PermitUserRC no
+              ForceCommand internal-sftp -d / -u 077
+          END
+          /usr/sbin/sshd -t -f "$tmp/config"
+          useradd -M -U -d / -s /usr/sbin/nologin "$u"
+          created=1
+          install -d -o root -g root -m 755 "$j"
+          install -d -o "$u" -g "$u" -m 700 "$j/INPUT"
+          /usr/sbin/sshd -T -f "$tmp/config" -C user=andrik-phone,host=localhost,addr=127.0.0.1 > "$tmp/effective"
+          for line in 'chrootdirectory /srv/andrik-phone' 'forcecommand internal-sftp -d / -u 077' 'disableforwarding yes' 'authenticationmethods publickey' 'authorizedkeysfile /etc/ssh/andrik-phone.keys'; do grep -Fx "$line" "$tmp/effective"; done
+          cmp "$backup" "$cfg"
+          changed=1
+          cat "$tmp/config" > "$cfg"
+          /usr/sbin/sshd -t
+          systemctl reload ssh
+          ssh-keygen -q -t ed25519 -N '' -f "$tmp/check"
+          printf 'from="127.0.0.1",restrict %s\n' "$(cat "$tmp/check.pub")" > "$auth"
+          chmod 644 "$auth"
+          printf '127.0.0.1 ssh-ed25519 %s\n' 'AAAAC3NzaC1lZDI1NTE5AAAAIFUutfLzQZQQSwTUss99k3hHFFc7WJjILxk8PVMOWzPe' > "$tmp/known"
+          echo honor-test > "$tmp/probe"
+          sftp -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known" -o ConnectTimeout=8 -i "$tmp/check" -b - "$u@127.0.0.1" <<END
+          pwd
+          put $tmp/probe INPUT/.honor-check
+          get INPUT/.honor-check $tmp/copy
+          rm INPUT/.honor-check
+          END
+          cmp "$tmp/probe" "$tmp/copy"
+          printf 'restrict %s\n' "$(cat "$tmp/phone.pub")" > "$auth"
+          ssh-keygen -lf "$auth"
+          ok=1
+          echo HONOR_READY
+          systemctl is-active ssh andrik-radio
+          test "$pid" = "$(systemctl show -p MainPID --value andrik-radio)" && echo RADIO_PID_UNCHANGED
+          CHECK
