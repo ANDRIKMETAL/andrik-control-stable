@@ -1,0 +1,47 @@
+name: Honor SFTP shorttest
+on:
+  push:
+    branches: [diagnostics/vps-20261218-1649]
+    paths:
+      - .github/workflows/honor-shorttest-20261218.yml
+permissions:
+  contents: read
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Configure existing verified SSH connection
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do test -n "${!v}" || exit 1; done
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
+      - name: Honor SFTP shorttest
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /bin/bash -se' <<'CHECK'
+          set -eu
+          for n in 1 2 3 4 5 6; do
+            status=$(python3 -I /root/andrik-honor/jobs.py status)
+            echo "$status"
+            if echo "$status" | grep -Fxq '90a0000000000001 ping ok'; then
+              python3 -I /root/andrik-honor/jobs.py short 90a0000000000002
+              python3 -I /root/andrik-honor/jobs.py status
+              exit 0
+            fi
+            sleep 10
+          done
+          echo NO_RECEIPT
+          CHECK
