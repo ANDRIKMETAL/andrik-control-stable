@@ -57,6 +57,7 @@ public class Home extends Activity {
    .setMessage("Тестовый экран EYE доступен всегда. Управление CapCut "+(Eye.isCapCutAllowed(this)?"разрешено":"выключено")+". Другие приложения недоступны.")
    .setPositiveButton(Eye.isCapCutAllowed(this)?"Запретить CapCut":"Разрешить CapCut",(d,i)->{
     Eye.setCapCutAllowed(this,!Eye.isCapCutAllowed(this));msg(Eye.isCapCutAllowed(this)?"CapCut разрешён":"CapCut выключен");
+    refreshPhoneCards();
    }).setNegativeButton("Назад",null).show();
  }
  void go(boolean demo){
@@ -95,7 +96,7 @@ public class Home extends Activity {
   showPanel(parentOf(activePanel));
  }
  static String parentOf(String key){
-  return "computer".equals(key)?"settings":"";
+  return "";
  }
  void syncPanelBack(){
   boolean inside=!activePanel.isEmpty();
@@ -112,6 +113,7 @@ public class Home extends Activity {
   if(powerReady())startActivity(new Intent(this,JpegTool.class));
  }
  VpsPanel vps;
+ Button vpsQuick;
  TextView connectionBadge;
  private static Path glyph(String shape){
   Path path=new Path();
@@ -164,6 +166,11 @@ public class Home extends Activity {
   TextView info=new TextView(this);connectionBadge=info;info.setText("VPS отключён");info.setTextSize(15);
   info.setTextColor(0xff84e5ff);info.setTypeface(Typeface.DEFAULT_BOLD);
   connect.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+  vpsQuick=button(this,"Подключить",MAIN_ACTION,()->{if(vps!=null)vps.quickConnect();});
+  vpsQuick.setTextSize(13);
+  vpsQuick.setPadding(px(this,8),px(this,7),px(this,8),px(this,7));
+  LinearLayout.LayoutParams connectSize=new LinearLayout.LayoutParams(0,-2,1);
+  connectSize.setMarginStart(px(this,8));connect.addView(vpsQuick,connectSize);
 
   capacity=line("",14,Color.WHITE);
   controlState=line("",12,SUBTLE);controlState.setPadding(0,0,0,0);
@@ -459,8 +466,6 @@ public class Home extends Activity {
 
   panel("vps","VPS · SFTP");
   vps=new VpsPanel(this,connectionBadge);
-  panel("computer","Управление компьютером");
-  line("Недоступно. У этой сборки нет подключения к компьютеру, удалённого рабочего стола или запуска команд на другом устройстве.",15,0xffbed9ee);
 
   panel("history","История заданий");
   line("Только на этом телефоне. Имена файлов, содержимое кадров и тексты команд не сохраняются.",14,0xffbed9ee);
@@ -474,7 +479,7 @@ public class Home extends Activity {
    if(film.busy||reading||modelBusy()){msg("Сначала заверши обработку.");return;}
    startActivity(new Intent(this,SettingsTransfer.class));
   });
-  add("Управление компьютером · недоступно",CARD,()->showPanel("computer"));
+  add("VPS · параметры и SSH-ключ",CARD,()->showPanel("vps"));
   list=body;
   monitor.post(checkPower);
   incoming(getIntent());
@@ -619,9 +624,23 @@ public class Home extends Activity {
   metric(box,"Офлайн-речь",speech?"Служба найдена":"Недоступна");
   metric(box,"Управление экраном",Eye.current==null?"Выключено":"Подключено");
   metric(box,"Доступ к CapCut",!cap?"Не установлен":Eye.isCapCutAllowed(this)?"Разрешён":"Выключен");
-  metric(box,"Папка клипов",clipFolder()==null?"Не выбрана":"Выбрана");
   metric(box,"Сервер",connectionBadge.getText().toString());
-  metric(box,"Компьютер","Недоступен");
+  phoneAction(box,"Папка клипов",clipFolder()==null?"Выбрать папку":"Выбрана · изменить",this::phoneFolder);
+
+ }
+ private void phoneFolder(){
+  if(clipFolder()==null)chooseLatestFolder(0,false);
+  else latestFolderSettings();
+ }
+ private void refreshPhoneCards(){
+  if("phone".equals(activePanel)&&diagnostics!=null)refreshDiagnostics();
+ }
+ private void phoneAction(LinearLayout box,String title,String subtitle,Runnable action){
+  Button item=button(this,title+"\n"+subtitle,CARD,action);
+  item.setTextSize(14);item.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+  item.setCompoundDrawablesRelativeWithIntrinsicBounds(null,null,arrow(this),null);
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=px(this,6);lp.bottomMargin=px(this,4);
+  box.addView(item,lp);
  }
  boolean isLauncher(Intent in){return in!=null&&Intent.ACTION_MAIN.equals(in.getAction())&&in.hasCategory(Intent.CATEGORY_LAUNCHER);}
  void firstRun(){ guideStep(0); }
@@ -741,7 +760,7 @@ public class Home extends Activity {
    generation++;
    memory().edit().remove(CLIP_FOLDER).apply();
    try{getContentResolver().releasePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(SecurityException ignored){}
-   msg("Доступ к папке снят");
+   msg("Доступ к папке снят");refreshPhoneCards();
   });
   box.show();
  }
@@ -978,7 +997,7 @@ public class Home extends Activity {
    catch(SecurityException e){msg("Не удалось сохранить доступ к папке.");return;}
    memory().edit().putString(CLIP_FOLDER,folder.toString()).apply();
    if(old!=null&&!old.equals(folder))try{getContentResolver().releasePersistableUriPermission(old,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(SecurityException ignored){}
-   msg("Папка исходных клипов выбрана");
+   msg("Папка исходных клипов выбрана");refreshPhoneCards();
    if(then>0)latestShorts(then,repair);
    return;
   }
@@ -1128,6 +1147,6 @@ public class Home extends Activity {
   out.putBoolean("latest.repair-after-folder",latestRepairAfterFolder);
  }
  @Override protected void onPause(){if(master!=null)master.releasePreview();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(true);super.onPause();}
- protected void onStop(){if(playerDialog!=null)playerDialog.dismiss();super.onStop();if(localModel!=null)localModel.cancel();}
+ protected void onStop(){if(vps!=null)vps.cancelBiometric();if(playerDialog!=null)playerDialog.dismiss();super.onStop();if(localModel!=null)localModel.cancel();}
  protected void onDestroy(){if(vps!=null)vps.stop("Остановлено.");activePanel="";syncPanelBack();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(false);if(inventoryCancel!=null)inventoryCancel.cancel();if(latestCancel!=null)latestCancel.cancel();if(localModel!=null)localModel.close();monitor.removeCallbacks(checkPower);film.stop();if(mic!=null)mic.destroy();super.onDestroy();}
 }

@@ -3,6 +3,8 @@ package com.andrikmetal.eyelocal;
 import android.app.*;
 import android.content.*;
 import android.graphics.Color;
+import android.hardware.biometrics.BiometricPrompt;
+import javax.crypto.Cipher;
 import android.net.Uri;
 import android.os.*;
 import android.text.InputType;
@@ -23,6 +25,11 @@ final class VpsPanel {
  private final Handler timer=new Handler(Looper.getMainLooper());
  private Uri identity;
  private boolean fromTermux;
+ private int candidateFlags;
+ private Button forget,passwordMode,bioOff;
+ private CheckBox rememberBio;
+ private CancellationSignal biometric;
+ private byte[] enrollmentPhrase;
  private static final String TERMUX="com.termux.documents";
  private PhoneSftp client;
  private boolean busy;
@@ -38,25 +45,41 @@ final class VpsPanel {
  VpsPanel(Home home,TextView badge){
   h=home;this.badge=badge;
   prefs=h.getSharedPreferences("privateSftp",Context.MODE_PRIVATE);
-  message=h.line("Вход в папку /INPUT по SFTP. Пароль не сохраняется.",14,Home.SUBTLE);
+  message=h.line("Вход в папку /INPUT по SFTP. Пароль VPS не сохраняется.",14,Home.SUBTLE);
   host=field("Адрес VPS",prefs.getString("host",""),false);
   port=field("Порт",prefs.getString("port","22"),false);
   port.setInputType(InputType.TYPE_CLASS_NUMBER);
   user=field("Пользователь",prefs.getString("login","andrik-phone"),false);
   secret=field("Пароль пользователя VPS","",true);
+  rememberBio=new CheckBox(h);
+  rememberBio.setText("Разблокировать парольную фразу биометрией");
+  rememberBio.setTextColor(Home.SUBTLE);
+  rememberBio.setMinimumHeight(Home.px(h,48));
+  rememberBio.setFilterTouchesWhenObscured(true);
+  h.list.addView(rememberBio,new LinearLayout.LayoutParams(-1,-2));
   login=add("Подключиться",Home.MAIN_ACTION,()->connect(null));
   send=add("Выбрать файл для отправки",Home.MAIN_ACTION,()->choose(SEND));
   disconnect=add("Отключиться",0xff773149,()->stop("Соединение закрыто."));
   keyButton=add("Войти с ключом SSH",Home.CARD,()->{
    secret.setText("");
-   if(identity!=null){resetKey();return;}
+
    new AlertDialog.Builder(h).setTitle("Где хранится ключ?")
     .setItems(new String[]{"Termux · папка .ssh","Другой файл на телефоне"},(d,index)->{
      fromTermux=index==0;
      choose(KEY);
     }).show();
   });
-  h.line("Если сервер принимает только ключи, выбери свой зашифрованный файл OpenSSH на телефоне. Файл .pub не подходит. Пароль от панели OVH здесь не нужен.",13,Home.SUBTLE);
+  passwordMode=add("Перейти ко входу по паролю VPS",Home.CARD,()->{
+   if(busy||client!=null||biometric!=null)return;
+   candidateFlags=0;setIdentity(null);refresh();message.setText("Введи пароль пользователя VPS. Сохранённый ключ не удалён.");
+  });
+  bioOff=add("Отключить вход по биометрии",Home.CARD,()->{
+   if(busy||biometric!=null)return;
+   clearBio();refresh();message.setText("Биометрия выключена. Выбор SSH-ключа сохранён.");
+  });
+  forget=add("Забыть сохранённый ключ",Home.CARD,this::forgetKey);
+  h.line("Выбирай приватный файл OpenSSH, не .pub. После успешного входа приложение запомнит выбранный файл. Биометрия включается по желанию и защищает только парольную фразу на этом телефоне.",13,Home.SUBTLE);
+  restoreSaved();
   refresh();
  }
  Button add(String title,int color,Runnable fn){
@@ -76,18 +99,153 @@ final class VpsPanel {
  }
  void refresh(){
   boolean open=client!=null&&client.online();
-  for(View v:new View[]{host,port,user,secret,login,keyButton})v.setEnabled(!busy&&!open);
+  for(View v:new View[]{host,port,user,secret,login,keyButton,forget,rememberBio,passwordMode,bioOff})v.setEnabled(!busy&&!open&&biometric==null);
+  rememberBio.setVisibility(!open&&identity!=null&&!prefs.contains("bioPhrase")&&VpsBiometric.available(h)?View.VISIBLE:View.GONE);
+  bioOff.setVisibility(!open&&prefs.contains("bioPhrase")?View.VISIBLE:View.GONE);
+  forget.setVisibility(!open&&(identity!=null||prefs.contains("keyUri"))?View.VISIBLE:View.GONE);
+  passwordMode.setVisibility(!open&&identity!=null?View.VISIBLE:View.GONE);
+  login.setText(identity==null?"Подключиться по паролю":"Подключиться с ключом");
+  h.vpsQuick.setEnabled(!busy&&biometric==null);
+  h.vpsQuick.setText(open?"Открыть":busy?"Соединяю…":"Подключить");
   login.setVisibility(open?View.GONE:View.VISIBLE);
   send.setVisibility(open?View.VISIBLE:View.GONE);send.setEnabled(!busy);
   disconnect.setVisibility(client!=null?View.VISIBLE:View.GONE);
   badge.setText(open?"VPS подключён":busy?"Подключение…":"VPS отключён");
   badge.setTextColor(open?Home.ACCENT:0xff84e5ff);
  }
- void resetKey(){
-  identity=null;passwordTitle.setText("Пароль пользователя VPS");secret.setContentDescription(passwordTitle.getText());keyButton.setText("Войти с ключом SSH");secret.setHint("");
+ private VpsProfile endpoint(){
+  return VpsProfile.parse(host.getText().toString(),port.getText().toString(),user.getText().toString());
+ }
+ private void setIdentity(Uri uri){
+  identity=uri;secret.setText("");
+  passwordTitle.setText(uri==null?"Пароль пользователя VPS":"Парольная фраза SSH-ключа");
+  secret.setContentDescription(passwordTitle.getText());
+  keyButton.setText(uri==null?"Выбрать SSH-ключ":"Выбрать другой SSH-ключ");
+  rememberBio.setChecked(false);
+ }
+ private Uri saved(){
+  String value=prefs.getString("keyUri","");
+  if(value.isEmpty())return null;
+  Uri uri=Uri.parse(value);
+  if(!"content".equals(uri.getScheme()))return null;
+  for(UriPermission permission:h.getContentResolver().getPersistedUriPermissions())
+   if(uri.equals(permission.getUri())&&permission.isReadPermission())return uri;
+  return null;
+ }
+ private void restoreSaved(){
+  Uri uri=saved();
+  VpsProfile ep=endpoint();
+  if(uri!=null&&ep!=null&&ep.matches(prefs.getString("keyScope",""),uri.toString(),prefs.getString(ep.pinName(),"")))
+   setIdentity(uri);
+ }
+ private void clearBio(){
+  prefs.edit().remove("bioPhrase").remove("bioIv").apply();
+  try{VpsBiometric.forget();}catch(Exception ignored){}
+ }
+ private void forgetKey(){
+  new AlertDialog.Builder(h).setTitle("Забыть сохранённый SSH-ключ?")
+   .setMessage("Приложение забудет этот выбор и отключит вход по биометрии. Файл ключа и настройки VPS останутся на месте.")
+   .setNegativeButton("Отмена",null).setPositiveButton("Забыть",(d,w)->{
+    Uri previous=saved();clearBio();
+    prefs.edit().remove("keyUri").remove("keyScope").apply();
+    releaseGrant(previous);candidateFlags=0;setIdentity(null);
+    message.setText("Выбор очищен. Файл ключа не изменён.");refresh();
+   }).show();
+ }
+ private void releaseGrant(Uri previous){
+  if(previous==null)return;
+  try{h.getContentResolver().releasePersistableUriPermission(previous,Intent.FLAG_GRANT_READ_URI_PERMISSION);}
+  catch(SecurityException ignored){}
+ }
+ private boolean rememberKey(Uri key,VpsProfile ep,String pin){
+  Uri previous=saved();
+  if(!key.equals(previous)&&candidateFlags!=0){
+   try{h.getContentResolver().takePersistableUriPermission(key,Intent.FLAG_GRANT_READ_URI_PERMISSION);}
+   catch(SecurityException|IllegalArgumentException ignored){}
+  }
+  boolean granted=false;
+  for(UriPermission permission:h.getContentResolver().getPersistedUriPermissions())
+   if(key.equals(permission.getUri())&&permission.isReadPermission()){granted=true;break;}
+  if(!granted)return false;
+  String scope=ep.scope(key.toString(),pin);
+  if(!scope.equals(prefs.getString("keyScope","")))clearBio();
+  prefs.edit().putString("keyUri",key.toString()).putString("keyScope",scope).apply();
+  // Release only the previous SSH selection, never delete either file.
+  if(previous!=null&&!previous.equals(key))releaseGrant(previous);
+  return true;
+ }
+ void quickConnect(){
+  if(client!=null&&client.online()){h.showPanel("vps");return;}
+  if(busy||biometric!=null)return;
+  VpsProfile ep=endpoint();Uri key=saved();
+  if(ep==null||key==null){h.showPanel("vps");if(key==null)message.setText("Выбери SSH-ключ один раз и подключись.");return;}
+  String pin=prefs.getString(ep.pinName(),"");
+  if(!ep.matches(prefs.getString("keyScope",""),key.toString(),pin)){
+   h.showPanel("vps");return;
+  }
+  setIdentity(key);
+  if(prefs.contains("bioPhrase")&&VpsBiometric.available(h)){
+   try{biometricPrompt(ep,key,pin,null);return;}
+   catch(Exception failure){
+    clearBio();h.showPanel("vps");message.setText("Биометрия недоступна. Введи фразу SSH-ключа и при желании включи её снова.");refresh();return;
+   }
+  }
+  h.showPanel("vps");message.setText("SSH-ключ уже выбран. Введи его парольную фразу.");refresh();
+ }
+ void cancelBiometric(){
+  CancellationSignal signal=biometric;biometric=null;
+  if(signal!=null)signal.cancel();
+  if(enrollmentPhrase!=null){Arrays.fill(enrollmentPhrase,(byte)0);enrollmentPhrase=null;}
+  refresh();
+ }
+ private void biometricPrompt(VpsProfile ep,Uri key,String pin,byte[] enrollment)throws Exception{
+  if(biometric!=null||h.isFinishing()||h.isDestroyed())throw new IllegalStateException();
+  boolean saving=enrollment!=null;
+  byte[] iv=saving?null:Base64.getDecoder().decode(prefs.getString("bioIv",""));
+  byte[] encrypted=saving?null:Base64.getDecoder().decode(prefs.getString("bioPhrase",""));
+  if(!saving&&(iv.length!=12||encrypted.length<17||encrypted.length>8208))throw new IOException();
+  Cipher cipher=VpsBiometric.cipher(iv);
+  String scope=ep.scope(key.toString(),pin);
+  final CancellationSignal operation=new CancellationSignal();
+  biometric=operation;enrollmentPhrase=enrollment;refresh();
+  try{
+   VpsBiometric.prompt(h,saving?"Включить вход на VPS по биометрии":"Подтверди вход на свой VPS",()->{
+    if(biometric==operation){cancelBiometric();if(saving)offerPending();}
+   })
+    .authenticate(new BiometricPrompt.CryptoObject(cipher),operation,h.getMainExecutor(),new BiometricPrompt.AuthenticationCallback(){
+     @Override public void onAuthenticationError(int code,CharSequence reason){
+      if(biometric!=operation)return;
+      cancelBiometric();
+      if(saving)offerPending();
+      if(!saving&&code!=BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED&&code!=BiometricPrompt.BIOMETRIC_ERROR_CANCELED){
+       h.showPanel("vps");message.setText("Биометрия не сработала. Можно ввести фразу SSH-ключа вручную.");
+      }
+     }
+     @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result){
+      if(biometric!=operation)return;
+      biometric=null;enrollmentPhrase=null;
+      try{
+       if(!scope.equals(prefs.getString("keyScope",""))||!key.equals(saved()))throw new IOException();
+       Cipher authenticated=result.getCryptoObject().getCipher();
+       authenticated.updateAAD(scope.getBytes(StandardCharsets.UTF_8));
+       if(saving){
+        byte[] sealed=authenticated.doFinal(enrollment);
+        prefs.edit().putString("bioIv",Base64.getEncoder().encodeToString(authenticated.getIV()))
+         .putString("bioPhrase",Base64.getEncoder().encodeToString(sealed)).apply();
+        message.setText("Подключено · /INPUT · вход по биометрии включён");
+       }else{
+        if(busy||client!=null)throw new IOException();
+        launch(ep,key,pin,authenticated.doFinal(encrypted),false,true);
+       }
+      }catch(Exception e){
+       clearBio();h.showPanel("vps");message.setText("Вход по биометрии недоступен. Введи фразу вручную.");
+      }finally{if(saving)Arrays.fill(enrollment,(byte)0);refresh();if(saving)offerPending();}
+     }
+    });
+  }catch(RuntimeException e){cancelBiometric();throw e;}
  }
  void stop(String why){
-  timer.removeCallbacksAndMessages(null);busy=false;secret.setText("");
+  cancelBiometric();timer.removeCallbacksAndMessages(null);busy=false;secret.setText("");
   PhoneSftp old=client;client=null;
   if(old!=null)new Thread(old::close).start();
   pendingExport=null;message.setText(why);refresh();
@@ -95,6 +253,7 @@ final class VpsPanel {
  private void choose(int code){
   Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
   if(code==KEY){
+   i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
    // Termux does not advertise FLAG_LOCAL_ONLY. Restrict its result by authority instead.
    if(fromTermux){
     Uri folder=android.provider.DocumentsContract.buildDocumentUri(TERMUX,"/data/data/com.termux/files/home/.ssh");
@@ -115,46 +274,54 @@ final class VpsPanel {
   }
  }
  private void connect(String approved){
-  if(client!=null||busy)return;
-  String server=host.getText().toString().trim().toLowerCase(Locale.ROOT);
-  String name=user.getText().toString().trim();
-  int p;
-  try{p=Integer.parseInt(port.getText().toString());}catch(Exception e){p=0;}
-  if(!server.matches("[a-z0-9][a-z0-9.-]{0,251}")||!name.matches("[a-zA-Z0-9_.-]{1,64}")||p<1||p>65535){
-   message.setText("Проверь адрес без http, порт и пользователя.");return;
-  }
-  if(secret.length()==0){message.setText(identity==null?"Введи пароль VPS.":"Введи парольную фразу ключа.");return;}
-  final int number=p;
-  String id="pin."+server+":"+p;
-  String pin=prefs.getString(id,"");
+  if(client!=null||busy||biometric!=null)return;
+  VpsProfile ep=endpoint();
+  if(ep==null){message.setText("Проверь адрес без http, порт и пользователя.");return;}
+  if(secret.length()==0||secret.length()>2048){message.setText(identity==null?"Введи пароль VPS.":"Введи парольную фразу ключа.");return;}
+  String pin=prefs.getString(ep.pinName(),"");
   if(approved!=null&&!pin.isEmpty()&&!pin.equals(approved))return;
-  String expected=approved==null?pin:approved;
-  Uri key=identity;
-  byte[] pass=secret.getText().toString().getBytes(StandardCharsets.UTF_8);
+  launch(ep,identity,approved==null?pin:approved,secret.getText().toString().getBytes(StandardCharsets.UTF_8),
+   identity!=null&&rememberBio.isChecked()&&VpsBiometric.available(h),false);
+ }
+ private void launch(VpsProfile ep,Uri key,String expected,byte[] pass,boolean enroll,boolean fromQuick){
   PhoneSftp c=new PhoneSftp();client=c;busy=true;refresh();message.setText("Проверяю сервер…");
   new Thread(()->{
+   byte[] bioPass=enroll?pass.clone():null;
+   boolean posted=false;
    try{
-    c.connect(server,number,name,expected,pass,key==null?null:readIdentity(key));
+    c.connect(ep.host,ep.port,ep.user,expected,pass,key==null?null:readIdentity(key));
     h.runOnUiThread(()->{
-     if(client!=c)return;
-     secret.setText("");busy=false;
-     prefs.edit().putString("host",server).putString("port",""+number).putString("login",name).putString(id,expected).apply();
-     message.setText("Подключено · /INPUT");refresh();watch();
-     Uri queued=pendingExport;pendingExport=null;
-     if(queued!=null&&"vps".equals(h.activePanel))offerExport(queued);
+     boolean handingOff=false;
+     try{
+      if(client!=c||h.isFinishing()||h.isDestroyed())return;
+      secret.setText("");busy=false;rememberBio.setChecked(false);
+      prefs.edit().putString("host",ep.host).putString("port",""+ep.port).putString("login",ep.user).putString(ep.pinName(),expected).apply();
+      boolean remembered=key!=null&&rememberKey(key,ep,expected);
+      message.setText(key!=null&&!remembered?"Подключено · /INPUT. Android не сохранил доступ к этому файлу ключа.":"Подключено · /INPUT");
+      refresh();watch();
+      if(bioPass!=null&&remembered&&h.hasWindowFocus()&&"vps".equals(h.activePanel)){
+       try{biometricPrompt(ep,key,expected,bioPass);handingOff=true;}
+       catch(Exception ignored){message.setText("Подключено · /INPUT. Биометрия не включилась.");}
+      }
+      if(!handingOff)offerPending();
+     }finally{if(bioPass!=null&&!handingOff)Arrays.fill(bioPass,(byte)0);}
     });
+    posted=true;
    }catch(Exception|LinkageError failure){
     c.close();
     h.runOnUiThread(()->{
-     if(client!=c)return;
+     if(client!=c||h.isFinishing()||h.isDestroyed())return;
      client=null;busy=false;refresh();
+     if(fromQuick)h.showPanel("vps");
      String seen=c.fingerprint();
-     if(!seen.isEmpty()&&expected.isEmpty()&&!h.isFinishing()&&!h.isDestroyed()){
+     if(!seen.isEmpty()&&expected.isEmpty()&&!fromQuick){
       message.setText("Проверь отпечаток сервера.");
       new AlertDialog.Builder(h).setTitle("Первое подключение")
-       .setMessage(server+":"+number+"\n\n"+seen+"\n\nСверь отпечаток ключа сервера с данными администратора VPS. При несовпадении нажми «Отмена».")
+       .setMessage(ep.host+":"+ep.port+"\n\n"+seen+"\n\nСверь отпечаток ключа сервера с данными администратора VPS. При несовпадении нажми «Отмена».")
        .setPositiveButton("Совпадает",(d,i)->{
-        if(server.equalsIgnoreCase(host.getText().toString().trim())&&(""+number).equals(port.getText().toString()))connect(seen);
+        VpsProfile now=endpoint();
+        if(now!=null&&ep.host.equals(now.host)&&ep.port==now.port&&ep.user.equals(now.user)&&Objects.equals(key,identity))connect(seen);
+        else secret.setText("");
        }).setNegativeButton("Отмена",(d,i)->secret.setText("")).setOnCancelListener(d->secret.setText("")).show();
       return;
      }
@@ -165,7 +332,9 @@ final class VpsPanel {
      else if(failure instanceof com.jcraft.jsch.SftpException)message.setText("Проверь наличие папки /INPUT и права пользователя.");
      else message.setText(key==null?"Проверь адрес, порт и доступность SFTP.":"Проверь файл OpenSSH, парольную фразу и связь с VPS.");
     });
-   }finally{Arrays.fill(pass,(byte)0);}
+   }finally{
+    Arrays.fill(pass,(byte)0);if(bioPass!=null&&!posted)Arrays.fill(bioPass,(byte)0);
+   }
   },"sftp-login").start();
  }
  void result(int code,int result,Intent data){
@@ -176,7 +345,8 @@ final class VpsPanel {
    if(fromTermux&&!TERMUX.equals(selected.getAuthority())){
     message.setText("В меню ☰ выбери Termux и найди andrik_phone без .pub.");return;
    }
-   identity=selected;passwordTitle.setText("Парольная фраза ключа");secret.setContentDescription(passwordTitle.getText());keyButton.setText("Вернуться к входу по паролю");secret.setHint("");
+   candidateFlags=data.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION;
+   setIdentity(selected);refresh();
    message.setText("Ключ выбран. Введи его парольную фразу.");return;
   }
   PhoneSftp c=client;
@@ -190,6 +360,10 @@ final class VpsPanel {
   new AlertDialog.Builder(h).setTitle("Отправить выбранный файл?")
    .setMessage(host.getText()+" · /INPUT\n"+type+" · отдельная копия с новым именем")
    .setPositiveButton("Отправить",(d,i)->upload(c,selected,ext)).setNegativeButton("Отмена",null).show();
+ }
+ private void offerPending(){
+  Uri queued=pendingExport;pendingExport=null;
+  if(queued!=null&&"vps".equals(h.activePanel)&&!h.isFinishing()&&!h.isDestroyed())offerExport(queued);
  }
  void offerExport(Uri selected){
   if(selected==null||!"content".equals(selected.getScheme())||!"media".equals(selected.getAuthority()))return;
