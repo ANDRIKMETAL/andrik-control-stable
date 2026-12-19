@@ -1187,6 +1187,6 @@ public class Home extends Activity {
   out.putBoolean("latest.repair-after-folder",latestRepairAfterFolder);
  }
  @Override protected void onPause(){if(master!=null)master.releasePreview();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(true);super.onPause();}
- protected void onStop(){if(montage!=null)montage.cancelAccents();if(mediaLibrary!=null)mediaLibrary.cancel();if(master!=null)master.cancelDiagnosis(false);if(vps!=null){vps.cancelBiometric();vps.cancelRemoteWork();}if(playerDialog!=null)playerDialog.dismiss();super.onStop();if(localModel!=null)localModel.cancel();}
+ protected void onStop(){if(montage!=null){montage.closeProjectPreview();montage.cancelAccents();}if(mediaLibrary!=null)mediaLibrary.cancel();if(master!=null)master.cancelDiagnosis(false);if(vps!=null){vps.cancelBiometric();vps.cancelRemoteWork();}if(playerDialog!=null)playerDialog.dismiss();super.onStop();if(localModel!=null)localModel.cancel();}
  protected void onDestroy(){if(mediaLibrary!=null)mediaLibrary.close();if(master!=null)master.cancelDiagnosis(false);if(vps!=null)vps.stop("Остановлено.");activePanel="";syncPanelBack();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(false);if(inventoryCancel!=null)inventoryCancel.cancel();if(latestCancel!=null)latestCancel.cancel();if(localModel!=null)localModel.close();monitor.removeCallbacks(checkPower);film.stop();if(mic!=null)mic.destroy();super.onDestroy();}
 }

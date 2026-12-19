@@ -1,0 +1,268 @@
+package com.andrikmetal.eyelocal;
+
+import android.app.AlertDialog;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.SurfaceView;
+import android.view.View;
+import android.widget.*;
+import androidx.media3.common.Effect;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.effect.Brightness;
+import androidx.media3.effect.Contrast;
+import androidx.media3.effect.Presentation;
+import androidx.media3.effect.ScaleAndRotateTransformation;
+import androidx.media3.transformer.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/** Revision snapshot. Preview never writes a video file, shares media or changes a draft. */
+@UnstableApi
+final class ProjectPreview {
+ private final Home home;
+ private final List<Film.Clip> clips;
+ private final List<Long> marks;
+ private final Uri music;
+ private final int aspect,musicGain;
+ private final boolean crop,dip;
+ private final AtomicBoolean closed=new AtomicBoolean();
+ private final Handler timer=new Handler(Looper.getMainLooper());
+ private final AudioManager audio;
+ private final AudioFocusRequest focus;
+ private final LinearLayout body;
+ private final TextView label,clock;
+ private final ProgressBar busy;
+ private final SeekBar seek;
+ private final Button toggle,zoomIn,zoomOut,prev,next;
+ private final Strip strip;
+ private AlertDialog dialog;
+ private CompositionPlayer player;
+ private List<Long> cuts=List.of();
+ private long total=0;
+ private int zoom=0;
+ private boolean moving,releasedFocus=true;
+ private ProjectPreviewPolicy.Window view;
+ private final Runnable tick=new Runnable(){
+  @Override public void run(){
+   if(closed.get()||player==null)return;
+   render();
+   timer.postDelayed(this,125);
+  }
+ };
+ ProjectPreview(Home home,List<Film.Clip> clips,Uri music,int aspect,boolean crop,boolean dip,int musicGain,List<Long> marks){
+  this.home=home;this.clips=List.copyOf(clips);this.music=music;this.aspect=aspect;
+  this.crop=crop;this.dip=dip;this.musicGain=musicGain;this.marks=List.copyOf(marks);
+  audio=home.getSystemService(AudioManager.class);
+  focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+   .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
+   .setOnAudioFocusChangeListener(change->{if(change<0&&player!=null)pause();},timer).build();
+  ScrollView scroll=new ScrollView(home);
+  body=new LinearLayout(home);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(px(16),px(6),px(16),px(10));scroll.addView(body);
+  label=text("Проверяю клипы и звук…");
+  busy=new ProgressBar(home,null,android.R.attr.progressBarStyleHorizontal);
+  busy.setIndeterminate(true);busy.setContentDescription("Подготовка предпросмотра");body.addView(busy,new LinearLayout.LayoutParams(-1,px(8)));
+  clock=text("");
+  strip=new Strip(home);body.addView(strip,new LinearLayout.LayoutParams(-1,px(44)));strip.setVisibility(View.GONE);
+  seek=new SeekBar(home);seek.setContentDescription("Общая шкала времени проекта");seek.setMinimumHeight(px(48));body.addView(seek);seek.setEnabled(false);
+  seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+   @Override public void onStartTrackingTouch(SeekBar bar){moving=true;pause();}
+   @Override public void onStopTrackingTouch(SeekBar bar){moving=false;if(view!=null)seekAt(view.start()+bar.getProgress(),false);}
+   @Override public void onProgressChanged(SeekBar bar,int progress,boolean user){
+    if(user&&view!=null){
+     if(moving){strip.position=view.start()+progress;strip.invalidate();timeLabel(strip.position);}
+     else seekAt(view.start()+progress,false);
+    }
+   }
+  });
+  LinearLayout scale=row();zoomOut=button(scale,"Масштаб −",()->zoom(-1));zoomIn=button(scale,"Масштаб +",()->zoom(1));
+  LinearLayout transport=row();prev=button(transport,"‹ Склейка",()->atCut(false));next=button(transport,"Склейка ›",()->atCut(true));
+  toggle=Home.button(home,"Воспроизвести проект",Home.MAIN_ACTION,this::toggle);body.addView(toggle);
+  controls(false);
+  dialog=new AlertDialog.Builder(home).setTitle("Предпросмотр проекта").setView(scroll).setNegativeButton("Закрыть",null).create();
+  dialog.setOnDismissListener(d->release());
+ }
+ private int px(int dp){return Home.px(home,dp);}
+ private TextView text(String value){TextView v=new TextView(home);v.setTextColor(Home.SUBTLE);v.setTextSize(14);v.setPadding(0,px(6),0,px(6));v.setText(value);body.addView(v);return v;}
+ private LinearLayout row(){LinearLayout r=new LinearLayout(home);body.addView(r);return r;}
+ private Button button(LinearLayout row,String name,Runnable action){
+  Button b=Home.button(home,name,Home.CARD,action);LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(0,-2,1);
+  size.setMarginEnd(px(3));row.addView(b,size);return b;
+ }
+ void show(){
+  dialog.show();
+  new Thread(()->{
+   try{
+    CompositionInfo info=inspect();
+    home.runOnUiThread(()->{if(!closed.get())prepare(info);});
+   }catch(Exception|LinkageError bad){
+    String error=bad instanceof IllegalArgumentException&&bad.getMessage()!=null?bad.getMessage():"Не удалось открыть клип или музыку. Проверь доступ к исходникам.";
+    home.runOnUiThread(()->{if(!closed.get())fail(error);});
+   }
+  },"andrik-project-preview").start();
+ }
+ void dismiss(){if(dialog!=null)dialog.dismiss();release();}
+ private record CompositionInfo(Composition value,List<Long> cuts,int width,int height){}
+ private CompositionInfo inspect()throws Exception{
+  Context app=home.getApplicationContext();
+  List<Film.Meta> metas=new ArrayList<>();
+  List<TimelinePolicy.Input> input=new ArrayList<>();
+  List<Long> durations=new ArrayList<>();
+  for(Film.Clip clip:clips){
+   if(closed.get()||!"content".equals(clip.uri().getScheme()))throw new java.io.IOException();
+   Film.Meta m=new Film.Meta(app,clip.uri());metas.add(m);durations.add(clip.endMs()-clip.startMs());
+   input.add(new TimelinePolicy.Input(m.ms,clip.startMs(),clip.endMs(),m.w,m.h,clip.turn(),clip.color(),m.audio&&!clip.mute()));
+  }
+  long musicUs=0;
+  if(music!=null){
+   if(closed.get()||!"content".equals(music.getScheme()))throw new java.io.IOException();
+   AudioMetadata a=AudioMetadata.read(app,music);
+   if(a.audioTracks()!=1||!a.sample())throw new IllegalArgumentException("Выбери музыку с одной читаемой аудиодорожкой.");
+   musicUs=a.lengthUs();
+  }
+  TimelinePolicy.Plan plan=TimelinePolicy.plan(input,aspect,720,music!=null,musicUs);
+  if(plan.loopMusic()&&!ProjectPreviewPolicy.audioLoopAllowed(plan.durationMs(),musicUs))
+   throw new IllegalArgumentException("Музыка слишком короткая для предпросмотра этого проекта. Выбери трек подлиннее.");
+  ArrayList<EditedMediaItem> video=new ArrayList<>();
+  for(int i=0;i<clips.size();i++){
+   Film.Clip c=clips.get(i); Film.Meta m=metas.get(i);
+   MediaItem.Builder item=new MediaItem.Builder().setUri(c.uri());
+   if(c.startMs()!=0||c.endMs()!=m.ms)item.setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder()
+      .setStartPositionMs(c.startMs()).setEndPositionMs(c.endMs()).build());
+   ArrayList<Effect> filters=new ArrayList<>();
+   if(c.turn()!=0)filters.add(new ScaleAndRotateTransformation.Builder().setRotationDegrees(-90f*c.turn()).build());
+   if(c.color()==1)filters.add(new Brightness(.035f));
+   if(c.color()==2)filters.add(new Contrast(.12f));
+   filters.add(Presentation.createForWidthAndHeight(plan.width(),plan.height(),
+    aspect!=MontagePolicy.FIT_SOURCE&&crop?Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP:Presentation.LAYOUT_SCALE_TO_FIT));
+   boolean muted=music!=null||c.mute();
+   video.add(new EditedMediaItem.Builder(item.build()).setDurationUs(Math.multiplyExact(m.ms,1000L)).setRemoveAudio(muted)
+    .setEffects(new Effects(muted||!m.audio?List.of():MontageGain.processors(c.gain()),filters)).build());
+  }
+  List<EditedMediaItemSequence> sequences=new ArrayList<>();
+  sequences.add(new EditedMediaItemSequence.Builder(video).build());
+  if(music!=null){
+   MediaItem.Builder source=new MediaItem.Builder().setUri(music);
+   if(plan.musicEndMs()>0)source.setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setEndPositionMs(plan.musicEndMs()).build());
+   EditedMediaItem sound=new EditedMediaItem.Builder(source.build()).setDurationUs(musicUs).setRemoveVideo(true)
+    .setEffects(new Effects(MontageGain.processors(musicGain),List.of())).build();
+   sequences.add(new EditedMediaItemSequence.Builder(List.of(sound)).setIsLooping(plan.loopMusic()).build());
+  }
+  return new CompositionInfo(new Composition.Builder(sequences).build(),ProjectPreviewPolicy.cuts(durations),plan.width(),plan.height());
+ }
+ private void prepare(CompositionInfo info){
+  cuts=info.cuts;total=cuts.get(cuts.size()-1);view=ProjectPreviewPolicy.window(total,0,zoom);
+  int screenWidth=home.getResources().getDisplayMetrics().widthPixels;
+  int screenHeight=home.getResources().getDisplayMetrics().heightPixels;
+  float ratio=info.width/(float)info.height;
+  int w=Math.min(Math.max(px(120),screenWidth-px(96)),(int)(screenHeight*.40*ratio));
+  int h=Math.max(1,Math.round(w/ratio));
+  FrameLayout frame=new FrameLayout(home); frame.setBackgroundColor(0xff000000);
+  SurfaceView surface=new SurfaceView(home);frame.addView(surface,new FrameLayout.LayoutParams(w,h,Gravity.CENTER));
+  body.addView(frame,2,new LinearLayout.LayoutParams(-1,h));
+  try{
+   CompositionPlayer candidate=new CompositionPlayer.Builder(home).build();player=candidate;
+   candidate.addListener(new Player.Listener(){
+    @Override public void onPlaybackStateChanged(int state){
+     if(player!=candidate||closed.get())return;
+     if(state==Player.STATE_READY){
+      busy.setVisibility(View.GONE);strip.setVisibility(View.VISIBLE);controls(true);
+      label.setText((music==null?"Звук клипов":"Музыка проекта")+(dip?" · Затемнения видны только в экспорте.":""));
+     }else if(state==Player.STATE_ENDED){pause();controls(true);}
+     render();
+    }
+    @Override public void onIsPlayingChanged(boolean playing){if(player==candidate&&!closed.get())render();}
+    @Override public void onPlayerError(PlaybackException error){if(player==candidate&&!closed.get())fail("Предпросмотр не открылся. Исходники и черновик не изменены.");}
+   });
+   candidate.setComposition(info.value);candidate.setVideoSurfaceView(surface);candidate.prepare();
+   timer.post(tick);
+  }catch(RuntimeException|LinkageError bad){fail("Предпросмотр недоступен для этой склейки на телефоне. Черновик сохранён.");}
+ }
+ private void controls(boolean enabled){
+  for(View b:new View[]{seek,toggle,prev,next,zoomIn,zoomOut})b.setEnabled(enabled);
+  if(enabled){zoomOut.setEnabled(zoom>0);zoomIn.setEnabled(zoom<4);}
+ }
+ private void toggle(){
+  if(player==null)return;
+  if(player.getPlayWhenReady()&&player.getPlaybackState()!=Player.STATE_ENDED){pause();return;}
+  if(audio!=null&&releasedFocus){
+   if(audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){label.setText("Звук сейчас занят. Попробуй ещё раз.");return;}
+   releasedFocus=false;
+  }
+  if(player.getPlaybackState()==Player.STATE_ENDED)seekAt(0,true);
+  player.play();render();
+ }
+ private void pause(){
+  if(player!=null)player.pause();
+  audioBack();
+  if(player!=null)render();
+ }
+ private void audioBack(){if(audio!=null&&!releasedFocus){releasedFocus=true;audio.abandonAudioFocusRequest(focus);}}
+ private void seekAt(long position,boolean center){
+  if(player==null||view==null)return;
+  long at=Math.max(0,Math.min(total-1,position));
+  if(center)view=ProjectPreviewPolicy.window(total,at,zoom);
+  player.seekTo(at);renderAt(at);
+ }
+ private void atCut(boolean forward){
+  if(player==null||cuts.isEmpty())return;
+  pause();seekAt(ProjectPreviewPolicy.nearbyCut(cuts,position(),forward),true);
+ }
+ private void zoom(int by){
+  if(player==null||view==null)return;
+  zoom=Math.max(0,Math.min(4,zoom+by));view=ProjectPreviewPolicy.window(total,position(),zoom);
+  controls(true);render();
+ }
+ private long position(){return Math.max(0,Math.min(total,player==null?0:player.getCurrentPosition()));}
+ private void render(){
+  if(player==null||view==null)return;
+  long pos=position();
+  if(!moving&&(pos<view.start()||pos>view.end()))view=ProjectPreviewPolicy.window(total,pos,zoom);
+  if(!moving)renderAt(pos);
+  toggle.setText(player.getPlayWhenReady()&&player.getPlaybackState()!=Player.STATE_ENDED?"Пауза":"Воспроизвести проект");
+ }
+ private void renderAt(long pos){
+  seek.setMax((int)(view.end()-view.start()));
+  seek.setProgress((int)Math.max(0,Math.min(view.end()-view.start(),pos-view.start())));
+  timeLabel(pos);strip.position=pos;strip.invalidate();
+ }
+ private void timeLabel(long pos){
+  clock.setText(MontagePolicy.clock(pos)+" / "+MontagePolicy.clock(total)+"   ·   "+MontagePolicy.seconds(view.end()-view.start())+" с на шкале");
+ }
+ private void fail(String error){releasePlayer();busy.setVisibility(View.GONE);controls(false);label.setText(error);}
+ private void releasePlayer(){
+  timer.removeCallbacks(tick);audioBack();CompositionPlayer prior=player;player=null;
+  if(prior!=null)try{prior.release();}catch(RuntimeException ignored){}
+ }
+ private void release(){if(closed.compareAndSet(false,true))releasePlayer();}
+ private final class Strip extends View {
+  private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+  long position;
+  Strip(Context context){super(context);setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);}
+  private float x(long time){return px(16)+(getWidth()-px(32))*(float)(time-view.start())/(view.end()-view.start());}
+  @Override protected void onDraw(Canvas c){
+   if(view==null||getWidth()<=px(32))return;
+   c.save();c.clipRect(px(16),0,getWidth()-px(16),getHeight());
+   p.setColor(0xff162e40);c.drawRect(px(16),px(5),getWidth()-px(16),px(24),p);
+   for(int i=1;i<cuts.size();i++){
+    p.setColor(i%2==0?0xff285d77:0xff276a66);c.drawRect(x(cuts.get(i-1)),px(5),x(cuts.get(i))-1,px(24),p);
+   }
+   if(music!=null){p.setColor(0xff4c3a74);c.drawRect(px(16),px(27),getWidth()-px(16),px(39),p);}
+   p.setColor(0xfff9bf79);p.setStrokeWidth(px(2));
+   for(long mark:marks)if(mark>=view.start()&&mark<=view.end())c.drawLine(x(mark),px(1),x(mark),px(13),p);
+   p.setColor(0xffe6ffff);c.drawLine(x(position),0,x(position),px(42),p);
+   c.restore();
+  }
+ }
+}

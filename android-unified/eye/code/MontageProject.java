@@ -53,7 +53,8 @@ final class MontageProject extends LinearLayout {
  private final LinearLayout strip, edit, sourcePlayer;
  private final HorizontalScrollView stripScroll;
  private final Spinner aspect, quality, framing, transition;
- private final Button export, add, undo, redo, projects;
+ private final Button export, add, undo, redo, projects,previewProject;
+ private ProjectPreview wholePreview;
  private final LinearLayout musicVolume;
  private VideoView video;
  private final Handler timer=new Handler(Looper.getMainLooper());
@@ -93,6 +94,7 @@ final class MontageProject extends LinearLayout {
   time=label(this,"",15,Home.ACCENT);time.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
   stripScroll=new HorizontalScrollView(home);stripScroll.setHorizontalScrollBarEnabled(true);
   strip=new LinearLayout(home);stripScroll.addView(strip);addView(stripScroll);
+  previewProject=addButton(this,"Предпросмотр всей склейки",Home.MAIN_ACTION,this::openProjectPreview);
   LinearLayout edits=new LinearLayout(home);
   undo=Home.button(home,"↶ Отменить",Home.CARD,this::undo);
   redo=Home.button(home,"↷ Повторить",Home.CARD,this::redo);
@@ -200,6 +202,7 @@ final class MontageProject extends LinearLayout {
   if(missing>0)time.append(" · недоступно: "+missing);
   if(missingMusic)time.append(" · музыка недоступна");
   export.setEnabled(valid&&missing==0&&!missingMusic&&!importing&&total<=600_000);
+  previewProject.setEnabled(export.isEnabled());
   export.setAlpha(export.isEnabled()?1f:.55f);
   add.setEnabled(!full()&&!importing);add.setAlpha(add.isEnabled()?1f:.60f);
   refreshAccents(valid?total:0);
@@ -429,11 +432,32 @@ final class MontageProject extends LinearLayout {
   undoStack.push(save());restore(redoStack.pop());persist();message("Правка повторена.");
  }
  void releasePreview(){
+  closeProjectPreview();
   timer.removeCallbacks(tick);
   previewReady=false;scrubbing=false;
   if(video!=null){video.stopPlayback();video=null;}
   sourcePlayer.removeAllViews();playable=null;sourceSeek=null;playToggle=null;
   previewClock.setVisibility(GONE);
+ }
+ void closeProjectPreview(){
+  ProjectPreview opened=wholePreview;wholePreview=null;
+  if(opened!=null)opened.dismiss();
+ }
+ private void openProjectPreview(){
+  if(!previewProject.isEnabled()||home.film.busy||importing||home.isFinishing())return;
+  ArrayList<Film.Clip> sequence=new ArrayList<>();
+  try{
+   for(Segment seg:clips){
+    if(!available(seg)){message("Не найден исходный файл клипа.");return;}
+    sequence.add(new Film.Clip(seg.uri,seg.begin(),seg.end(),seg.turn,seg.color,seg.mute,seg.gain));
+   }
+   if(music!=null&&!available(music)){message("Выбери музыку заново.");return;}
+  }catch(IllegalArgumentException problem){message("Проверь границы клипов.");return;}
+  cancelAccents();releasePreview();
+  if(home.resultPlayer!=null)home.resultPlayer.hidePreview();
+  wholePreview=new ProjectPreview(home,sequence,music,aspect.getSelectedItemPosition(),
+   framing.getSelectedItemPosition()==1,transition.getSelectedItemPosition()==1,musicGain,accents);
+  wholePreview.show();
  }
  private void preview(Segment seg){
   releasePreview();playable=seg;
