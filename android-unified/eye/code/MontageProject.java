@@ -40,7 +40,12 @@ final class MontageProject extends LinearLayout {
  private java.util.concurrent.atomic.AtomicBoolean accentCancel;
  private final LinearLayout accentStrip;
  private final TextView accentStatus;
- private final Button accentScan,accentAdd,accentRemove;
+ private final Button accentScan,accentAdd,accentRemove,waveScan,auditionButton;
+ private final MusicWaveView waveView;
+ private final TextView auditionLabel;
+ private final MusicAudition audition;
+ private MusicWavePolicy.Envelope waveform;
+ private long wavePoint=-1;
  private final ProgressBar accentProgress;
  private final HorizontalScrollView accentScroll;
  private long playhead;
@@ -128,7 +133,15 @@ final class MontageProject extends LinearLayout {
   accentProgress.setIndeterminate(true);
   accentProgress.setContentDescription("Поиск акцентов в музыке");
   addView(accentProgress,new LayoutParams(-1,px(8)));
-  accentScan=addButton(this,"Найти акценты",Home.CARD,this::scanAccents);
+  accentScan=addButton(this,"Найти акценты",Home.CARD,()->scanAccents(true));
+  waveScan=addButton(this,"Построить звуковую волну",Home.CARD,()->scanAccents(false));
+  waveView=new MusicWaveView(home,time->{pickWavePoint(time);});
+  addView(waveView,new LayoutParams(-1,px(58)));
+  auditionButton=addButton(this,"Прослушать здесь",Home.CARD,this::playAudition);
+  auditionLabel=label(this,"",14,Home.SUBTLE);
+  audition=new MusicAudition(home,body->{
+   auditionLabel.setText(body);auditionButton.setText(auditionActive()?"Остановить прослушивание":"Прослушать здесь");
+  });
   accentScroll=new HorizontalScrollView(home);
   accentStrip=new LinearLayout(home);accentScroll.addView(accentStrip);addView(accentScroll);
   LinearLayout accentActions=new LinearLayout(home);
@@ -385,6 +398,8 @@ final class MontageProject extends LinearLayout {
   accentProgress.setVisibility(busy?VISIBLE:GONE);
   accentScan.setText(busy?"Остановить поиск":"Найти акценты");
   accentScan.setEnabled(busy||(track&&total>0&&total<=MontagePolicy.MAX_MS&&!importing));
+  waveScan.setVisibility(track?VISIBLE:GONE);waveScan.setEnabled(!busy&&track&&total>0&&total<=MontagePolicy.MAX_MS&&!importing);
+  refreshWave(total);
   accentAdd.setEnabled(track&&validSelection()&&total>0&&total<=MontagePolicy.MAX_MS&&!busy&&!importing);
   accentRemove.setEnabled(!busy&&!importing&&selectedAccent>=0&&selectedAccent<total&&accents.contains(selectedAccent));
   accentStatus.setText(busy?"Слушаю первую часть дорожки…":
@@ -413,9 +428,9 @@ final class MontageProject extends LinearLayout {
   if(accentCancel!=null){accentCancel.set(true);accentCancel=null;refreshAccents(projectLength());}
  }
  private void resetAccents(){
-  cancelAccents();accents=List.of();selectedAccent=-1;accentCoverage=0;
+  cancelAccents();accents=List.of();selectedAccent=-1;accentCoverage=0;waveform=null;wavePoint=-1;
  }
- private void scanAccents(){
+ private void scanAccents(boolean replaceMarks){
   if(accentCancel!=null){cancelAccents();return;}
   Uri track=music;long total=projectLength();
   if(track==null||!available(track)||total<=0||total>MontagePolicy.MAX_MS||importing||home.film.busy){
@@ -435,19 +450,43 @@ final class MontageProject extends LinearLayout {
     if(!track.equals(music)||scanned==null||!scanned.trackPresent()){
      refreshAccents(projectLength());accentStatus.setText("Не удалось прочитать музыку. Прежние метки сохранены.");return;
     }
-    checkpoint();accents=AccentPolicy.ordered(scanned.accents().stream().map(t->t+delay).collect(java.util.stream.Collectors.toList()));
-    selectedAccent=-1;accentCoverage=scanned.analyzedMs()+delay;
-    refresh();persist();
-    accentStatus.setText((accents.isEmpty()?"Явных акцентов не найдено.":"Найдено акцентов: "+accents.size()+".")+
-      " Анализ до "+MontagePolicy.clock(accentCoverage)+(scanned.complete()?".":" (частично).")+" Разрезы только вручную.");
+    waveform=scanned.waveform();
+    if(replaceMarks){
+     checkpoint();accents=AccentPolicy.ordered(scanned.accents().stream().map(t->t+delay).collect(java.util.stream.Collectors.toList()));
+     selectedAccent=-1;accentCoverage=scanned.analyzedMs()+delay;
+    }
+    refresh();if(replaceMarks)persist();
+    accentStatus.setText((!replaceMarks?"Волна построена. Метки сохранены.":accents.isEmpty()?"Явных акцентов не найдено.":"Найдено акцентов: "+accents.size()+".")+
+      " Анализ до "+MontagePolicy.clock(scanned.analyzedMs()+delay)+(scanned.complete()?".":" (частично)."));
    });
   },"andrik-music-accents").start();
+ }
+ private boolean auditionActive(){return audition!=null&&audition.active();}
+ private void pickWavePoint(long time){wavePoint=time;audition.stop();refreshWave(projectLength());}
+ private void refreshWave(long total){
+  boolean track=music!=null&&total>0&&total<=MontagePolicy.MAX_MS;
+  long delay=TimelineDragPolicy.offset(total,musicDelay),at=wavePoint>=0?wavePoint:selectedAccent;
+  waveView.show(track?waveform:null,delay,total,accents,at);
+  auditionButton.setVisibility(track?VISIBLE:GONE);
+  auditionButton.setEnabled(auditionActive()||track&&at>=delay&&at<total&&accentCancel==null&&!importing);
+  auditionButton.setText(auditionActive()?"Остановить прослушивание":"Прослушать здесь");
+  auditionLabel.setVisibility(track?VISIBLE:GONE);
+  if(!auditionActive())auditionLabel.setText(!track?"":at<0?"Нажми метку или точку на волне.":"Точка на шкале · "+MontagePolicy.clock(at));
+ }
+ private void playAudition(){
+  if(audition.active()){audition.stop();refreshWave(projectLength());return;}
+  if(music==null||!available(music)||home.film.busy||importing||accentCancel!=null)return;
+  long total=projectLength(),at=wavePoint>=0?wavePoint:selectedAccent,delay=TimelineDragPolicy.offset(total,musicDelay);
+  if(at<delay||at>=total)return;
+  releasePreview();
+  if(home.resultPlayer!=null)home.resultPlayer.hidePreview();
+  audition.play(music,at,delay,total,musicGain);
  }
  private void jumpAccent(long time){
   if(importing||!accents.contains(time))return;
   AccentPolicy.Position pos=AccentPolicy.locate(clipLengths(),time);
   if(pos==null||!available(clips.get(pos.clip()))){message("Кадр по этой метке сейчас недоступен.");return;}
-  selectedAccent=time;
+  selectedAccent=time;wavePoint=time;
   select(pos.clip());Segment target=clips.get(pos.clip());
   playhead=target.begin()+pos.offset();
   preview(target);
@@ -461,7 +500,7 @@ final class MontageProject extends LinearLayout {
   at+=Math.min(playhead-clips.get(selected).begin(),lengths.get(selected)-1);
   if(at<0||at>=MontagePolicy.MAX_MS)return;
   if(!accents.contains(at)){checkpoint();ArrayList<Long> updated=new ArrayList<>(accents);updated.add(at);accents=AccentPolicy.ordered(updated);}
-  selectedAccent=at;refresh();persist();
+  selectedAccent=at;wavePoint=at;refresh();persist();
  }
  private void removeAccent(){
   if(accentCancel!=null||importing||!accents.contains(selectedAccent))return;
@@ -567,6 +606,7 @@ final class MontageProject extends LinearLayout {
  }
  void releasePreview(){
   closeProjectPreview();
+  if(audition!=null){audition.stop();auditionButton.setText("Прослушать здесь");}
   timer.removeCallbacks(tick);
   previewReady=false;scrubbing=false;
   if(video!=null){video.stopPlayback();video=null;}
