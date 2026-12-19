@@ -14,11 +14,17 @@ import java.util.function.BooleanSupplier;
 
 /** Bounded, local scan of the first audio track, using decoded PCM window levels. */
 final class ClipAudioQuality {
- record Result(boolean trackPresent,long startedMs,long analyzedMs,boolean complete,List<AudioQualityPolicy.Finding> findings) {}
+ record Result(boolean trackPresent,long startedMs,long analyzedMs,boolean complete,List<AudioQualityPolicy.Finding> findings,List<Long> accents) {}
  private static final long MAX_US=600_000_000L, TIME_BUDGET_NS=25_000_000_000L;
  private static final long MAX_BYTES=256L*1024*1024;
  private static final int MAX_ITERATIONS=240_000;
  static Result analyze(Context context,Uri uri,long endMs,BooleanSupplier canceled)throws Exception{
+  return scan(context,uri,endMs,canceled,false);
+ }
+ static Result accents(Context context,Uri uri,long endMs,BooleanSupplier canceled)throws Exception{
+  return scan(context,uri,endMs,canceled,true);
+ }
+ private static Result scan(Context context,Uri uri,long endMs,BooleanSupplier canceled,boolean forAccents)throws Exception{
   long limit=Math.min(Math.max(0L,endMs),MAX_US/1000)*1000;
   MediaExtractor reader=new MediaExtractor();
   MediaCodec codec=null;
@@ -30,14 +36,15 @@ final class ClipAudioQuality {
     if(type==null)continue;
     if(audio<0&&type.startsWith("audio/")){audio=i;input=candidate;}
    }
-   if(audio<0)return new Result(false,0,0,true,List.of());
-   if(limit==0)return new Result(true,0,0,true,List.of());
+   if(audio<0)return new Result(false,0,0,true,List.of(),List.of());
+   if(limit==0)return new Result(true,0,0,true,List.of(),List.of());
    reader.selectTrack(audio);reader.seekTo(0,MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
    check(canceled);
    codec=MediaCodec.createDecoderByType(input.getString(MediaFormat.KEY_MIME));
    codec.configure(input,null,null,0);codec.start();
    boolean queuedEnd=false,outputEnd=false,rangeEnd=false,naturalEnd=false,budgetEnd=false;
-   AudioQualityPolicy qc=new AudioQualityPolicy();
+   AudioQualityPolicy qc=forAccents?null:new AudioQualityPolicy();
+   AccentPolicy accents=forAccents?new AccentPolicy():null;
    MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
    long deadline=System.nanoTime()+TIME_BUDGET_NS, analyzed=0, started=-1, bytes=0;
    int rate=input.getInteger(MediaFormat.KEY_SAMPLE_RATE),channels=input.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
@@ -97,7 +104,8 @@ final class ClipAudioQuality {
        }
        if(t>=0){
         if(started<0)started=t;
-        qc.accept(t,duration,sum,peak,channels,hot);
+        if(qc!=null)qc.accept(t,duration,sum,peak,channels,hot);
+        else accents.accept(t,sum,channels);
         analyzed=Math.max(analyzed,Math.min(limit,t+duration));
        }
       }
@@ -107,7 +115,7 @@ final class ClipAudioQuality {
    }
    check(canceled);
    if(analyzed==0)throw new IllegalStateException("No decoded PCM");
-   return new Result(true,started/1000,analyzed/1000,outputEnd&&!budgetEnd&&(naturalEnd||endMs<=MAX_US/1000&&(rangeEnd||queuedEnd)),qc.finish());
+   return new Result(true,started/1000,analyzed/1000,outputEnd&&!budgetEnd&&(naturalEnd||endMs<=MAX_US/1000&&(rangeEnd||queuedEnd)),qc==null?List.of():qc.finish(),accents==null?List.of():accents.finish(analyzed/1000));
   }finally{
    try{if(codec!=null)codec.release();}finally{reader.release();}
   }

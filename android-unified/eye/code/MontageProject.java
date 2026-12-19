@@ -28,6 +28,14 @@ final class MontageProject extends LinearLayout {
  private boolean importing;
  private Uri music;
  private int musicGain=100;
+ private List<Long> accents=List.of(), displayedAccents=List.of();
+ private long selectedAccent=-1, accentCoverage=0;
+ private java.util.concurrent.atomic.AtomicBoolean accentCancel;
+ private final LinearLayout accentStrip;
+ private final TextView accentStatus;
+ private final Button accentScan,accentAdd,accentRemove;
+ private final ProgressBar accentProgress;
+ private final HorizontalScrollView accentScroll;
  private long playhead;
  private Segment playable;
  private SeekBar sourceSeek;
@@ -91,6 +99,21 @@ final class MontageProject extends LinearLayout {
   LayoutParams undoSize=new LayoutParams(0,-2,1);undoSize.setMarginEnd(px(6));
   edits.addView(undo,undoSize);edits.addView(redo,new LayoutParams(0,-2,1));addView(edits);
 
+  label(this,"Музыкальные акценты",17,Home.ACCENT).setAccessibilityHeading(true);
+  accentStatus=label(this,"",14,Home.SUBTLE);
+  accentProgress=new ProgressBar(home,null,android.R.attr.progressBarStyleHorizontal);
+  accentProgress.setIndeterminate(true);
+  accentProgress.setContentDescription("Поиск акцентов в музыке");
+  addView(accentProgress,new LayoutParams(-1,px(8)));
+  accentScan=addButton(this,"Найти акценты",Home.CARD,this::scanAccents);
+  accentScroll=new HorizontalScrollView(home);
+  accentStrip=new LinearLayout(home);accentScroll.addView(accentStrip);addView(accentScroll);
+  LinearLayout accentActions=new LinearLayout(home);
+  accentAdd=Home.button(home,"+ Метка у указателя",Home.CARD,this::addAccent);
+  accentRemove=Home.button(home,"Убрать метку",Home.CARD,this::removeAccent);
+  LayoutParams a=new LayoutParams(0,-2,1);a.setMarginEnd(px(6));
+  accentActions.addView(accentAdd,a);accentActions.addView(accentRemove,new LayoutParams(0,-2,1));addView(accentActions);
+
   sourcePlayer=new LinearLayout(home);sourcePlayer.setOrientation(VERTICAL);addView(sourcePlayer);
   previewClock=label(this,"",13,Home.SUBTLE);previewClock.setVisibility(GONE);
   edit=new LinearLayout(home);edit.setOrientation(VERTICAL);addView(edit);
@@ -103,7 +126,7 @@ final class MontageProject extends LinearLayout {
   watch(aspect,i->{framing.setEnabled(i!=0);framing.setAlpha(i!=0?1f:.62f);reason.setVisibility(i==0?VISIBLE:GONE);persist();});
   transition=choice(this,"Переход между клипами",new String[]{"Обычная склейка","Затемнение между клипами"});
   row(this,"Выбрать музыку",()->home.pickMontage(true),"Убрать музыку",()->{
-   if(music!=null){checkpoint();music=null;updateMusic();rebuildEdit();persist();}
+   if(music!=null){checkpoint();resetAccents();music=null;updateMusic();rebuildEdit();persist();}
   });
   musicVolume=new LinearLayout(home);musicVolume.setOrientation(VERTICAL);addView(musicVolume);
   musicStatus=label(this,"",14,Home.SUBTLE);
@@ -118,7 +141,7 @@ final class MontageProject extends LinearLayout {
  boolean loading(){return importing;}
  void message(String text){notice.setText(text);if(!text.isEmpty())notice.post(()->{if(notice.isShown())notice.requestRectangleOnScreen(new android.graphics.Rect(0,0,notice.getWidth(),notice.getHeight()));});}
  String durationText(long ms){return MontagePolicy.seconds(ms)+" с";}
- void cancelImport(){++fileRequest;importing=false;releasePreview();message("");refresh();}
+ void cancelImport(){cancelAccents();++fileRequest;importing=false;releasePreview();message("");refresh();}
  void addFiles(List<Uri> uris,boolean soundtrack,int generation){
   addFiles(uris,soundtrack,generation,null);
  }
@@ -156,7 +179,7 @@ final class MontageProject extends LinearLayout {
     importing=false;refresh();
     if(soundtrack){
      if(!audio){message("Не удалось прочитать аудиодорожку.");return;}
-     checkpoint();music=uris.get(0);retain(music);updateMusic();rebuildEdit();persist();message("");return;
+     checkpoint();if(!uris.get(0).equals(music))resetAccents();music=uris.get(0);retain(music);updateMusic();rebuildEdit();persist();message("");return;
     }
     if(!results.isEmpty()){
      checkpoint();for(Segment seg:results)if(seg.vpsName==null)retain(seg.uri);
@@ -179,6 +202,7 @@ final class MontageProject extends LinearLayout {
   export.setEnabled(valid&&missing==0&&!missingMusic&&!importing&&total<=600_000);
   export.setAlpha(export.isEnabled()?1f:.55f);
   add.setEnabled(!full()&&!importing);add.setAlpha(add.isEnabled()?1f:.60f);
+  refreshAccents(valid?total:0);
   if(total>600_000)time.append(" · максимум 10 мин");
   undo.setEnabled(!undoStack.isEmpty()&&!importing);undo.setAlpha(undo.isEnabled()?1f:.55f);
   redo.setEnabled(!redoStack.isEmpty()&&!importing);redo.setAlpha(redo.isEnabled()?1f:.55f);
@@ -231,8 +255,102 @@ final class MontageProject extends LinearLayout {
   if(next<0||next>=clips.size())return;
   checkpoint();java.util.Collections.swap(clips,selected,next);selected=next;rebuildEdit();refresh();persist();
  }
+ private List<Long> clipLengths(){
+  ArrayList<Long> lengths=new ArrayList<>(clips.size());
+  try{for(Segment clip:clips)lengths.add(clip.end()-clip.begin());}
+  catch(IllegalArgumentException ex){return List.of();}
+  return lengths;
+ }
+ private long projectLength(){long length=0;for(long clip:clipLengths())length+=clip;return length;}
+ private void refreshAccents(long total){
+  boolean track=music!=null&&available(music), busy=accentCancel!=null;
+  accentProgress.setVisibility(busy?VISIBLE:GONE);
+  accentScan.setText(busy?"Остановить поиск":"Найти акценты");
+  accentScan.setEnabled(busy||(track&&total>0&&total<=MontagePolicy.MAX_MS&&!importing));
+  accentAdd.setEnabled(track&&validSelection()&&total>0&&total<=MontagePolicy.MAX_MS&&!busy&&!importing);
+  accentRemove.setEnabled(!busy&&!importing&&selectedAccent>=0&&selectedAccent<total&&accents.contains(selectedAccent));
+  accentStatus.setText(busy?"Слушаю первую часть дорожки…":
+    !track?"Выбери музыку в разделе «Экспорт и звук».":
+    total==0?"Добавь клип и проверь его границы.":
+    total>MontagePolicy.MAX_MS?"Сократи проект до 10 минут.":
+    accentCoverage>0?"Анализ до "+MontagePolicy.clock(Math.min(total,accentCoverage))+" · Метки не меняют монтаж.":
+    "Метки на шкале проекта. Нажми метку, чтобы перейти к кадру.");
+  List<Long> shown=track&&total<=MontagePolicy.MAX_MS?accents.stream().filter(t->t<total).collect(java.util.stream.Collectors.toList()):List.of();
+  if(!shown.equals(displayedAccents)){
+   displayedAccents=List.copyOf(shown);
+   accentStrip.removeAllViews();
+   for(long t:shown){
+    Button marker=Home.button(home,MontagePolicy.clock(t),Home.CARD,()->jumpAccent(t));
+    marker.setTag(t);marker.setContentDescription("Метка проекта "+MontagePolicy.clock(t));
+    LayoutParams lp=new LayoutParams(-2,-2);lp.setMarginEnd(px(6));accentStrip.addView(marker,lp);
+   }
+  }
+  for(int n=0;n<accentStrip.getChildCount();n++){
+   View marker=accentStrip.getChildAt(n);boolean current=Long.valueOf(selectedAccent).equals(marker.getTag());
+   marker.setSelected(current);marker.setAlpha(current?1f:.8f);
+  }
+  accentScroll.setVisibility(shown.isEmpty()?GONE:VISIBLE);
+ }
+ void cancelAccents(){
+  if(accentCancel!=null){accentCancel.set(true);accentCancel=null;refreshAccents(projectLength());}
+ }
+ private void resetAccents(){
+  cancelAccents();accents=List.of();selectedAccent=-1;accentCoverage=0;
+ }
+ private void scanAccents(){
+  if(accentCancel!=null){cancelAccents();return;}
+  Uri track=music;long total=projectLength();
+  if(track==null||!available(track)||total<=0||total>MontagePolicy.MAX_MS||importing||home.film.busy){
+   message("Выбери доступную музыку и дождись завершения импорта или экспорта.");return;
+  }
+  java.util.concurrent.atomic.AtomicBoolean token=new java.util.concurrent.atomic.AtomicBoolean();
+  accentCancel=token;releasePreview();refreshAccents(total);
+  new Thread(()->{
+   ClipAudioQuality.Result found=null;
+   try{found=ClipAudioQuality.accents(home.getApplicationContext(),track,total,token::get);}
+   catch(Exception|LinkageError ignored){}
+   ClipAudioQuality.Result scanned=found;
+   home.runOnUiThread(()->{
+    if(accentCancel!=token||token.get()||home.isDestroyed()||home.isFinishing())return;
+    accentCancel=null;
+    if(!track.equals(music)||scanned==null||!scanned.trackPresent()){
+     refreshAccents(projectLength());accentStatus.setText("Не удалось прочитать музыку. Прежние метки сохранены.");return;
+    }
+    checkpoint();accents=AccentPolicy.ordered(scanned.accents());selectedAccent=-1;accentCoverage=scanned.analyzedMs();
+    refresh();persist();
+    accentStatus.setText((accents.isEmpty()?"Явных акцентов не найдено.":"Найдено акцентов: "+accents.size()+".")+
+      " Анализ до "+MontagePolicy.clock(accentCoverage)+(scanned.complete()?".":" (частично).")+" Разрезы только вручную.");
+   });
+  },"andrik-music-accents").start();
+ }
+ private void jumpAccent(long time){
+  if(importing||!accents.contains(time))return;
+  AccentPolicy.Position pos=AccentPolicy.locate(clipLengths(),time);
+  if(pos==null||!available(clips.get(pos.clip()))){message("Кадр по этой метке сейчас недоступен.");return;}
+  selectedAccent=time;
+  select(pos.clip());Segment target=clips.get(pos.clip());
+  playhead=target.begin()+pos.offset();
+  preview(target);
+ }
+ private void addAccent(){
+  List<Long> lengths=clipLengths();
+  if(music==null||accentCancel!=null||importing||!validSelection()||lengths.size()!=clips.size())return;
+  if(!previewReady){message("Открой предпросмотр и поставь указатель на нужный кадр.");return;}
+  if(accents.size()>=AccentPolicy.CAP){message("Максимум 64 метки. Убери одну, чтобы добавить другую.");return;}
+  long at=0;for(int i=0;i<selected;i++)at+=lengths.get(i);
+  at+=Math.min(playhead-clips.get(selected).begin(),lengths.get(selected)-1);
+  if(at<0||at>=MontagePolicy.MAX_MS)return;
+  if(!accents.contains(at)){checkpoint();ArrayList<Long> updated=new ArrayList<>(accents);updated.add(at);accents=AccentPolicy.ordered(updated);}
+  selectedAccent=at;refresh();persist();
+ }
+ private void removeAccent(){
+  if(accentCancel!=null||importing||!accents.contains(selectedAccent))return;
+  checkpoint();ArrayList<Long> updated=new ArrayList<>(accents);updated.remove(Long.valueOf(selectedAccent));
+  accents=List.copyOf(updated);selectedAccent=-1;refresh();persist();
+ }
  void updateMusic(){
   musicStatus.setText(music==null?"Звук клипов сохранится, если не выключен в настройках клипа.":!available(music)?"Файл музыки недоступен. Выбери его заново или убери музыку из этого проекта.":"Музыка заменяет звук клипов. Длинная дорожка обрежется, короткая повторится.");
+  refreshAccents(projectLength());
   musicVolume.removeAllViews();musicVolume.setVisibility(music==null?GONE:VISIBLE);
   if(music!=null)volume(musicVolume,"Громкость музыки",musicGain,i->{checkpoint();musicGain=i;persist();});
  }
@@ -245,6 +363,7 @@ final class MontageProject extends LinearLayout {
   try{for(Segment seg:clips)req.add(new Film.Clip(seg.uri,seg.begin(),seg.end(),seg.turn,seg.color,seg.mute,seg.gain));}
   catch(IllegalArgumentException ex){message("Проверь границы фрагментов.");return;}
   releasePreview();
+  cancelAccents();
   boolean started=home.film.exportTimeline(List.copyOf(req),music,aspect.getSelectedItemPosition(),
    quality.getSelectedItemPosition()==0?1080:720,framing.getSelectedItemPosition()==1,transition.getSelectedItemPosition()==1,musicGain);
   if(started){message("");persist();}
@@ -562,7 +681,11 @@ final class MontageProject extends LinearLayout {
   Bundle state=new Bundle();state.putInt("selected",selected);
   state.putInt("aspect",aspect.getSelectedItemPosition());state.putInt("quality",quality.getSelectedItemPosition());
   state.putInt("framing",framing.getSelectedItemPosition());state.putInt("transition",transition.getSelectedItemPosition());
-  state.putInt("musicGain",musicGain);if(music!=null)state.putString("music",music.toString());
+  state.putInt("musicGain",musicGain);
+  if(music!=null){
+   state.putString("music",music.toString());state.putString("accents",AccentPolicy.encode(accents));
+   state.putInt("accentCoverage",(int)accentCoverage);
+  }
   state.putInt("count",clips.size());
   for(int i=0;i<clips.size();i++){
    Segment seg=clips.get(i);Bundle clip=new Bundle();
@@ -575,7 +698,7 @@ final class MontageProject extends LinearLayout {
  }
  void restore(Bundle state){
   if(state==null)return;
-  restoring=true;clips.clear();music=null;
+  restoring=true;resetAccents();clips.clear();music=null;
   for(int i=0;i<Math.min(CAP,state.getInt("count"));i++){
    Bundle c=state.getBundle("clip."+i);if(c==null||c.getString("uri")==null)continue;
    Uri uri=Uri.parse(c.getString("uri"));if(!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme()))continue;
@@ -588,6 +711,10 @@ final class MontageProject extends LinearLayout {
   framing.setSelection(Math.max(0,Math.min(1,state.getInt("framing"))));transition.setSelection(Math.max(0,Math.min(1,state.getInt("transition"))));
   musicGain=Math.max(0,Math.min(100,state.getInt("musicGain",100)));
   String savedMusic=state.getString("music");if(savedMusic!=null){Uri uri=Uri.parse(savedMusic);if(ContentResolver.SCHEME_CONTENT.equals(uri.getScheme()))music=uri;}
+  if(music!=null){
+   accents=AccentPolicy.decode(state.getString("accents"));
+   accentCoverage=Math.max(0,Math.min(MontagePolicy.MAX_MS,state.getInt("accentCoverage")));
+  }
   updateMusic();select(selected);restoring=false;
  }
  private int px(int dp){return Home.px(home,dp);}
