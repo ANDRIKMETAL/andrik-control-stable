@@ -71,6 +71,7 @@ final class MontageProject extends LinearLayout {
  private final Button mixMode;
  private final TextView mixLevels;
  private VideoView video;
+ private android.media.MediaPlayer sourceMediaPlayer;
  private final Handler timer=new Handler(Looper.getMainLooper());
  private final Runnable tick=new Runnable() {
   @Override public void run(){
@@ -81,22 +82,23 @@ final class MontageProject extends LinearLayout {
     if(now>=end){video.pause();now=end;playToggle.setText("Воспроизвести");}
     setPlayhead(now);
    }
-   timer.postDelayed(this,200);
+   timer.postDelayed(this,65);
   }
  };
  private static final class Segment {
   final Uri uri; final long duration; final int width,height; final boolean audio;
   String vpsName;
-  String from="0",to; int turn,color,gain=100; boolean mute;
+  String from="0",to; int turn,color,gain=100,rate=100; boolean mute;
   Segment(Uri uri,long duration,int width,int height,boolean audio){
    this.uri=uri;this.duration=duration;this.width=width;this.height=height;this.audio=audio;
    to=MontagePolicy.seconds(Math.min(duration,600_000));
   }
   Segment copy(){
-   Segment c=new Segment(uri,duration,width,height,audio);c.vpsName=vpsName;c.from=from;c.to=to;c.turn=turn;c.color=color;c.gain=gain;c.mute=mute;return c;
+   Segment c=new Segment(uri,duration,width,height,audio);c.vpsName=vpsName;c.from=from;c.to=to;c.turn=turn;c.color=color;c.gain=gain;c.rate=rate;c.mute=mute;return c;
   }
   long begin(){return MontagePolicy.milliseconds(from);}
-  long end(){long a=begin(),b=MontagePolicy.milliseconds(to);if(b>duration||b-a<350)throw new IllegalArgumentException();return b;}
+  long end(){long a=begin(),b=MontagePolicy.milliseconds(to);if(b>duration||!ClipRatePolicy.valid(b-a,rate))throw new IllegalArgumentException();return b;}
+  long timelineLength(){return ClipRatePolicy.duration(end()-begin(),rate);}
  }
  MontageProject(Home home){
   super(home);this.home=home;setOrientation(VERTICAL);
@@ -236,7 +238,7 @@ final class MontageProject extends LinearLayout {
   long total=0;boolean valid=!clips.isEmpty();
   int missing=0;for(Segment s:clips)if(!available(s))missing++;
   boolean missingMusic=music!=null&&!available(music);
-  for(Segment seg:clips){try{total+=seg.end()-seg.begin();}catch(IllegalArgumentException ex){valid=false;}}
+  for(Segment seg:clips){try{total+=seg.timelineLength();}catch(IllegalArgumentException ex){valid=false;}}
   time.setText(clips.isEmpty()?"Добавь клип для экспорта":clips.size()+" / "+CAP+" · "+durationText(total)+(valid?"":" · проверь границы"));
   if(missing>0)time.append(" · недоступно: "+missing);
   if(missingMusic)time.append(" · музыка недоступна");
@@ -254,11 +256,11 @@ final class MontageProject extends LinearLayout {
   strip.removeAllViews();
   long position=0;boolean known=true;
   for(int index=0;index<clips.size();index++){
-   int i=index;Segment seg=clips.get(i);long len=0;try{len=seg.end()-seg.begin();}catch(IllegalArgumentException ignored){}
+   int i=index;Segment seg=clips.get(i);long len=0;try{len=seg.timelineLength();}catch(IllegalArgumentException ignored){}
    String when=known?MontagePolicy.clock(position):"—";
    if(len==0)known=false;else position+=len;
    boolean present=available(seg);
-   Button card=Home.button(home,"Клип "+(i+1)+" · "+when+"\n"+(!present?"Файл недоступен":len==0?"Проверь время":durationText(len)),i==selected?Home.MAIN_ACTION:Home.CARD,
+   Button card=Home.button(home,"Клип "+(i+1)+" · "+when+"\n"+(!present?"Файл недоступен":len==0?"Проверь время":durationText(len)+(seg.rate==100?"":" · "+ClipRatePolicy.labels()[ClipRatePolicy.index(seg.rate)])),i==selected?Home.MAIN_ACTION:Home.CARD,
     ()->select(i));
    card.setSelected(i==selected);
    card.setTag(seg.uri);
@@ -320,7 +322,7 @@ final class MontageProject extends LinearLayout {
  private void installTrim(Segment clip,LinearLayout times){
   TextView info=label(edit,"Потяни бирюзовые границы. Верхняя ручка — начало, нижняя — конец.",14,Home.SUBTLE);
   EditText[] number=new EditText[2];
-  ClipTrimBar bar=new ClipTrimBar(home,clip.duration,new ClipTrimBar.Changes(){
+  ClipTrimBar bar=new ClipTrimBar(home,clip.duration,clip.rate,new ClipTrimBar.Changes(){
    private long previousPlay, lastMove;
    @Override public boolean begin(){
     if(!validSelection()||clips.get(selected)!=clip||importing||home.film.busy)return false;
@@ -362,6 +364,22 @@ final class MontageProject extends LinearLayout {
   label(edit,"Клип "+(selected+1)+" · "+durationText(seg.duration)+" · "+seg.width+"×"+seg.height,18,Color.WHITE).setAccessibilityHeading(true);
   LinearLayout times=new LinearLayout(home);
   installTrim(seg,times);
+  Spinner rate=choice(edit,"Скорость клипа",ClipRatePolicy.labels());
+  rate.setSelection(ClipRatePolicy.index(seg.rate));
+  watch(rate,i->{
+   if(restoring||importing||!validSelection()||clips.get(selected)!=seg)return;
+   int value=ClipRatePolicy.at(i);if(value==seg.rate)return;
+   long length;
+   try{length=seg.end()-seg.begin();}catch(IllegalArgumentException ex){length=-1;}
+   if(!ClipRatePolicy.valid(length,value)){
+    rate.setSelection(ClipRatePolicy.index(seg.rate));message("Сначала обрежь клип. Длительность после смены скорости должна быть от 0,35 с до 10 минут.");return;
+   }
+   long next=projectLength()-seg.timelineLength()+ClipRatePolicy.duration(length,value);
+   if(next>MontagePolicy.MAX_MS){
+    rate.setSelection(ClipRatePolicy.index(seg.rate));message("С этой скоростью проект выйдет за 10 минут. Сначала сократи клипы.");return;
+   }
+   checkpoint();seg.rate=value;rebuildEdit();refresh();persist();
+  });
   if(available(seg))addButton(edit,"Предпросмотр клипа",Home.MAIN_ACTION,()->preview(seg));
   else label(edit,"Источник недоступен. Черновик сохранён. Можно добавить файл заново и убрать недоступный фрагмент только из проекта.",14,Home.SUBTLE);
   row(edit,"Начало здесь",()->applyMark(true),"Конец здесь",()->applyMark(false));
@@ -388,7 +406,7 @@ final class MontageProject extends LinearLayout {
  }
  private List<Long> clipLengths(){
   ArrayList<Long> lengths=new ArrayList<>(clips.size());
-  try{for(Segment clip:clips)lengths.add(clip.end()-clip.begin());}
+  try{for(Segment clip:clips)lengths.add(clip.timelineLength());}
   catch(IllegalArgumentException ex){return List.of();}
   return lengths;
  }
@@ -488,7 +506,7 @@ final class MontageProject extends LinearLayout {
   if(pos==null||!available(clips.get(pos.clip()))){message("Кадр по этой метке сейчас недоступен.");return;}
   selectedAccent=time;wavePoint=time;
   select(pos.clip());Segment target=clips.get(pos.clip());
-  playhead=target.begin()+pos.offset();
+  playhead=Math.min(target.end()-1,target.begin()+ClipRatePolicy.sourceOffset(pos.offset(),target.rate));
   preview(target);
  }
  private void addAccent(){
@@ -497,7 +515,8 @@ final class MontageProject extends LinearLayout {
   if(!previewReady){message("Открой предпросмотр и поставь указатель на нужный кадр.");return;}
   if(accents.size()>=AccentPolicy.CAP){message("Максимум 64 метки. Убери одну, чтобы добавить другую.");return;}
   long at=0;for(int i=0;i<selected;i++)at+=lengths.get(i);
-  at+=Math.min(playhead-clips.get(selected).begin(),lengths.get(selected)-1);
+  Segment active=clips.get(selected);
+  at+=Math.min(ClipRatePolicy.duration(Math.max(0,playhead-active.begin()),active.rate),lengths.get(selected)-1);
   if(at<0||at>=MontagePolicy.MAX_MS)return;
   if(!accents.contains(at)){checkpoint();ArrayList<Long> updated=new ArrayList<>(accents);updated.add(at);accents=AccentPolicy.ordered(updated);}
   selectedAccent=at;wavePoint=at;refresh();persist();
@@ -536,7 +555,7 @@ final class MontageProject extends LinearLayout {
    message("В проекте есть недоступные файлы.");return;
   }
   ArrayList<Film.Clip> req=new ArrayList<>();
-  try{for(Segment seg:clips)req.add(new Film.Clip(seg.uri,seg.begin(),seg.end(),seg.turn,seg.color,seg.mute,seg.gain));}
+  try{for(Segment seg:clips)req.add(new Film.Clip(seg.uri,seg.begin(),seg.end(),seg.turn,seg.color,seg.mute,seg.gain,seg.rate));}
   catch(IllegalArgumentException ex){message("Проверь границы фрагментов.");return;}
   releasePreview();
   cancelAccents();
@@ -552,7 +571,7 @@ final class MontageProject extends LinearLayout {
   long a=previewStart(playable),b=previewEnd(playable);
   playhead=Math.max(a,Math.min(b,value));
   if(sourceSeek!=null&&!scrubbing)sourceSeek.setProgress((int)(playhead-a));
-  previewClock.setText("Позиция в клипе · "+MontagePolicy.clock(playhead)+" / "+MontagePolicy.clock(b));
+  previewClock.setText("Исходник · "+MontagePolicy.clock(playhead)+" / "+MontagePolicy.clock(b)+(playable.rate==100?"":" · "+ClipRatePolicy.labels()[ClipRatePolicy.index(playable.rate)]));
  }
  private void refreshPreviewBounds(){
   if(playable==null||sourceSeek==null)return;
@@ -570,7 +589,7 @@ final class MontageProject extends LinearLayout {
   if(full()){message("В проекте уже 12 клипов. Убери один, чтобы разделить другой.");return;}
   Segment a=clips.get(selected);
   try{
-   if(!MontagePolicy.canSplit(a.begin(),playhead,a.end())){message("Поставь указатель внутри клипа: с каждой стороны должно остаться не меньше 0,35 с.");return;}
+   if(!MontagePolicy.canSplit(a.begin(),playhead,a.end())||!ClipRatePolicy.valid(playhead-a.begin(),a.rate)||!ClipRatePolicy.valid(a.end()-playhead,a.rate)){message("Поставь указатель внутри клипа: с каждой стороны должно остаться не меньше 0,35 с.");return;}
    checkpoint();Segment b=a.copy();a.to=MontagePolicy.seconds(playhead);b.from=a.to;clips.add(selected+1,b);
    select(selected+1);persist();message("Клип разделён. Исходник не изменён.");
   }catch(IllegalArgumentException ex){message("Сначала исправь границы клипа.");}
@@ -579,7 +598,7 @@ final class MontageProject extends LinearLayout {
   if(!validSelection()||!previewReady){message("Открой предпросмотр и передвинь указатель.");return;}
   Segment s=clips.get(selected);
   try{
-   if(start?s.end()-playhead<MontagePolicy.MIN_MS:playhead-s.begin()<MontagePolicy.MIN_MS){message("Минимальная длина фрагмента — 0,35 с.");return;}
+   if(!ClipRatePolicy.valid(start?s.end()-playhead:playhead-s.begin(),s.rate)){message("Минимальная длина фрагмента — 0,35 с.");return;}
    checkpoint();if(start)s.from=MontagePolicy.seconds(playhead);else s.to=MontagePolicy.seconds(playhead);
    rebuildEdit();refresh();persist();message("");
   }catch(IllegalArgumentException ex){message("Сначала исправь границы клипа.");}
@@ -609,7 +628,7 @@ final class MontageProject extends LinearLayout {
   if(audition!=null){audition.stop();auditionButton.setText("Прослушать здесь");}
   timer.removeCallbacks(tick);
   previewReady=false;scrubbing=false;
-  if(video!=null){video.stopPlayback();video=null;}
+  if(video!=null){video.stopPlayback();video=null;}sourceMediaPlayer=null;
   sourcePlayer.removeAllViews();playable=null;sourceSeek=null;playToggle=null;
   previewClock.setVisibility(GONE);
  }
@@ -623,7 +642,7 @@ final class MontageProject extends LinearLayout {
   try{
    for(Segment seg:clips){
     if(!available(seg)){message("Не найден исходный файл клипа.");return;}
-    sequence.add(new Film.Clip(seg.uri,seg.begin(),seg.end(),seg.turn,seg.color,seg.mute,seg.gain));
+    sequence.add(new Film.Clip(seg.uri,seg.begin(),seg.end(),seg.turn,seg.color,seg.mute,seg.gain,seg.rate));
    }
    if(music!=null&&!available(music)){message("Выбери музыку заново.");return;}
   }catch(IllegalArgumentException problem){message("Проверь границы клипов.");return;}
@@ -646,7 +665,11 @@ final class MontageProject extends LinearLayout {
    if(video.isPlaying()){video.pause();playToggle.setText("Воспроизвести");}
    else{
     if(playhead>=previewEnd(seg)){setPlayhead(previewStart(seg));video.seekTo((int)Math.min(Integer.MAX_VALUE,playhead));}
-    video.start();playToggle.setText("Пауза");
+    try{
+     if(seg.rate!=100&&sourceMediaPlayer!=null)sourceMediaPlayer.setPlaybackParams(
+      new android.media.PlaybackParams().setSpeed(seg.rate*.01f).setPitch(1f));
+     video.start();playToggle.setText("Пауза");
+    }catch(RuntimeException unsupported){video.pause();message("Предпросмотр этой скорости недоступен для этого файла.");}
    }
   });
   playToggle.setEnabled(false);sourceSeek.setEnabled(false);
@@ -661,7 +684,7 @@ final class MontageProject extends LinearLayout {
   });
   chosen.setOnPreparedListener(mp->{
    if(chosen!=video)return;
-   previewReady=true;sourceSeek.setEnabled(true);playToggle.setEnabled(true);
+   sourceMediaPlayer=mp;previewReady=true;sourceSeek.setEnabled(true);playToggle.setEnabled(true);
    float gain=seg.mute?0f:mixPlan().clip(seg.gain)*.01f;mp.setVolume(gain,gain);
    setPlayhead(Math.max(begin,Math.min(end,playhead)));
    chosen.seekTo((int)Math.min(Integer.MAX_VALUE,playhead));
@@ -889,7 +912,7 @@ final class MontageProject extends LinearLayout {
   for(int i=0;i<clips.size();i++){
    Segment seg=clips.get(i);Bundle clip=new Bundle();
    clip.putString("uri",seg.uri.toString());if(seg.vpsName!=null)clip.putString("vpsName",seg.vpsName);clip.putLong("duration",seg.duration);
-   clip.putInt("width",seg.width);clip.putInt("height",seg.height);clip.putBoolean("audio",seg.audio);
+   clip.putInt("rate",seg.rate);clip.putInt("width",seg.width);clip.putInt("height",seg.height);clip.putBoolean("audio",seg.audio);
    clip.putString("from",seg.from);clip.putString("to",seg.to);clip.putInt("turn",seg.turn);clip.putInt("color",seg.color);clip.putInt("gain",seg.gain);clip.putBoolean("mute",seg.mute);
    state.putBundle("clip."+i,clip);
   }
@@ -902,7 +925,7 @@ final class MontageProject extends LinearLayout {
    Bundle c=state.getBundle("clip."+i);if(c==null||c.getString("uri")==null)continue;
    Uri uri=Uri.parse(c.getString("uri"));if(!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme()))continue;
    Segment seg=new Segment(uri,c.getLong("duration"),c.getInt("width"),c.getInt("height"),c.getBoolean("audio"));
-   seg.vpsName=c.getString("vpsName");seg.from=c.getString("from","0");seg.to=c.getString("to",seg.to);seg.turn=Math.max(0,Math.min(3,c.getInt("turn")));seg.color=Math.max(0,Math.min(2,c.getInt("color")));seg.gain=Math.max(0,Math.min(100,c.getInt("gain",100)));seg.mute=c.getBoolean("mute");
+   seg.rate=ClipRatePolicy.sanitize(c.getInt("rate",100));seg.vpsName=c.getString("vpsName");seg.from=c.getString("from","0");seg.to=c.getString("to",seg.to);seg.turn=Math.max(0,Math.min(3,c.getInt("turn")));seg.color=Math.max(0,Math.min(2,c.getInt("color")));seg.gain=Math.max(0,Math.min(100,c.getInt("gain",100)));seg.mute=c.getBoolean("mute");
    clips.add(seg);
   }
   selected=clips.isEmpty()?-1:Math.max(0,Math.min(state.getInt("selected",0),clips.size()-1));

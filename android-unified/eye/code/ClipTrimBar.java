@@ -10,6 +10,7 @@ final class ClipTrimBar extends View {
  interface Changes { boolean begin(); void move(long time); void finish(TimelineDragPolicy.Range value,long time); void cancel(); }
  private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
  private final long source;
+ private final int speed;
  private final Changes changes;
  private TimelineDragPolicy.Range range,initial;
  private long low,high,anchor;
@@ -17,8 +18,8 @@ final class ClipTrimBar extends View {
  private int pointer=-1;
  private float down;
  private int zoom;
- ClipTrimBar(Context c,long source,Changes changes){
-  super(c);this.source=source;this.changes=changes;high=source;
+ ClipTrimBar(Context c,long source,int speed,Changes changes){
+  super(c);this.source=source;this.speed=speed;this.changes=changes;high=source;
   setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO); // Equivalent exact fields are immediately below.
  }
  void range(TimelineDragPolicy.Range value){if(pointer<0){range=value;zoom(zoom);}}
@@ -70,7 +71,7 @@ final class ClipTrimBar extends View {
   if(i<0){cancelDrag();return true;}
   if(action==MotionEvent.ACTION_MOVE||action==MotionEvent.ACTION_UP){
    long target=anchor+TimelineDragPolicy.delta(high-low,e.getX(i)-down,width());
-   range=TimelineDragPolicy.trim(source,initial,start,target);
+   range=TimelineDragPolicy.trim(source,initial,start,target,speed);
    long at=start?range.from():range.to();
    invalidate();
    if(action==MotionEvent.ACTION_MOVE)changes.move(at);

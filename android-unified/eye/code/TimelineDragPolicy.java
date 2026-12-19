@@ -6,10 +6,14 @@ import java.util.List;
 final class TimelineDragPolicy {
  record Range(long from,long to){}
  static Range trim(long source,Range range,boolean start,long wanted){
-  if(source<MontagePolicy.MIN_MS||range.from<0||range.to>source||range.to-range.from<MontagePolicy.MIN_MS)throw new IllegalArgumentException();
-  if(start)return new Range(clamp(wanted,Math.max(0,range.to-MontagePolicy.MAX_MS),range.to-MontagePolicy.MIN_MS),range.to);
-  long maximum=range.from+Math.min(MontagePolicy.MAX_MS,source-range.from);
-  return new Range(range.from,clamp(wanted,range.from+MontagePolicy.MIN_MS,maximum));
+  return trim(source,range,start,wanted,100);
+ }
+ static Range trim(long source,Range range,boolean start,long wanted,int speed){
+  long min=ClipRatePolicy.minSource(speed),max=ClipRatePolicy.maxSource(speed);
+  if(source<min||range.from<0||range.to>source||range.to-range.from<min)throw new IllegalArgumentException();
+  if(start)return new Range(clamp(wanted,Math.max(0,range.to-max),range.to-min),range.to);
+  long maximum=range.from+Math.min(max,source-range.from);
+  return new Range(range.from,clamp(wanted,range.from+min,maximum));
  }
  static long offset(long total,long desired){return clamp(desired,0,Math.max(0,total-MontagePolicy.MIN_MS));}
  static long delta(long span,double pixels,double width){return width>0?Math.round(span*pixels/width):0;}

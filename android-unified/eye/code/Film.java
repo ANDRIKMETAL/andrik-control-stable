@@ -312,7 +312,7 @@ final class Film {
    tr.start(edit,file.getAbsolutePath());tick();
   }catch(Exception e){finish("Экспорт недоступен для этого видео.");}
  }
- record Clip(Uri uri,long startMs,long endMs,int turn,int color,boolean mute,int gain){}
+ record Clip(Uri uri,long startMs,long endMs,int turn,int color,boolean mute,int gain,int rate){}
  record TimelineExport(TimelinePolicy.Plan plan,int clipCount,boolean replacement,boolean dipToBlack){}
  boolean exportTimeline(List<Clip> sequence,Uri music,int aspect,int quality,boolean crop,boolean dipToBlack,int musicGain,long musicDelay,boolean mixOriginal,int originalGain){
   if(busy){ui.msg("Дождись завершения текущего задания или нажми «Стоп».");return false;}
@@ -322,6 +322,7 @@ final class Film {
   }
   if(ui.getCacheDir().getUsableSpace()<400_000_000L){ui.msg("Освободи хотя бы 400 МБ для монтажа.");return false;}
   ArrayList<Clip> clips=new ArrayList<>(sequence);
+  if(dipToBlack&&clips.size()>1&&clips.stream().anyMatch(c->c!=null&&c.rate()!=100)){ui.msg("Для клипов с другой скоростью выбери «Обычная склейка».");return false;}
   for(Clip c:clips)if(c==null||!documentUri(c.uri())){ui.msg("Добавь видео через системный выбор файлов.");return false;}
   if(music!=null&&!documentUri(music)){ui.msg("Добавь музыку через системный выбор файлов.");return false;}
   final int requested=ui.generation;
@@ -337,7 +338,7 @@ final class Film {
      final Meta m;
      try{m=new Meta(ui,c.uri());}catch(Exception e){throw new IOException("Не удалось прочитать клип "+(i+1)+". Выбери его снова.");}
      metas.add(m);
-     edits.add(new TimelinePolicy.Input(m.ms,c.startMs(),c.endMs(),m.w,m.h,c.turn(),c.color(),m.audio&&!c.mute()));
+     edits.add(new TimelinePolicy.Input(m.ms,c.startMs(),c.endMs(),m.w,m.h,c.turn(),c.color(),m.audio&&!c.mute(),c.rate()));
     }
     boolean hasMusic=music!=null;
     boolean keepOriginal=!hasMusic||mixOriginal;
@@ -375,7 +376,7 @@ final class Film {
   return true;
  }
  private static boolean documentUri(Uri uri){return uri!=null&&"content".equals(uri.getScheme());}
- private static long spanUs(Clip c){return (c.endMs()-c.startMs())*1000;}
+ private static long spanUs(Clip c){return ClipRatePolicy.duration(c.endMs()-c.startMs(),c.rate())*1000;}
  private void startTimeline(List<Clip> clips,List<Meta> metas,Uri music,boolean crop,TimelineMixPolicy.Plan mix,boolean fillOriginalGaps,long delay,long musicUs,TimelineExport project){
   TimelinePolicy.Plan plan=project.plan();
   file=new File(ui.getCacheDir(),"eye-montage-"+UUID.randomUUID()+".mp4");
@@ -406,7 +407,7 @@ final class Film {
     clipStartUs+=spanUs(c);
     boolean removeAudio=!mix.keepClips()||c.mute();
     items.add(new EditedMediaItem.Builder(source.build()).setRemoveAudio(removeAudio)
-     .setEffects(new Effects(removeAudio||!m.audio?Collections.emptyList():MontageGain.processors(mix.clip(c.gain())),filters)).build());
+     .setEffects(ClipRateEffects.of(c.rate(),!removeAudio&&m.audio,false,mix.clip(c.gain()),filters)).build());
    }
    ArrayList<EditedMediaItemSequence> sequences=new ArrayList<>();
    sequences.add(new EditedMediaItemSequence.Builder(items).build());

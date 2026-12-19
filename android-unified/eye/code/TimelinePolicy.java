@@ -5,21 +5,24 @@ import java.util.List;
 final class TimelinePolicy {
  static final int MAX_CLIPS=12, MAX_SOURCE_EDGE=4096, CUT_FADE_SIDE_MS=180;
  static final long AUDIO_DURATION_TOLERANCE_US=500_000;
- record Input(long sourceMs,long fromMs,long toMs,int width,int height,int turn,int color,boolean keepAudio){}
+ record Input(long sourceMs,long fromMs,long toMs,int width,int height,int turn,int color,boolean keepAudio,int rate){
+  Input(long sourceMs,long fromMs,long toMs,int width,int height,int turn,int color,boolean keepAudio){
+   this(sourceMs,fromMs,toMs,width,height,turn,color,keepAudio,100);
+  }
+ }
  record Plan(long durationMs,int width,int height,boolean expectedAudio,boolean fillAudioGaps,boolean loopMusic,long musicEndMs){}
  static Plan plan(List<Input> sequence,int aspect,int quality,boolean replacingMusic,long musicUs){
   if(sequence.isEmpty()||sequence.size()>MAX_CLIPS)throw new IllegalArgumentException("Выбери от 1 до "+MAX_CLIPS+" клипов.");
   long sum=0;
   boolean anySound=false,allSound=true;
   for(Input c:sequence){
-   if(c.fromMs<0||c.toMs>c.sourceMs||c.toMs<=c.fromMs||c.toMs-c.fromMs<MontagePolicy.MIN_MS||
-      c.toMs-c.fromMs>MontagePolicy.MAX_MS)
-    throw new IllegalArgumentException("Укажи корректный фрагмент для каждого клипа: минимум 0,35 с.");
+   if(c.fromMs<0||c.toMs>c.sourceMs||c.toMs<=c.fromMs||!ClipRatePolicy.valid(c.toMs-c.fromMs,c.rate))
+    throw new IllegalArgumentException("Укажи корректный фрагмент для каждого клипа: минимум 0,35 с с учётом скорости.");
    if(c.width<2||c.height<2||c.width>MAX_SOURCE_EDGE||c.height>MAX_SOURCE_EDGE)
     throw new IllegalArgumentException("В проекте есть клип с недоступным размером. Максимум 4096 пикселей по каждой стороне.");
    if(c.color<0||c.color>2||c.turn<0||c.turn>3)
     throw new IllegalArgumentException("Проверь параметры клипов.");
-   sum+=c.toMs-c.fromMs;
+   sum+=ClipRatePolicy.duration(c.toMs-c.fromMs,c.rate);
    anySound|=c.keepAudio;allSound&=c.keepAudio;
   }
   if(sum>MontagePolicy.MAX_MS)throw new IllegalArgumentException("Проект должен быть не длиннее 10 минут.");

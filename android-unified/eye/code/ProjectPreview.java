@@ -125,8 +125,8 @@ final class ProjectPreview {
   List<Long> durations=new ArrayList<>();
   for(Film.Clip clip:clips){
    if(closed.get()||!"content".equals(clip.uri().getScheme()))throw new java.io.IOException();
-   Film.Meta m=new Film.Meta(app,clip.uri());metas.add(m);durations.add(clip.endMs()-clip.startMs());
-   input.add(new TimelinePolicy.Input(m.ms,clip.startMs(),clip.endMs(),m.w,m.h,clip.turn(),clip.color(),m.audio&&!clip.mute()));
+   Film.Meta m=new Film.Meta(app,clip.uri());metas.add(m);durations.add(ClipRatePolicy.duration(clip.endMs()-clip.startMs(),clip.rate()));
+   input.add(new TimelinePolicy.Input(m.ms,clip.startMs(),clip.endMs(),m.w,m.h,clip.turn(),clip.color(),m.audio&&!clip.mute(),clip.rate()));
   }
   long musicUs=0;AudioMetadata audioSource=null;
   if(music!=null){
@@ -156,7 +156,7 @@ final class ProjectPreview {
     aspect!=MontagePolicy.FIT_SOURCE&&crop?Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP:Presentation.LAYOUT_SCALE_TO_FIT));
    boolean muted=!mix.keepClips()||c.mute();
    video.add(new EditedMediaItem.Builder(item.build()).setDurationUs(Math.multiplyExact(m.ms,1000L)).setRemoveAudio(muted)
-    .setEffects(new Effects(muted||!m.audio?List.of():MontageGain.processors(mix.clip(c.gain())),filters)).build());
+    .setEffects(ClipRateEffects.of(c.rate(),!muted&&m.audio,true,mix.clip(c.gain()),filters)).build());
   }
   List<EditedMediaItemSequence> sequences=new ArrayList<>();
   sequences.add(new EditedMediaItemSequence.Builder(video).build());
