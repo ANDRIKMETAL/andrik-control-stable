@@ -20,7 +20,7 @@ input=build/outputs/apk/release/eye-release-unsigned.apk
 [[ -f "$input" ]] || input="$(find build/outputs/apk/release -maxdepth 1 -name '*-unsigned.apk' -print -quit)"
 [[ -f "$input" ]]
 "$bt/aapt" dump permissions "$input"
-if "$bt/aapt" dump permissions "$input" | grep -q 'android.permission.INTERNET'; then echo 'Ошибка: APK запрашивает доступ к интернету.' >&2; exit 1; fi
+if ! "$bt/aapt" dump permissions "$input" | grep -q 'android.permission.INTERNET'; then echo 'Ошибка: для SFTP отсутствует разрешение INTERNET.' >&2; exit 1; fi
 if [[ -z "${EYE_KEYSTORE:-}" ]]; then
   printf 'Собран неподписанный APK: %s\n' "$input"
   exit 0
