@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#06131e">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Honor 90 · ANDRIK</title>
+  <style>
+    * {box-sizing:border-box}
+    body {margin:0;background:#06131e;color:#effaff;font:1rem/1.5 system-ui,sans-serif;color-scheme:dark}
+    main {max-width:30rem;margin:auto;padding:max(1.25rem,env(safe-area-inset-top)) 1.25rem 2rem}
+    a {color:#92e3ff;text-underline-offset:.22em}
+    a:focus-visible,summary:focus-visible {outline:3px solid #fff;outline-offset:4px}
+    nav a,summary {display:flex;align-items:center;min-height:3rem}
+    header {display:flex;align-items:center;gap:1rem;margin:1.6rem 0}
+    svg {background:#103448;color:#71ead7;border:1px solid #236175;border-radius:1rem;padding:.8rem;flex-shrink:0}
+    small {font-size:.75rem;letter-spacing:.18em;color:#73ddfa;font-weight:700}
+    h1,h2,p {margin:0}
+    h1 {font-size:2.15rem;line-height:1.15}
+    h2 {font-size:1.25rem}
+    section {background:#0c2334;border:1px solid #23475e;border-radius:1.25rem;padding:1.25rem}
+    p {margin-top:.65rem;color:#bed4e4}
+    #unavailable {display:none}
+    #unavailable:target {display:block;color:#ffe2a9;margin:0 0 1.15rem;scroll-margin-top:12rem}
+    .open {display:block;margin-top:1.2rem;padding:.9rem .6rem;background:#6de4cf;color:#032629;text-align:center;font-weight:750;text-decoration:none;border-radius:.85rem}
+    details {margin-top:1.5rem;border-top:1px solid #23475e;padding-top:.45rem}
+    summary {cursor:pointer;color:#b7def4;font-weight:600}
+    summary::after {content:"+";margin-left:auto}
+    details[open] summary::after {content:"−"}
+    details a {display:inline-block;padding:1rem 0}
+  </style>
+</head>
+<body>
+  <main>
+    <nav><a href="/control-home?page=menu">← В контрольку</a></nav>
+    <header>
+      <svg width="62" height="62" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+        <rect x="5.5" y="2" width="13" height="20" rx="3"/><path d="M10 5h4M10 19h4"/>
+      </svg>
+      <div><small>ANDRIK</small><h1>Honor 90</h1></div>
+    </header>
+    <section>
+      <p id="unavailable">Браузер не открыл студию. Если демоверсия установлена, открой её из списка приложений на телефоне.</p>
+      <h2>EYE 8.0 · ДЕМО</h2>
+      <p>На Honor 90 открой эту страницу в Chrome. Кнопка ведёт в студию уже установленной демоверсии.</p>
+      <a class="open" href="intent://open/studio#Intent;scheme=andrikeye;package=com.andrikmetal.eyelocal.v8.preview;S.browser_fallback_url=https%3A%2F%2Fcontrol.andrikmetal.com%2Fhonor-90.html%23unavailable;end">Открыть EYE 8.0 ДЕМО</a>
+      <p>Действие и файлы выбираешь в студии. Для остальных функций пока нужны прежние приложения.</p>
+    </section>
+    <details>
+      <summary>Прежняя панель телефона</summary>
+      <p>Ссылка работает только на самом телефоне, если локальная панель уже запущена.</p>
+      <a href="http://127.0.0.1:18790/" rel="noreferrer">Открыть локальную панель</a>
+    </details>
+  </main>
+</body>
+</html>
