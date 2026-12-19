@@ -64,11 +64,12 @@ final class VpsPanel {
   h.list.addView(b,lp);return b;
  }
  EditText field(String title,String value,boolean password){
-  TextView label=h.line(title,13,Home.SUBTLE);
+  TextView label=h.line(title,14,Home.SUBTLE);
   if(password)passwordTitle=label;
-  EditText e=new EditText(h);e.setSingleLine(true);e.setHint(title);e.setContentDescription(title);
+  EditText e=new EditText(h);e.setSingleLine(true);e.setHint("");e.setContentDescription(title);
   e.setInputType(InputType.TYPE_CLASS_TEXT|(password?InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
   e.setSaveEnabled(false);e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+  e.setTextSize(15);e.setBackground(Home.bg(h,Home.CARD));int pad=Home.px(h,12);e.setPadding(pad,pad,pad,pad);
   e.setTextColor(Color.WHITE);e.setText(value);e.setMinHeight(Home.px(h,48));
   h.list.addView(e,new LinearLayout.LayoutParams(-1,-2));return e;
  }
@@ -82,7 +83,7 @@ final class VpsPanel {
   badge.setTextColor(open?Home.ACCENT:0xff84e5ff);
  }
  void resetKey(){
-  identity=null;passwordTitle.setText("Пароль пользователя VPS");secret.setContentDescription(passwordTitle.getText());keyButton.setText("Войти с ключом SSH");secret.setHint("Пароль пользователя VPS");
+  identity=null;passwordTitle.setText("Пароль пользователя VPS");secret.setContentDescription(passwordTitle.getText());keyButton.setText("Войти с ключом SSH");secret.setHint("");
  }
  void stop(String why){
   timer.removeCallbacksAndMessages(null);busy=false;secret.setText("");
@@ -172,7 +173,7 @@ final class VpsPanel {
    if(fromTermux&&!TERMUX.equals(selected.getAuthority())){
     message.setText("В меню ☰ выбери Termux и найди andrik_phone без .pub.");return;
    }
-   identity=selected;passwordTitle.setText("Парольная фраза ключа");secret.setContentDescription(passwordTitle.getText());keyButton.setText("Вернуться к входу по паролю");secret.setHint("Парольная фраза ключа");
+   identity=selected;passwordTitle.setText("Парольная фраза ключа");secret.setContentDescription(passwordTitle.getText());keyButton.setText("Вернуться к входу по паролю");secret.setHint("");
    message.setText("Ключ выбран. Введи его парольную фразу.");return;
   }
   PhoneSftp c=client;
