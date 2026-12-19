@@ -66,6 +66,9 @@ final class MontageProject extends LinearLayout {
  private final HorizontalScrollView stripScroll;
  private final Spinner aspect, quality, framing, transition;
  private final Button export, add, undo, redo, projects,previewProject,titleButton;
+ private final Button exportBitrate, exportFps;
+ private final TextView exportEstimate;
+ private int bitrateLevel, fpsChoice;
  private List<TitleTrackPolicy.Cue> titles=List.of();
  private ProjectPreview wholePreview;
  private final LinearLayout musicVolume;
@@ -160,6 +163,9 @@ final class MontageProject extends LinearLayout {
   label(this,"Экспорт и звук",17,Color.WHITE).setAccessibilityHeading(true);
   aspect=choice(this,"Формат",new String[]{"Как у первого клипа","Вертикальный 9:16","Горизонтальный 16:9","Квадрат 1:1"});
   quality=choice(this,"Разрешение",new String[]{"До 1080p","До 720p"});
+  exportBitrate=addButton(this,"Видеобитрейт · Авто",Home.CARD,()->pickExportTuning(false));
+  exportFps=addButton(this,"Частота кадров · Авто",Home.CARD,()->pickExportTuning(true));
+  exportEstimate=label(this,"",14,Home.SUBTLE);
   framing=choice(this,"Заполнение",new String[]{"Весь кадр · с полями","Заполнить · обрезка по центру"});
   TextView reason=label(this,"Заполнение доступно для форматов 9:16, 16:9 и 1:1.",13,Home.SUBTLE);
   framing.setEnabled(false);framing.setAlpha(.62f);
@@ -177,7 +183,7 @@ final class MontageProject extends LinearLayout {
   mixLevels=label(this,"",14,Home.SUBTLE);
   export=addButton(this,"Сохранить видео в MP4",Home.MAIN_ACTION,this::export);
   notice=label(this,"",14,0xffffd6aa);notice.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
-  watch(quality,i->persist());watch(framing,i->persist());watch(transition,i->persist());
+  watch(quality,i->{refreshExportTuning(projectLength());persist();});watch(framing,i->persist());watch(transition,i->persist());
   loadDraft();
   updateMusic();rebuildEdit();refresh();
  }
@@ -244,6 +250,7 @@ final class MontageProject extends LinearLayout {
   time.setText(clips.isEmpty()?"Добавь клип для экспорта":clips.size()+" / "+CAP+" · "+durationText(total)+(valid?"":" · проверь границы"));
   if(missing>0)time.append(" · недоступно: "+missing);
   if(missingMusic)time.append(" · музыка недоступна");
+  refreshExportTuning(valid?total:0);
   export.setEnabled(valid&&missing==0&&!missingMusic&&!importing&&total<=600_000);
   previewProject.setEnabled(export.isEnabled());
   titleButton.setEnabled(!importing&&(!titles.isEmpty()||valid&&total>=MontagePolicy.MIN_MS&&total<=MontagePolicy.MAX_MS));
@@ -395,7 +402,7 @@ final class MontageProject extends LinearLayout {
   tint.setSelection(seg.color);watch(tint,i->{if(validSelection()&&clips.get(selected)==seg&&i!=seg.color){checkpoint();seg.color=i;persist();}});
   CheckBox muted=new CheckBox(home);muted.setText(seg.audio?"Убрать звук этого клипа":"В клипе нет звука");
   muted.setChecked(seg.mute);muted.setEnabled(seg.audio);muted.setMinHeight(px(48));edit.addView(muted);
-  muted.setOnCheckedChangeListener((w,set)->{checkpoint();seg.mute=set;persist();rebuildEdit();});
+  muted.setOnCheckedChangeListener((w,set)->{checkpoint();seg.mute=set;persist();rebuildEdit();refresh();});
   if(seg.audio&&!seg.mute&&(music==null||mixOriginal))
    volume(edit,"Громкость клипа",seg.gain,i->{checkpoint();seg.gain=i;refreshMixLevels();persist();});
   row(edit,"← Раньше",()->move(-1),"Позже →",()->move(1));
@@ -553,6 +560,35 @@ final class MontageProject extends LinearLayout {
   if(music!=null)volume(musicVolume,"Громкость музыки",musicGain,i->{checkpoint();musicGain=i;refreshMixLevels();persist();});
   refreshMixLevels();
  }
+ private int outputLimit(){return quality.getSelectedItemPosition()==1?720:1080;}
+ private String rateLabel(int level){
+  if(level==0)return "Авто";
+  return new String[]{"Авто","Лёгкий","Сбалансированный","Высокий"}[level]+" · "+ExportTuning.mbps(ExportTuning.videoBps(outputLimit(),level));
+ }
+ private static String fpsLabel(int choice){
+  return choice==0?"Авто":"Примерно до "+ExportTuning.targetFps(choice)+" кадр/с";
+ }
+ private void refreshExportTuning(long durationMs){
+  exportBitrate.setText("Видеобитрейт · "+rateLabel(bitrateLevel));
+  exportFps.setText("Частота кадров · "+fpsLabel(fpsChoice));
+  boolean audio=music!=null||clips.stream().anyMatch(clip->clip.audio&&!clip.mute);
+  long bytes=ExportTuning.estimatedBytes(durationMs,ExportTuning.videoBps(outputLimit(),bitrateLevel),audio);
+  exportEstimate.setText(bytes>0?"Оценка MP4: около "+ExportTuning.mb(bytes)+". Размер зависит от кодирования."
+    :bitrateLevel==0?"В режиме «Авто» размер станет известен после экспорта.":"Добавь клип, чтобы увидеть оценку размера.");
+ }
+ private void pickExportTuning(boolean fps){
+  if(importing||home.film.busy||home.isFinishing())return;
+  String[] options=new String[4];
+  for(int i=0;i<options.length;i++)options[i]=fps?fpsLabel(i):rateLabel(i);
+  new AlertDialog.Builder(home).setTitle(fps?"Частота кадров · только понижение":"Целевой видеобитрейт")
+   .setSingleChoiceItems(options,fps?fpsChoice:bitrateLevel,(dialog,index)->{
+    dialog.dismiss();
+    if(importing||home.film.busy||index==(fps?fpsChoice:bitrateLevel))return;
+    checkpoint();
+    if(fps)fpsChoice=index;else bitrateLevel=index;
+    refresh();persist();
+   }).setNegativeButton("Отмена",null).show();
+ }
  private void export(){
   if(home.film.busy||home.reading||home.modelBusy()){message("Сначала заверши обработку.");return;}
   if(clips.stream().anyMatch(s->!available(s))||music!=null&&!available(music)){
@@ -564,7 +600,7 @@ final class MontageProject extends LinearLayout {
   releasePreview();
   cancelAccents();
   boolean started=home.film.exportTimeline(List.copyOf(req),music,aspect.getSelectedItemPosition(),
-   quality.getSelectedItemPosition()==0?1080:720,framing.getSelectedItemPosition()==1,transition.getSelectedItemPosition()==1,musicGain,musicDelay,mixOriginal,originalGain,titles);
+   outputLimit(),framing.getSelectedItemPosition()==1,transition.getSelectedItemPosition()==1,musicGain,musicDelay,mixOriginal,originalGain,titles,bitrateLevel,fpsChoice);
   if(started){message("");persist();}
   else message("Экспорт не начался. Причина показана в строке состояния.");
  }
@@ -966,6 +1002,7 @@ final class MontageProject extends LinearLayout {
   Bundle state=new Bundle();state.putInt("selected",selected);
   state.putInt("aspect",aspect.getSelectedItemPosition());state.putInt("quality",quality.getSelectedItemPosition());
   state.putInt("framing",framing.getSelectedItemPosition());state.putInt("transition",transition.getSelectedItemPosition());
+  state.putInt("bitrateLevel",bitrateLevel);state.putInt("fpsChoice",fpsChoice);
   state.putInt("musicGain",musicGain);state.putInt("musicDelay",(int)musicDelay);
   state.putInt("originalGain",originalGain);state.putBoolean("mixOriginal",mixOriginal);
   if(music!=null){
@@ -991,6 +1028,7 @@ final class MontageProject extends LinearLayout {
  void restore(Bundle state){
   if(state==null)return;
   restoring=true;resetAccents();clips.clear();music=null;musicDelay=0;titles=List.of();
+  bitrateLevel=ExportTuning.level(state.getInt("bitrateLevel"));fpsChoice=ExportTuning.fpsChoice(state.getInt("fpsChoice"));
   for(int n=0;n<Math.min(TitleTrackPolicy.CAP,state.getInt("titleCount"));n++){
    Bundle title=state.getBundle("title."+n);if(title==null)continue;
    try{titles=TitleTrackPolicy.edit(titles,null,TitleTrackPolicy.checked(title.getString("text"),title.getInt("from"),

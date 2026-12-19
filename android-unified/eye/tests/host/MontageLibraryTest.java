@@ -45,6 +45,7 @@ public final class MontageLibraryTest {
   MontageLibrary withDownload=new MontageLibrary(files.prefs);
   String id=withDownload.active().id();
   Bundle download=state("vps",15000);
+  download.putInt("bitrateLevel",2);download.putInt("fpsChoice",3);
   String downloadUri="content://media/external_primary/downloads/42", downloadName="Clip-VPS-0123abcd.mp4";
   download.getBundle("clip.0").putString("uri",downloadUri);
   download.getBundle("clip.0").putString("vpsName",downloadName);
@@ -62,6 +63,7 @@ public final class MontageLibraryTest {
   check(fresh.read(id).getInt("originalGain")==62&&Boolean.TRUE.equals(fresh.read(id).get("mixOriginal")));
   check(fresh.read(id).getBundle("clip.0").getString("vpsName").equals(downloadName));
   String duplicated=fresh.duplicate(id,"Из VPS").id();
+  check(fresh.read(id).getInt("bitrateLevel")==2&&fresh.read(duplicated).getInt("fpsChoice")==3);
   check(fresh.read(duplicated).getBundle("clip.0").getString("vpsName").equals(downloadName));
   check(fresh.read(id).getBundle("clip.0").getInt("rate")==150);
   check(fresh.read(duplicated).getBundle("clip.0").getInt("rate")==150);
@@ -76,6 +78,7 @@ public final class MontageLibraryTest {
   String bytes=MontageDraft.encode(state("legacy",931L));
   migrate.data.put(LEGACY,bytes);
   MontageLibrary moved=new MontageLibrary(migrate.prefs);
+  check(moved.read(moved.active().id()).getInt("bitrateLevel")==0&&moved.read(moved.active().id()).getInt("fpsChoice")==0);
   check(clipsAt(moved,moved.active().id()).endsWith("/legacy")&&migrate.data.get(LEGACY).equals(bytes));
   moved.create("Новый");
   check(migrate.data.get(LEGACY).equals(bytes));
