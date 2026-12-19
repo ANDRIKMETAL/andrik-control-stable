@@ -29,10 +29,10 @@ public class Home extends Activity {
   return new RippleDrawable(ColorStateList.valueOf(0x3370ecdd),fill,null);
  }
  static Button button(Context c,String label,int color,Runnable call){
-  Button b=new Button(c);b.setText(label);b.setTextSize(15);b.setGravity(Gravity.CENTER);b.setIncludeFontPadding(false);b.setSingleLine(false);b.setMaxLines(Integer.MAX_VALUE);b.setTextColor(Color.WHITE);b.setAllCaps(false);
+  Button b=new Button(c);b.setText(label);b.setTextSize(15);b.setGravity(Gravity.CENTER);b.setIncludeFontPadding(true);b.setSingleLine(false);b.setMaxLines(Integer.MAX_VALUE);b.setTextColor(Color.WHITE);b.setAllCaps(false);
   b.setBackground(tapBg(c,color));b.setFilterTouchesWhenObscured(true);
-  b.setMinimumHeight(px(c,48));b.setMinHeight(px(c,48));b.setTypeface(Typeface.DEFAULT_BOLD);
-  b.setPadding(px(c,12),px(c,8),px(c,12),px(c,8));
+  b.setMinimumHeight(px(c,52));b.setMinHeight(px(c,52));b.setTypeface(Typeface.DEFAULT_BOLD);
+  b.setPadding(px(c,14),px(c,8),px(c,14),px(c,8));
   b.setOnClickListener(v->call.run());return b;
  }
  TextView line(String s,int size,int color){
@@ -42,9 +42,15 @@ public class Home extends Activity {
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,px(this,4),0,px(this,4));list.addView(button(this,s,color,r),lp);
  }
  void base(){
-  ScrollView sc=new ScrollView(this);sc.setBackgroundColor(0xff061321);list=new LinearLayout(this);list.setOrientation(1);
-  int t=px(this,18);list.setPadding(t,t*2,t,t*3);sc.addView(list);setContentView(sc);
-  line("A N D R I K   /   ТЕЛЕФОН",14,0xff6ce6ff);
+  ScrollView sc=new ScrollView(this);sc.setFillViewport(true);
+  sc.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff0a2b3d,PAGE,0xff050e1a}));
+  list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);
+  int t=px(this,16);list.setPadding(t,t,t,t);sc.addView(list);setContentView(sc);
+  sc.setOnApplyWindowInsetsListener((v,insets)->{
+   Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+   v.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;
+  });sc.requestApplyInsets();
+  TextView brand=line("ANDRIK / MOBILE",12,ACCENT);brand.setLetterSpacing(.10f);brand.setTypeface(Typeface.DEFAULT_BOLD);
  }
  void permissions(){
   new AlertDialog.Builder(this).setTitle("Разрешённые приложения")
@@ -65,8 +71,9 @@ public class Home extends Activity {
   try{startActivity(target);}catch(Exception e){Eye.current.stopEye();status.setText("Не удалось открыть приложение.");}
  }
  ScrollView dashboard;
- LinearLayout body,hub;
+ LinearLayout body,hub,bottomActions;
  InlineResultPlayer resultPlayer;
+ VideoMaster master;
  ExportProgress exportProgress;
  TextView history;
  LinearLayout diagnostics;
@@ -78,7 +85,15 @@ public class Home extends Activity {
  // At the hub Android keeps its normal return-to-previous-app behavior.
  String activePanel="";
  boolean panelBackRegistered;
- final android.window.OnBackInvokedCallback panelBack=()->showPanel(parentOf(activePanel));
+ final android.window.OnBackInvokedCallback panelBack=this::backInside;
+ void backInside(){
+  if("montage".equals(activePanel)&&film.busy){
+   new AlertDialog.Builder(this).setTitle("Экспорт ещё идёт").setMessage("Монтажный стол можно свернуть без остановки экспорта. Проект останется в приложении.")
+    .setNegativeButton("Остаться",null).setPositiveButton("В главное меню",(d,w)->showPanel("")).show();
+   return;
+  }
+  showPanel(parentOf(activePanel));
+ }
  static String parentOf(String key){
   return "computer".equals(key)?"settings":"";
  }
@@ -180,7 +195,9 @@ public class Home extends Activity {
 
   page.setOnApplyWindowInsetsListener((view,insets)->{
    Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-   view.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+   int keyboard=insets.getInsets(WindowInsets.Type.ime()).bottom;
+   view.setPadding(bars.left,bars.top,bars.right,Math.max(bars.bottom,keyboard));
+   if(bottomActions!=null)bottomActions.setVisibility(keyboard>bars.bottom?View.GONE:View.VISIBLE);
    return insets;
   });
   LinearLayout header=new LinearLayout(this);
@@ -200,17 +217,18 @@ public class Home extends Activity {
 
   service.setPadding(0,px(this,2),0,0);
   header.addView(list,new LinearLayout.LayoutParams(0,-2,1));
-  navigation=button(this,"Настройки",CARD,()->showPanel(activePanel.isEmpty()?"settings":parentOf(activePanel)));
-  header.addView(navigation);
+  navigation=button(this,"Настройки",CARD,()->{if(activePanel.isEmpty())showPanel("settings");else backInside();});
+  header.addView(navigation,new LinearLayout.LayoutParams(0,-2,0.64f));
   page.addView(header);
   dashboard=new ScrollView(this);
   dashboard.setFillViewport(true);dashboard.setVerticalFadingEdgeEnabled(false);
   list=new LinearLayout(this);
   list.setOrientation(LinearLayout.VERTICAL);
   list.setPadding(gap,px(this,4),gap,px(this,24));
+  dashboard.setClipToPadding(false);dashboard.setSmoothScrollingEnabled(true);
   dashboard.addView(list);
   page.addView(dashboard,new LinearLayout.LayoutParams(-1,0,1));
-  LinearLayout footer=new LinearLayout(this);
+  LinearLayout footer=new LinearLayout(this);bottomActions=footer;
   footer.setBackgroundColor(0xff0a1c2a);
   footer.setPadding(gap,px(this,6),gap,px(this,8));
   Button speak=button(this,"Сказать команду",MAIN_ACTION,this::voice);
@@ -219,10 +237,10 @@ public class Home extends Activity {
   LinearLayout.LayoutParams speakSize=new LinearLayout.LayoutParams(0,-2,2);
   speakSize.setMarginEnd(px(this,8));
   footer.addView(speak,speakSize);
-  footer.addView(stop,new LinearLayout.LayoutParams(0,-1,1));
+  footer.addView(stop,new LinearLayout.LayoutParams(0,-2,1));
   page.addView(footer);
 
-  setContentView(page);
+  setContentView(page);page.requestApplyInsets();
   status=line("",14,0xffbde9ff);
   status.setVisibility(View.GONE);
   status.addTextChangedListener(new android.text.TextWatcher(){
@@ -258,6 +276,7 @@ public class Home extends Activity {
   navigation.setText(activePanel.isEmpty()?"Настройки":"‹ Назад");
   syncPanelBack();
   if(montage!=null&&!"montage".equals(key))montage.releasePreview();
+  if(master!=null&&!"video-master".equals(key))master.releasePreview();
   if(resultPlayer!=null){resultPlayer.pause();resultPlayer.section(key.isEmpty()||"shorts".equals(key)||"assistant".equals(key)||"video-master".equals(key)||"files".equals(key)||"montage".equals(key));}
   for(Map.Entry<String,LinearLayout> pane:panels.entrySet())pane.getValue().setVisibility(pane.getKey().equals(key)?View.VISIBLE:View.GONE);
   hub.setVisibility(panels.containsKey(key)?View.GONE:View.VISIBLE);
@@ -284,6 +303,22 @@ public class Home extends Activity {
   pen.setStrokeWidth(2);pen.setStrokeCap(Paint.Cap.ROUND);
   icon.setIntrinsicWidth(px(c,20));icon.setIntrinsicHeight(px(c,20));return icon;
  }
+ private android.graphics.drawable.Drawable sectionIcon(String key,int color){
+  String shape=switch(key){
+   case "montage"->"M2 7H22V20H2Z M2 7L4 3H22L20 7 M7 3L5 7 M13 3L11 7 M10 11L16 14L10 17Z";
+   case "video-master"->"M2 4H22V18H2Z M6 21H18 M9 10L11 12L16 7";
+   case "assistant"->"M3 4H21V16H11L6 21V16H3Z M7 9H17 M7 12H14";
+   case "screen"->"M3 9V3H9 M15 3H21V9 M21 15V21H15 M9 21H3V15 M12 8V16 M8 12H16";
+   case "files"->"M2 6H10L12 8H22V20H2Z M2 10H22";
+   case "history"->"M3 3H21V21H3Z M7 8H17 M7 12H17 M7 16H13";
+   default->"M4 4H20V20H4Z M8 12H16";
+  };
+  android.graphics.drawable.ShapeDrawable icon=new android.graphics.drawable.ShapeDrawable(
+   new android.graphics.drawable.shapes.PathShape(glyph(shape),24,24));
+  Paint pen=icon.getPaint();pen.setColor(color);pen.setStyle(Paint.Style.STROKE);
+  pen.setStrokeWidth(1.7f);pen.setStrokeCap(Paint.Cap.ROUND);pen.setStrokeJoin(Paint.Join.ROUND);
+  icon.setIntrinsicWidth(px(this,23));icon.setIntrinsicHeight(px(this,23));return icon;
+ }
  void hubItem(String key,String label,String subtitle){
   boolean featured="montage".equals(key);
   String text=label+"\n"+subtitle;
@@ -292,7 +327,7 @@ public class Home extends Activity {
   caption.setSpan(new android.text.style.RelativeSizeSpan(.78f),label.length()+1,text.length(),0);
   caption.setSpan(new android.text.style.ForegroundColorSpan(featured?0xffbaefdf:SUBTLE),label.length()+1,text.length(),0);
   Button card=button(this,label,featured?MAIN_ACTION:CARD,()->showPanel(key));
-  card.setCompoundDrawablesRelativeWithIntrinsicBounds(null,null,arrow(this),null);
+  card.setCompoundDrawablesRelativeWithIntrinsicBounds(sectionIcon(key,featured?Color.WHITE:ACCENT),null,arrow(this),null);
   card.setCompoundDrawablePadding(px(this,8));card.setText(caption);card.setTextSize(15);card.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
   card.setPadding(px(this,17),px(this,10),px(this,17),px(this,10));
   card.setMinHeight(px(this,52));
@@ -370,7 +405,7 @@ public class Home extends Activity {
   command=new EditText(this);command.setHint("Сделай шортс на 15 секунд");command.setTextSize(16);command.setSingleLine(true);command.setTextColor(Color.WHITE);
   command.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(151)});
   command.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);command.setOnEditorActionListener((v,i,e)->{parse();return true;});
-  command.setBackground(bg(this,PAGE));command.setPadding(px(this,14),px(this,12),px(this,14),px(this,12));command.setMinHeight(px(this,50));
+  command.setHintTextColor(SUBTLE);command.setBackground(bg(this,CARD));command.setPadding(px(this,14),px(this,12),px(this,14),px(this,12));command.setMinHeight(px(this,50));
   list.addView(command);
   add("Разобрать команду",MAIN_ACTION,this::parse);
   add("Мои сценарии",0xff14364e,this::scenarios);
@@ -399,10 +434,9 @@ public class Home extends Activity {
   add("Прослушать последний M4A",CARD,this::playAudio);
 
   panel("video-master","Video Master");
-  action("video","Проверить видео","Выбери ролик для проверки размера и длительности.",()->pick(11,30));
-  add("Открыть готовое видео",CARD,this::play);
-  add("Выбрать видео для просмотра",0xff14364e,()->pick(PICK_PREVIEW,0));
-  line("Готовые копии сохраняются в Movies/ANDRIK. Исходники не меняются.",13,0xffabc3dd);
+  master=new VideoMaster(this);list.addView(master);
+  hints.put("video","Открой Video Master и выбери исходник.");
+
 
   panel("montage","Монтажный стол");
   montage=new MontageProject(this);
@@ -547,6 +581,20 @@ public class Home extends Activity {
   row.addView(k,new LinearLayout.LayoutParams(0,-2,1));row.addView(v,new LinearLayout.LayoutParams(0,-2,1.15f));
   box.addView(row,new LinearLayout.LayoutParams(-1,-2));
  }
+ private static int ratio(long part,long total){
+  return total<=0?-1:(int)Math.round(Math.max(0,Math.min(1,part/(double)total))*100);
+ }
+ private void measure(LinearLayout box,String title,String value,int fraction){
+  metric(box,title,value);
+  if(fraction<0||fraction>100)return;
+  ProgressBar gauge=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+  gauge.setMax(100);gauge.setProgress(fraction);
+  gauge.setProgressTintList(ColorStateList.valueOf(fraction<16?0xffef9c9b:ACCENT));
+  gauge.setProgressBackgroundTintList(ColorStateList.valueOf(0xff264253));
+  gauge.setContentDescription(title+": "+fraction+" процентов");
+  LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(-1,px(this,8));size.bottomMargin=px(this,12);
+  box.addView(gauge,size);
+ }
  void refreshDiagnostics(){
   diagnostics.removeAllViews();
   ActivityManager.MemoryInfo mem=new ActivityManager.MemoryInfo();getSystemService(ActivityManager.class).getMemoryInfo(mem);
@@ -556,12 +604,13 @@ public class Home extends Activity {
   Intent battery=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
   LinearLayout box=group("Устройство");
   metric(box,"Модель",Build.MODEL);metric(box,"Android",Build.VERSION.RELEASE);
-  metric(box,"Заряд",pct>=0&&pct<=100?pct+" %":"—");
+  measure(box,"Заряд батареи",pct>=0&&pct<=100?pct+" %":"—",pct);
   metric(box,"Температура АКБ",battery!=null&&battery.hasExtra(BatteryManager.EXTRA_TEMPERATURE)?
    String.format(Locale.getDefault(),"%.1f °C",battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,0)/10.0):"—");
   metric(box,"Ток батареи",current==0||current==Integer.MIN_VALUE?"—":String.format(Locale.getDefault(),"%+.1f мА",current/1000.));
-  metric(box,"Свободно ОЗУ",String.format(Locale.getDefault(),"%.1f ГиБ",mem.availMem/1073741824.));
-  metric(box,"Свободно на диске",String.format(Locale.getDefault(),"%.1f ГиБ",getFilesDir().getUsableSpace()/1073741824.));
+  box=group("Свободные ресурсы");
+  measure(box,"Оперативная память",String.format(Locale.getDefault(),"%.1f ГиБ",mem.availMem/1073741824.),ratio(mem.availMem,mem.totalMem));
+  measure(box,"Хранилище",String.format(Locale.getDefault(),"%.1f ГиБ",getFilesDir().getUsableSpace()/1073741824.),ratio(getFilesDir().getUsableSpace(),getFilesDir().getTotalSpace()));
   String pause=powerLimit();if(!pause.isEmpty())metric(box,"Ограничение",pause);
   boolean speech=false,cap=false;
   try{speech=SpeechRecognizer.isOnDeviceRecognitionAvailable(this);}catch(RuntimeException ignored){}
@@ -757,6 +806,20 @@ public class Home extends Activity {
   if(isFinishing()||isDestroyed()||resultPlayer==null)return;
   last=result;resultPlayer.showExport(result,durationMs);
  }
+ void sendVideoResult(Uri result){
+  if(vps==null||result==null||!"media".equals(result.getAuthority()))return;
+  showPanel("vps");vps.offerExport(result);
+ }
+ void openExportFolder(){
+  Uri folder=android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents","primary:Movies/ANDRIK");
+  Intent open=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/*")
+   .putExtra(Intent.EXTRA_LOCAL_ONLY,true).putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI,folder);
+  try{startActivity(open);}catch(ActivityNotFoundException|SecurityException e){msg("Папка экспорта: Movies/ANDRIK");}
+ }
+ void continueMontage(){
+  showPanel("montage");
+  if(resultPlayer!=null)resultPlayer.hidePreview();
+ }
  void previewLatest(Uri result,String report){
   if(isFinishing()||isDestroyed()||resultPlayer==null||!result.equals(last))return;
   resultPlayer.setDetails(report);
@@ -871,6 +934,7 @@ public class Home extends Activity {
  }
  @Override protected void onActivityResult(int n,int result,Intent data){
   super.onActivityResult(n,result,data);
+  if(n==VideoMaster.PICK){if(master!=null&&result==RESULT_OK&&data!=null)master.open(data.getData());return;}
   if(n==VpsPanel.KEY||n==VpsPanel.SEND){if(vps!=null)vps.result(n,result,data);return;}
   if(n==PICK_MONTAGE||n==PICK_MONTAGE_MUSIC){
    int token=montagePickerGeneration;montagePickerGeneration=-1;
@@ -1063,7 +1127,7 @@ public class Home extends Activity {
   out.putInt("latest.after-folder",latestAfterFolder);
   out.putBoolean("latest.repair-after-folder",latestRepairAfterFolder);
  }
- @Override protected void onPause(){if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(true);super.onPause();}
+ @Override protected void onPause(){if(master!=null)master.releasePreview();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(true);super.onPause();}
  protected void onStop(){if(playerDialog!=null)playerDialog.dismiss();super.onStop();if(localModel!=null)localModel.cancel();}
  protected void onDestroy(){if(vps!=null)vps.stop("Остановлено.");activePanel="";syncPanelBack();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(false);if(inventoryCancel!=null)inventoryCancel.cancel();if(latestCancel!=null)latestCancel.cancel();if(localModel!=null)localModel.close();monitor.removeCallbacks(checkPower);film.stop();if(mic!=null)mic.destroy();super.onDestroy();}
 }

@@ -26,6 +26,7 @@ final class VpsPanel {
  private static final String TERMUX="com.termux.documents";
  private PhoneSftp client;
  private boolean busy;
+ private Uri pendingExport;
  private final Runnable expire=()->stop("Сеанс завершён после 15 минут бездействия.");
  private final Runnable poll=new Runnable(){
   public void run(){
@@ -89,7 +90,7 @@ final class VpsPanel {
   timer.removeCallbacksAndMessages(null);busy=false;secret.setText("");
   PhoneSftp old=client;client=null;
   if(old!=null)new Thread(old::close).start();
-  message.setText(why);refresh();
+  pendingExport=null;message.setText(why);refresh();
  }
  private void choose(int code){
   Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
@@ -139,6 +140,8 @@ final class VpsPanel {
      secret.setText("");busy=false;
      prefs.edit().putString("host",server).putString("port",""+number).putString("login",name).putString(id,expected).apply();
      message.setText("Подключено · /INPUT");refresh();watch();
+     Uri queued=pendingExport;pendingExport=null;
+     if(queued!=null&&"vps".equals(h.activePanel))offerExport(queued);
     });
    }catch(Exception|LinkageError failure){
     c.close();
@@ -187,6 +190,20 @@ final class VpsPanel {
   new AlertDialog.Builder(h).setTitle("Отправить выбранный файл?")
    .setMessage(host.getText()+" · /INPUT\n"+type+" · отдельная копия с новым именем")
    .setPositiveButton("Отправить",(d,i)->upload(c,selected,ext)).setNegativeButton("Отмена",null).show();
+ }
+ void offerExport(Uri selected){
+  if(selected==null||!"content".equals(selected.getScheme())||!"media".equals(selected.getAuthority()))return;
+  String type;
+  try{type=h.getContentResolver().getType(selected);}catch(RuntimeException e){return;}
+  if(!"video/mp4".equals(type)){message.setText("Готовый MP4 недоступен.");return;}
+  PhoneSftp c=client;
+  if(c==null||!c.online()){
+   pendingExport=selected;message.setText("Подключись к VPS. Затем приложение спросит, отправить ли готовый ролик.");return;
+  }
+  if(busy){message.setText("Дождись завершения текущей передачи.");return;}
+  new AlertDialog.Builder(h).setTitle("Отправить готовый ролик?")
+   .setMessage(host.getText()+" · /INPUT\nФайл будет отправлен отдельной копией.")
+   .setPositiveButton("Отправить",(d,i)->upload(c,selected,"mp4")).setNegativeButton("Отмена",null).show();
  }
  private void watch(){
   timer.removeCallbacksAndMessages(null);timer.postDelayed(expire,900000);timer.postDelayed(poll,5000);

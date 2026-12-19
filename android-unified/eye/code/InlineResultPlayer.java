@@ -24,6 +24,7 @@ final class InlineResultPlayer extends LinearLayout {
  private final FrameLayout frame;
  private final TextView label,clock,details,problem;
  private final SeekBar slider;
+ private final Button offerVps,folder,work;
  private final Button toggle,notes,share;
  private Uri source,exportToShare;
  private VideoView video;
@@ -76,18 +77,21 @@ final class InlineResultPlayer extends LinearLayout {
    }
   });
   LinearLayout row=new LinearLayout(c);
-  toggle=Home.button(c,"Смотреть",0xff10433f,this::toggle);
+  toggle=Home.button(c,"Посмотреть",0xff10433f,this::toggle);
   Button close=Home.button(c,"Свернуть",0xff192d46,this::collapse);
-  row.addView(toggle,new LayoutParams(0,Home.px(c,48),1.2f));
-  LayoutParams closeParams=new LayoutParams(0,Home.px(c,48),1);
+  row.addView(toggle,new LayoutParams(0,-2,1.2f));
+  LayoutParams closeParams=new LayoutParams(0,-2,1);
   closeParams.setMarginStart(Home.px(c,8));
   row.addView(close,closeParams);
   addView(row,new LayoutParams(-1,-2));
-  share=Home.button(c,"Поделиться готовым видео",0xff14364e,this::shareExport);
+  share=Home.button(c,"Поделиться",0xff14364e,this::shareExport);
   share.setVisibility(GONE);
   LayoutParams shareSpace=new LayoutParams(-1,-2);
   shareSpace.topMargin=Home.px(c,6);
   addView(share,shareSpace);
+  offerVps=resultAction(c,"Отправить на VPS",()->{if(exportToShare!=null&&getContext() instanceof Home h)h.sendVideoResult(exportToShare);});
+  folder=resultAction(c,"Открыть папку",()->{if(getContext() instanceof Home h)h.openExportFolder();});
+  work=resultAction(c,"Продолжить монтаж",()->{if(getContext() instanceof Home h)h.continueMontage();});
   problem=text(c,14,0xffffbdad);
   problem.setVisibility(GONE);
   addView(problem,new LayoutParams(-1,-2));
@@ -102,6 +106,11 @@ final class InlineResultPlayer extends LinearLayout {
   slider.setEnabled(false);
  }
 
+ private Button resultAction(Context c,String label,Runnable call){
+  Button result=Home.button(c,label,Home.CARD,call);result.setVisibility(GONE);
+  LayoutParams lp=new LayoutParams(-1,-2);lp.topMargin=Home.px(c,6);addView(result,lp);return result;
+ }
+ void hidePreview(){collapse();}
  private static TextView text(Context c,int sp,int color){
   TextView t=new TextView(c);t.setTextColor(color);t.setTextSize(sp);
   t.setPadding(0,Home.px(c,5),0,Home.px(c,5));return t;
@@ -111,7 +120,7 @@ final class InlineResultPlayer extends LinearLayout {
  private void show(Uri uri,long length,boolean isExport){
   if(uri==null||!"content".equals(uri.getScheme()))return;
   exportToShare=isExport&&"media".equals(uri.getAuthority())?uri:null;
-  share.setVisibility(exportToShare==null?GONE:VISIBLE);
+  for(Button b:new Button[]{share,offerVps,folder,work})b.setVisibility(exportToShare==null?GONE:VISIBLE);
   boolean same=uri.equals(source);
   if(!same){
    releaseMedia(false);
@@ -196,7 +205,7 @@ final class InlineResultPlayer extends LinearLayout {
    label.setText("Готовый ролик · "+PlaybackClock.duration(duration));
    current.seekTo(Math.min(position,Math.max(0,duration-1)));
    if(wantPlayback){current.start();toggle.setText("Пауза");timer.post(tick);}
-   else toggle.setText("Смотреть");
+   else toggle.setText("Посмотреть");
   });
   current.setOnCompletionListener(mp->{
    if(video!=current)return;
@@ -217,7 +226,7 @@ final class InlineResultPlayer extends LinearLayout {
   timer.removeCallbacks(tick);wantPlayback=false;
   if(!ready){releaseMedia(true);return;}
   if(video!=null&&!finished){video.pause();if(!dragging)showTime(video.getCurrentPosition());}
-  toggle.setText(finished?"Сначала":"Смотреть");
+  toggle.setText(finished?"Сначала":"Посмотреть");
  }
  void releaseMedia(boolean keepPosition){
   timer.removeCallbacks(tick);
@@ -231,7 +240,7 @@ final class InlineResultPlayer extends LinearLayout {
   ready=false;dragging=false;wantPlayback=false;
   frame.setVisibility(GONE);slider.setEnabled(false);
   showTime(position);
-  toggle.setText(finished?"Сначала":"Смотреть");
+  toggle.setText(finished?"Сначала":"Посмотреть");
  }
  @Override protected void onDetachedFromWindow(){releaseMedia(true);super.onDetachedFromWindow();}
 }

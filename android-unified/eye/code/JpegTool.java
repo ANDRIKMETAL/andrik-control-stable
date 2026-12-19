@@ -62,23 +62,28 @@ public final class JpegTool extends Activity {
 
  @Override public void onCreate(Bundle state){
   super.onCreate(state);
-  LinearLayout column=new LinearLayout(this);
-  column.setOrientation(LinearLayout.VERTICAL);
-  column.setBackgroundColor(0xff081923);
-  int pad=(int)(24*getResources().getDisplayMetrics().density+.5f);
-  column.setPadding(pad,pad*2,pad,pad);
-  TextView title=new TextView(this);title.setText("Фото → JPG");title.setTextSize(25);title.setTextColor(0xff82ebec);
-  column.addView(title);
-  status=new TextView(this);status.setTextSize(16);status.setTextColor(0xffeffbff);
-  status.setPadding(0,pad,0,pad);
-  column.addView(status);
-  pick=new Button(this);pick.setText("Выбрать фото с телефона (до 12)");
-  pick.setOnClickListener(v->choose());
-  column.addView(pick,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
-  convert=new Button(this);convert.setText("Создать копии JPG");
-  convert.setOnClickListener(v->{if(running!=null)cancel();else begin();});
-  column.addView(convert,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
-  setContentView(column);
+  android.widget.ScrollView scroll=new android.widget.ScrollView(this);
+  scroll.setFillViewport(true);scroll.setBackground(new android.graphics.drawable.GradientDrawable(
+   android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0xff0a2b3d,Home.PAGE,0xff050e1a}));
+  scroll.setOnApplyWindowInsetsListener((v,insets)->{
+   android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
+   v.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;
+  });
+  LinearLayout column=new LinearLayout(this);column.setOrientation(LinearLayout.VERTICAL);
+  int pad=Home.px(this,16);column.setPadding(pad,pad,pad,pad);
+  TextView brand=new TextView(this);brand.setText("ANDRIK / MOBILE");brand.setTextSize(12);brand.setTextColor(Home.ACCENT);
+  brand.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);brand.setLetterSpacing(.10f);column.addView(brand);
+  TextView title=new TextView(this);title.setText("Фото → JPG");title.setTextSize(20);title.setTextColor(android.graphics.Color.WHITE);
+  title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);title.setAccessibilityHeading(true);
+  title.setPadding(0,pad,0,pad);column.addView(title);
+  status=new TextView(this);status.setTextSize(14);status.setTextColor(Home.SUBTLE);
+  status.setBackground(Home.bg(this,Home.CARD));status.setPadding(pad,pad,pad,pad);column.addView(status);
+  pick=Home.button(this,"Выбрать до 12 фото",Home.CARD,this::choose);
+  convert=Home.button(this,"Создать копии JPG",Home.MAIN_ACTION,()->{if(running!=null)cancel();else begin();});
+  for(Button b:new Button[]{pick,convert,Home.button(this,"Назад",Home.CARD,this::finish)}){
+   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=Home.px(this,8);column.addView(b,lp);
+  }
+  scroll.addView(column);setContentView(scroll);scroll.requestApplyInsets();
   if(state!=null){
    var restored=state.getParcelableArrayList("selected",Uri.class);
    if(restored!=null&&restored.size()<=MAX_BATCH&&restored.stream().allMatch(JpegTool::allowedSource))

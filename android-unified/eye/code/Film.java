@@ -308,9 +308,9 @@ final class Film {
    tr.start(edit,file.getAbsolutePath());tick();
   }catch(Exception e){finish("Экспорт недоступен для этого видео.");}
  }
- record Clip(Uri uri,long startMs,long endMs,int turn,int color,boolean mute){}
+ record Clip(Uri uri,long startMs,long endMs,int turn,int color,boolean mute,int gain){}
  record TimelineExport(TimelinePolicy.Plan plan,int clipCount,boolean replacement,boolean dipToBlack){}
- boolean exportTimeline(List<Clip> sequence,Uri music,int aspect,int quality,boolean crop,boolean dipToBlack){
+ boolean exportTimeline(List<Clip> sequence,Uri music,int aspect,int quality,boolean crop,boolean dipToBlack,int musicGain){
   if(busy){ui.msg("Дождись завершения текущего задания или нажми «Стоп».");return false;}
   if(!ui.powerReady())return false;
   if(sequence==null||sequence.isEmpty()||sequence.size()>TimelinePolicy.MAX_CLIPS){
@@ -347,7 +347,7 @@ final class Film {
     ui.runOnUiThread(()->{
      if(canceled||requested!=ui.generation||!uiAlive()){finish("Монтаж остановлен");return;}
      if(!ui.powerReady()){finish("Экспорт отложен: проверь заряд и температуру телефона.");return;}
-     startTimeline(clips,metas,music,aspect!=MontagePolicy.FIT_SOURCE&&crop,
+     startTimeline(clips,metas,music,aspect!=MontagePolicy.FIT_SOURCE&&crop,musicGain,
       new TimelineExport(plan,clips.size(),replacement,dipToBlack&&clips.size()>1));
     });
    }catch(IOException|IllegalArgumentException e){
@@ -360,7 +360,7 @@ final class Film {
  }
  private static boolean documentUri(Uri uri){return uri!=null&&"content".equals(uri.getScheme());}
  private static long spanUs(Clip c){return (c.endMs()-c.startMs())*1000;}
- private void startTimeline(List<Clip> clips,List<Meta> metas,Uri music,boolean crop,TimelineExport project){
+ private void startTimeline(List<Clip> clips,List<Meta> metas,Uri music,boolean crop,int musicGain,TimelineExport project){
   TimelinePolicy.Plan plan=project.plan();
   file=new File(ui.getCacheDir(),"eye-montage-"+UUID.randomUUID()+".mp4");
   final File job=file;
@@ -389,14 +389,15 @@ final class Film {
     }
     clipStartUs+=spanUs(c);
     items.add(new EditedMediaItem.Builder(source.build()).setRemoveAudio(project.replacement()||c.mute())
-     .setEffects(new Effects(Collections.emptyList(),filters)).build());
+     .setEffects(new Effects(project.replacement()||c.mute()||!m.audio?Collections.emptyList():MontageGain.processors(c.gain()),filters)).build());
    }
    ArrayList<EditedMediaItemSequence> sequences=new ArrayList<>();
    sequences.add(new EditedMediaItemSequence.Builder(items).build());
    if(project.replacement()){
     MediaItem.Builder source=new MediaItem.Builder().setUri(music);
     if(plan.musicEndMs()>0)source.setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setEndPositionMs(plan.musicEndMs()).build());
-    EditedMediaItem soundtrack=new EditedMediaItem.Builder(source.build()).setRemoveVideo(true).build();
+    EditedMediaItem soundtrack=new EditedMediaItem.Builder(source.build()).setRemoveVideo(true)
+     .setEffects(new Effects(MontageGain.processors(musicGain),Collections.emptyList())).build();
     sequences.add(new EditedMediaItemSequence.Builder(soundtrack).setIsLooping(plan.loopMusic()).build());
    }
    Composition composition=new Composition.Builder(sequences)
@@ -417,6 +418,58 @@ final class Film {
     }).build();
    tr.start(composition,job.getAbsolutePath());tick();
   }catch(Exception e){finish("Экспорт недоступен для этого проекта. Исходники не изменены.");}
+ }
+ /** Video Master copies; filters and A/V retiming stay outside the montage workflow. */
+ boolean exportMaster(Uri uri,Meta m,MasterPolicy.Region region,MasterPolicy.Window colorWhen,int look,long shift,boolean hq,java.util.function.Consumer<Uri> completion){
+  if(busy){ui.msg("Дождись завершения текущего задания.");return false;}
+  if(!ui.powerReady())return false;
+  if(m.ms>MasterPolicy.MAX_MS||m.w>4096||m.h>4096){ui.msg("Выбери видео до 10 минут и 4096 пикселей по каждой стороне.");return false;}
+  if(ui.getCacheDir().getUsableSpace()<400_000_000L){ui.msg("Освободи хотя бы 400 МБ.");return false;}
+  long expected=m.ms;
+  ArrayList<EditedMediaItemSequence> sequences=new ArrayList<>();
+  try{
+   if(shift!=0){
+    if(!m.audio){ui.msg("Для сдвига нужна звуковая дорожка.");return false;}
+    MasterPolicy.Tracks tracks=MasterPolicy.sync(m.ms,shift);
+    expected=tracks.video().length();
+    EditedMediaItem video=new EditedMediaItem.Builder(masterItem(uri,tracks.video())).setRemoveAudio(true).build();
+    EditedMediaItem audio=new EditedMediaItem.Builder(masterItem(uri,tracks.audio())).setRemoveVideo(true).build();
+    sequences.add(new EditedMediaItemSequence.Builder(Collections.singletonList(video)).build());
+    sequences.add(new EditedMediaItemSequence.Builder(Collections.singletonList(audio)).build());
+   }else{
+    Effect effect=new MasterEffect(region,colorWhen,look);
+    EditedMediaItem source=new EditedMediaItem.Builder(MediaItem.fromUri(uri))
+     .setEffects(new Effects(Collections.emptyList(),Collections.singletonList(effect))).build();
+    sequences.add(new EditedMediaItemSequence.Builder(Collections.singletonList(source)).build());
+   }
+  }catch(IllegalArgumentException e){ui.msg(e.getMessage());return false;}
+  final long length=expected;
+  file=new File(ui.getCacheDir(),"eye-master-"+UUID.randomUUID()+".mp4");
+  final File job=file;
+  busy=true;canceled=false;committed=false;
+  ui.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+  ui.msg("Video Master · экспорт копии MP4…");progress("Экспорт Video Master");
+  try{
+   Transformer.Builder builder=new Transformer.Builder(ui).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC);
+   if(hq)builder.setEncoderFactory(new DefaultEncoderFactory.Builder(ui)
+    .setRequestedVideoEncoderSettings(new VideoEncoderSettings.Builder().setBitrate(MasterPolicy.hqBitrate(m.w,m.h,m.bitrate)).build()).setEnableFallback(false).build());
+   tr=builder.addListener(new Transformer.Listener(){
+    @Override public void onError(Composition c,ExportResult r,ExportException e){
+     if(file==job&&busy){if(!canceled&&uiAlive())ui.recordTask("Ошибка Video Master");finish(canceled?"Экспорт остановлен":"Отмена экспорта Video Master · "+e.getErrorCodeName()+". Исходник не изменён.");}
+    }
+    @Override public void onCompleted(Composition c,ExportResult r){
+     if(file!=job||!busy)return;
+     tr=null;ui.msg("Проверяю копию Video Master…");progress("Проверка MP4");
+     new Thread(()->publish(m,length,m.w,m.h,m.audio,completion),"eye-master-verify").start();
+    }
+   }).build();
+   tr.start(new Composition.Builder(sequences).setTransmuxVideo(false).setTransmuxAudio(false).build(),job.getAbsolutePath());tick();
+   return true;
+  }catch(Exception e){finish("Video Master не смог открыть этот файл или параметры кодирования.");return false;}
+ }
+ private static MediaItem masterItem(Uri uri,MasterPolicy.Window window){
+  return new MediaItem.Builder().setUri(uri).setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder()
+   .setStartPositionMs(window.start()).setEndPositionMs(window.end()).build()).build();
  }
  void tick(){
   if(tr==null||!busy)return;

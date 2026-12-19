@@ -15,7 +15,7 @@ public final class HomeRoutesTest {
    if(!Home.section(invalid).isEmpty())throw new AssertionError(invalid);
    count++;
   }
-  for(String[] pair:new String[][]{{"studio",""},{"shorts","video-master"},{"video","video-master"},{"ocr","files"},{"capcut","screen"},{"settings","settings"},{"",""},{"remote",""},{"assistant",""},{null,""}}){
+  for(String[] pair:new String[][]{{"studio",""},{"shorts","shorts"},{"video","video-master"},{"ocr","files"},{"capcut","screen"},{"settings","settings"},{"",""},{"remote",""},{"assistant",""},{null,""}}){
    if(!pair[1].equals(Home.destination(pair[0])))throw new AssertionError(pair[0]);
    count++;
   }
