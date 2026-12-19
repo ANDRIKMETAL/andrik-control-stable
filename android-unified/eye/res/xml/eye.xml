@@ -1,0 +1,9 @@
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+android:accessibilityEventTypes="typeWindowStateChanged|typeViewScrolled"
+android:packageNames="com.lemon.lvoverseas,com.andrikmetal.eyelocal"
+android:accessibilityFeedbackType="feedbackGeneric"
+android:notificationTimeout="200"
+android:canRetrieveWindowContent="true"
+android:canTakeScreenshot="true"
+android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"
+android:description="@string/why"/>

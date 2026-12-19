@@ -1,0 +1,24 @@
+pluginManagement {
+ repositories {
+  if (System.getenv('EYE_BUILD_REPO_BASE')) {
+   maven { url System.getenv('EYE_BUILD_REPO_BASE') + '/google'; allowInsecureProtocol = true; content { includeGroupByRegex 'com[.]android.*'; includeGroupByRegex 'androidx.*'; includeGroupByRegex 'com[.]google[.]testing.*'; includeGroupByRegex 'com[.]google[.]ai[.]edge.*' } }
+   maven { url System.getenv('EYE_BUILD_REPO_BASE') + '/central'; allowInsecureProtocol = true }
+  } else {
+   google { content { includeGroupByRegex 'com[.]android.*'; includeGroupByRegex 'androidx.*'; includeGroupByRegex 'com[.]google[.]testing.*'; includeGroupByRegex 'com[.]google[.]ai[.]edge.*' } }
+   mavenCentral()
+   gradlePluginPortal()
+  }
+ }
+}
+dependencyResolutionManagement {
+ repositories {
+  if (System.getenv('EYE_BUILD_REPO_BASE')) {
+   maven { url System.getenv('EYE_BUILD_REPO_BASE') + '/google'; allowInsecureProtocol = true; content { includeGroupByRegex 'com[.]android.*'; includeGroupByRegex 'androidx.*'; includeGroupByRegex 'com[.]google[.]testing.*'; includeGroupByRegex 'com[.]google[.]ai[.]edge.*' } }
+   maven { url System.getenv('EYE_BUILD_REPO_BASE') + '/central'; allowInsecureProtocol = true }
+  } else {
+   google { content { includeGroupByRegex 'com[.]android.*'; includeGroupByRegex 'androidx.*'; includeGroupByRegex 'com[.]google[.]testing.*'; includeGroupByRegex 'com[.]google[.]ai[.]edge.*' } }
+   mavenCentral()
+  }
+ }
+}
+rootProject.name = 'EyeLocal'
