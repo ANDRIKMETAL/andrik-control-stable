@@ -7,7 +7,7 @@ import java.util.HashSet;
 
 public final class Mobile101RoutesTest {
  public static void main(String[] args)throws Exception {
-  for(String panel:new String[]{"montage","video-master","assistant","screen","shorts","sound","files","vps","phone","history","settings",""}){
+  for(String panel:new String[]{"montage","video-master","assistant","screen","media-library","shorts","sound","files","vps","phone","history","settings",""}){
    if(!"".equals(Home.parentOf(panel)))throw new AssertionError(panel);
   }
   if(!"".equals(Home.parentOf("computer")))throw new AssertionError("computer");

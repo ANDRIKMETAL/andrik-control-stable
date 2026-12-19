@@ -36,6 +36,7 @@ final class MontageProject extends LinearLayout {
  private MontageLibrary library;
  private boolean durableReady;
  private final HashSet<String> readable=new HashSet<>(), sessionReadable=new HashSet<>();
+ private final HashSet<Uri> folderGrants=new HashSet<>();
  private static final String STORE_NAME="montage_draft";
  private final ArrayDeque<Bundle> undoStack=new ArrayDeque<>(), redoStack=new ArrayDeque<>();
  private final LruCache<Uri,Bitmap> thumbnails=new LruCache<>(12);
@@ -119,7 +120,7 @@ final class MontageProject extends LinearLayout {
  void cancelImport(){++fileRequest;importing=false;releasePreview();message("");refresh();}
  void addFiles(List<Uri> uris,boolean soundtrack,int generation){
   if(importing||uris.isEmpty()||uris.size()>(soundtrack?1:slots()))return;
-  int ticket=++fileRequest;importing=true;refresh();
+  refreshGrants();int ticket=++fileRequest;importing=true;refresh();
   message(soundtrack?"Проверяю аудиодорожку…":"Читаю параметры видео…");
   new Thread(()->{
    ArrayList<Segment> results=new ArrayList<>();boolean validAudio=false;
@@ -374,14 +375,45 @@ final class MontageProject extends LinearLayout {
  }
  private void retain(Uri uri){
   sessionReadable.add(uri.toString());
+  if(folderReadable(uri))return;
   try{home.getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);readable.add(uri.toString());}
   catch(SecurityException ignored){}
  }
- private boolean available(Uri uri){return readable.contains(uri.toString())||sessionReadable.contains(uri.toString());}
+ private boolean folderReadable(Uri uri){
+  for(Uri root:folderGrants)if(LocalMediaScan.isChild(root,uri))return true;
+  return false;
+ }
+ private boolean available(Uri uri){return readable.contains(uri.toString())||sessionReadable.contains(uri.toString())||folderReadable(uri);}
+ boolean usesFolder(Uri root){
+  if(root==null)return false;
+  for(Segment seg:clips)if(LocalMediaScan.isChild(root,seg.uri))return true;
+  if(LocalMediaScan.isChild(root,music))return true;
+  if(library==null)return !durableReady;
+  try{
+   for(var entry:library.entries()){
+    if(references(root,library.read(entry.id())))return true;
+   }
+   for(Bundle state:undoStack)if(references(root,state))return true;
+   for(Bundle state:redoStack)if(references(root,state))return true;
+   return false;
+  }catch(Exception unsafeToRelease){return true;}
+ }
+ private boolean references(Uri root,Bundle state){
+  for(int i=0;i<Math.min(CAP,state.getInt("count"));i++){
+   Bundle item=state.getBundle("clip."+i);String href=item==null?null:item.getString("uri");
+   if(href!=null&&LocalMediaScan.isChild(root,Uri.parse(href)))return true;
+  }
+  String track=state.getString("music");
+  return track!=null&&LocalMediaScan.isChild(root,Uri.parse(track));
+ }
  private void refreshGrants(){
-  readable.clear();
-  for(android.content.UriPermission permission:home.getContentResolver().getPersistedUriPermissions())
-   if(permission.isReadPermission())readable.add(permission.getUri().toString());
+  readable.clear();folderGrants.clear();
+  for(android.content.UriPermission permission:home.getContentResolver().getPersistedUriPermissions()){
+   if(!permission.isReadPermission())continue;
+   Uri uri=permission.getUri();
+   readable.add(uri.toString());
+   if(LocalMediaScan.localFolder(uri))folderGrants.add(uri);
+  }
  }
  void recheckMedia(){
   HashSet<String> previous=new HashSet<>(readable);
