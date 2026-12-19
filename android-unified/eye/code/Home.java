@@ -90,14 +90,8 @@ public class Home extends Activity {
   if(film.busy||reading||modelBusy()){msg("Сначала заверши обработку.");return;}
   if(powerReady())startActivity(new Intent(this,JpegTool.class));
  }
- void openLegacyPanel(){
-  try{
-   startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("http://127.0.0.1:18790/"))
-    .addCategory(Intent.CATEGORY_BROWSABLE));
-  }catch(ActivityNotFoundException|SecurityException e){
-   msg("Открой Honor90 через Termux:Widget в браузере старой панели.");
-  }
- }
+ VpsPanel vps;
+ TextView connectionBadge;
  private static Path glyph(String shape){
   Path path=new Path();
   String[] words=shape.replaceAll("([MLHVZ])"," $1 ").trim().split(" +");
@@ -146,7 +140,7 @@ public class Home extends Activity {
   list=stats;
   LinearLayout connect=new LinearLayout(this);connect.setGravity(Gravity.CENTER_VERTICAL);
   stats.addView(connect);
-  TextView info=new TextView(this);info.setText("VPS через виджет");info.setTextSize(15);
+  TextView info=new TextView(this);connectionBadge=info;info.setText("VPS отключён");info.setTextSize(15);
   info.setTextColor(0xff84e5ff);info.setTypeface(Typeface.DEFAULT_BOLD);
   connect.addView(info,new LinearLayout.LayoutParams(0,-2,1));
   Button panelLink=button(this,"Открыть  ›",0xff113349,()->showPanel("vps"));
@@ -161,7 +155,7 @@ public class Home extends Activity {
   quick(first,"Shorts","9:16",0xff66deff,0xff0d354b,"M5 2H19V22H5Z M10 8L15 12L10 16Z",()->pick(10,seconds()));
   quick(first,"Звук","В M4A",0xffc7a6ff,0xff2b2046,"M3 10V14 M7 6V18 M12 2V22 M17 7V17 M21 10V14",()->pick(20,30));
   quick(second,"Фото","В JPG",0xff74e5c4,0xff0c3836,"M2 3H22V21H2Z M2 17L9 10L15 16L18 13L22 17 M16 8H17",this::openPhoto);
-  quick(second,"На VPS","Панель",0xffffaa9b,0xff402330,"M3 15V21H21V15 M12 16V3 M5 10L12 3L19 10",()->showPanel("vps"));
+  quick(second,"На VPS","SFTP",0xffffaa9b,0xff402330,"M3 15V21H21V15 M12 16V3 M5 10L12 3L19 10",()->showPanel("vps"));
   hubItem("montage","Монтажный стол","Клипы, кадр и музыка");
   hubItem("video-master","Video Master","Проверка, сцены и просмотр");
   hubItem("assistant","ИИ-помощник","Текст и сценарии");
@@ -419,11 +413,8 @@ public class Home extends Activity {
   add("Найти точные дубли",0xff14364e,this::pickDuplicateFolder);
   add("Папка исходных клипов",0xff14364e,this::latestFolderSettings);
 
-  panel("vps","VPS");
-  line("Связь проверяется в локальной панели Honor90. Само приложение не подключается к серверу.",15,SUBTLE);
-  line("1. Запусти Honor90 в Termux:Widget. Если панель уже работает, переходи дальше.\n\n2. В том же браузере нажми «Проверить VPS». Если видишь ошибку 403, открой страницу из виджета.\n\n3. Выбери «На VPS» и подтверди отправку нужного файла из OUTPUT. Ролики из Movies/ANDRIK туда автоматически не копируются.",15,Color.WHITE);
-  add("Открыть локальную панель",MAIN_ACTION,this::openLegacyPanel);
-  line("Адрес на телефоне · 127.0.0.1:18790",13,SUBTLE);
+  panel("vps","VPS · SFTP");
+  vps=new VpsPanel(this,connectionBadge);
   panel("computer","Управление компьютером");
   line("Недоступно. У этой сборки нет подключения к компьютеру, удалённого рабочего стола или запуска команд на другом устройстве.",15,0xffbed9ee);
 
@@ -442,7 +433,7 @@ public class Home extends Activity {
   });
   add("Папка исходных клипов",0xff14364e,this::latestFolderSettings);
   add("Разрешённые приложения",0xff14364e,this::permissions);
-  add("VPS · через виджет",CARD,()->showPanel("vps"));
+  add("VPS · подключение",CARD,()->showPanel("vps"));
   add("Управление компьютером · недоступно",CARD,()->showPanel("computer"));
   list=body;
   monitor.post(checkPower);
@@ -484,7 +475,7 @@ public class Home extends Activity {
  }
  void msg(String s){if(status!=null&&!isDestroyed()){status.setText(s);status.post(()->status.requestRectangleOnScreen(new Rect(0,0,status.getWidth(),Math.min(status.getHeight(),px(this,96)))));}}
  int generation;
- void stopAll(){if(montage!=null)montage.cancelImport();if(resultPlayer!=null)resultPlayer.releaseMedia(true);generation++;inventoryPickerGeneration=-1;if(inventoryCancel!=null)inventoryCancel.cancel();latestAfterFolder=0;latestRepairAfterFolder=false;if(latestCancel!=null)latestCancel.cancel();if(playerDialog!=null)playerDialog.dismiss();if(localModel!=null)localModel.cancel();if(Eye.current!=null)Eye.current.stopEye();if(mic!=null){mic.cancel();mic.destroy();mic=null;}film.stop();recordTask("Остановлено владельцем");msg("Стоп · режим управления выключен");}
+ void stopAll(){if(vps!=null)vps.stop("Остановлено.");if(montage!=null)montage.cancelImport();if(resultPlayer!=null)resultPlayer.releaseMedia(true);generation++;inventoryPickerGeneration=-1;if(inventoryCancel!=null)inventoryCancel.cancel();latestAfterFolder=0;latestRepairAfterFolder=false;if(latestCancel!=null)latestCancel.cancel();if(playerDialog!=null)playerDialog.dismiss();if(localModel!=null)localModel.cancel();if(Eye.current!=null)Eye.current.stopEye();if(mic!=null){mic.cancel();mic.destroy();mic=null;}film.stop();recordTask("Остановлено владельцем");msg("Стоп · режим управления выключен");}
  void selfTest(){
   if(film.busy||reading||modelBusy()||!powerReady())return;
   int token=generation;reading=true;msg("Проверяю команды, OCR и короткий ролик…");
@@ -542,7 +533,7 @@ public class Home extends Activity {
    "\nУправление экраном: "+(Eye.current==null?"выключено":"служба подключена; тест отдельно")+
    "\nCapCut: "+(cap?(Eye.isCapCutAllowed(this)?"приложение найдено, разрешено":"приложение найдено, выключено"):"приложение не найдено")+
    "\nПапка исходников: "+(clipFolder()==null?"не выбрана":"локальное чтение разрешено")+
-   "\nVPS и компьютер: проверка не выполнялась.";
+   "\n"+connectionBadge.getText()+" · ПК недоступен.";
  }
  boolean isLauncher(Intent in){return in!=null&&Intent.ACTION_MAIN.equals(in.getAction())&&in.hasCategory(Intent.CATEGORY_LAUNCHER);}
  void firstRun(){ guideStep(0); }
@@ -841,6 +832,7 @@ public class Home extends Activity {
  }
  @Override protected void onActivityResult(int n,int result,Intent data){
   super.onActivityResult(n,result,data);
+  if(n==VpsPanel.KEY||n==VpsPanel.SEND){if(vps!=null)vps.result(n,result,data);return;}
   if(n==PICK_MONTAGE||n==PICK_MONTAGE_MUSIC){
    int token=montagePickerGeneration;montagePickerGeneration=-1;
    if(token!=generation||result!=RESULT_OK||data==null||isFinishing()||isDestroyed()||montage==null)return;
@@ -1034,5 +1026,5 @@ public class Home extends Activity {
  }
  @Override protected void onPause(){if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(true);super.onPause();}
  protected void onStop(){if(playerDialog!=null)playerDialog.dismiss();super.onStop();if(localModel!=null)localModel.cancel();}
- protected void onDestroy(){activePanel="";syncPanelBack();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(false);if(inventoryCancel!=null)inventoryCancel.cancel();if(latestCancel!=null)latestCancel.cancel();if(localModel!=null)localModel.close();monitor.removeCallbacks(checkPower);film.stop();if(mic!=null)mic.destroy();super.onDestroy();}
+ protected void onDestroy(){if(vps!=null)vps.stop("Остановлено.");activePanel="";syncPanelBack();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(false);if(inventoryCancel!=null)inventoryCancel.cancel();if(latestCancel!=null)latestCancel.cancel();if(localModel!=null)localModel.close();monitor.removeCallbacks(checkPower);film.stop();if(mic!=null)mic.destroy();super.onDestroy();}
 }
