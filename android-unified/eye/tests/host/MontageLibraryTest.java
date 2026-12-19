@@ -49,14 +49,17 @@ public final class MontageLibraryTest {
   download.getBundle("clip.0").putString("uri",downloadUri);
   download.getBundle("clip.0").putString("vpsName",downloadName);
   download.putInt("musicDelay",1340);
+  download.putInt("originalGain",62);download.putBoolean("mixOriginal",true);
   withDownload.flush(download);
   MontageLibrary fresh=new MontageLibrary(files.prefs);
   check(clipsAt(fresh,id).equals(downloadUri));
   check(fresh.read(id).getInt("musicDelay")==1340);
+  check(fresh.read(id).getInt("originalGain")==62&&Boolean.TRUE.equals(fresh.read(id).get("mixOriginal")));
   check(fresh.read(id).getBundle("clip.0").getString("vpsName").equals(downloadName));
   String duplicated=fresh.duplicate(id,"Из VPS").id();
   check(fresh.read(duplicated).getBundle("clip.0").getString("vpsName").equals(downloadName));
   check(fresh.read(duplicated).getInt("musicDelay")==1340);
+  check(fresh.read(duplicated).getInt("originalGain")==62&&Boolean.TRUE.equals(fresh.read(duplicated).get("mixOriginal")));
   // Migration leaves the original bytes intact; malformed legacy must never become a blank project.
   Fake migrate=new Fake();
   String bytes=MontageDraft.encode(state("legacy",931L));

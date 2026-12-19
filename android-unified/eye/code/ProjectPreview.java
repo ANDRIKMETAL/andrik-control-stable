@@ -35,7 +35,8 @@ final class ProjectPreview {
  private final List<Film.Clip> clips;
  private final List<Long> marks;
  private final Uri music;
- private final int aspect,musicGain;
+ private final int aspect,musicGain,originalGain;
+ private final boolean mixOriginal;
  private final long musicDelay;
  private long effectiveDelay;
  private java.io.File silence;
@@ -64,9 +65,9 @@ final class ProjectPreview {
    timer.postDelayed(this,125);
   }
  };
- ProjectPreview(Home home,List<Film.Clip> clips,Uri music,int aspect,boolean crop,boolean dip,int musicGain,long musicDelay,List<Long> marks){
+ ProjectPreview(Home home,List<Film.Clip> clips,Uri music,int aspect,boolean crop,boolean dip,int musicGain,long musicDelay,boolean mixOriginal,int originalGain,List<Long> marks){
   this.home=home;this.clips=List.copyOf(clips);this.music=music;this.aspect=aspect;
-  this.crop=crop;this.dip=dip;this.musicGain=musicGain;this.musicDelay=musicDelay;this.marks=List.copyOf(marks);
+  this.crop=crop;this.dip=dip;this.musicGain=musicGain;this.musicDelay=musicDelay;this.mixOriginal=mixOriginal;this.originalGain=originalGain;this.marks=List.copyOf(marks);
   audio=home.getSystemService(AudioManager.class);
   focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
    .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
@@ -77,7 +78,7 @@ final class ProjectPreview {
   busy=new ProgressBar(home,null,android.R.attr.progressBarStyleHorizontal);
   busy.setIndeterminate(true);busy.setContentDescription("Подготовка предпросмотра");body.addView(busy,new LinearLayout.LayoutParams(-1,px(8)));
   clock=text("");
-  strip=new Strip(home);body.addView(strip,new LinearLayout.LayoutParams(-1,px(44)));strip.setVisibility(View.GONE);
+  strip=new Strip(home);body.addView(strip,new LinearLayout.LayoutParams(-1,px(57)));strip.setVisibility(View.GONE);
   seek=new SeekBar(home);seek.setContentDescription("Общая шкала времени проекта");seek.setMinimumHeight(px(48));body.addView(seek);seek.setEnabled(false);
   seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
    @Override public void onStartTrackingTouch(SeekBar bar){moving=true;pause();}
@@ -138,6 +139,9 @@ final class ProjectPreview {
   long delay=music==null?0:TimelineDragPolicy.offset(plan.durationMs(),musicDelay);
   if(delay==0&&plan.loopMusic()&&!ProjectPreviewPolicy.audioLoopAllowed(plan.durationMs(),musicUs))
    throw new IllegalArgumentException("Музыка слишком короткая для предпросмотра этого проекта. Выбери трек подлиннее.");
+  int peak=0;
+  for(int i=0;i<clips.size();i++)if(metas.get(i).audio&&!clips.get(i).mute())peak=Math.max(peak,clips.get(i).gain());
+  TimelineMixPolicy.Plan mix=TimelineMixPolicy.plan(music!=null,mixOriginal,peak,originalGain,musicGain);
   ArrayList<EditedMediaItem> video=new ArrayList<>();
   for(int i=0;i<clips.size();i++){
    Film.Clip c=clips.get(i); Film.Meta m=metas.get(i);
@@ -150,23 +154,23 @@ final class ProjectPreview {
    if(c.color()==2)filters.add(new Contrast(.12f));
    filters.add(Presentation.createForWidthAndHeight(plan.width(),plan.height(),
     aspect!=MontagePolicy.FIT_SOURCE&&crop?Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP:Presentation.LAYOUT_SCALE_TO_FIT));
-   boolean muted=music!=null||c.mute();
+   boolean muted=!mix.keepClips()||c.mute();
    video.add(new EditedMediaItem.Builder(item.build()).setDurationUs(Math.multiplyExact(m.ms,1000L)).setRemoveAudio(muted)
-    .setEffects(new Effects(muted||!m.audio?List.of():MontageGain.processors(c.gain()),filters)).build());
+    .setEffects(new Effects(muted||!m.audio?List.of():MontageGain.processors(mix.clip(c.gain())),filters)).build());
   }
   List<EditedMediaItemSequence> sequences=new ArrayList<>();
   sequences.add(new EditedMediaItemSequence.Builder(video).build());
   if(delay>0){
    java.io.File gap=PreviewSilence.create(app.getCacheDir(),delay,audioSource.rate(),audioSource.channels());
    try{
-    sequences.add(TimelineAudio.delayed(music,musicUs,plan.durationMs(),delay,musicGain,Uri.fromFile(gap)));
+    sequences.add(TimelineAudio.delayed(music,musicUs,plan.durationMs(),delay,mix.musicGain(),Uri.fromFile(gap)));
     return new CompositionInfo(new Composition.Builder(sequences).build(),ProjectPreviewPolicy.cuts(durations),plan.width(),plan.height(),delay,gap);
    }catch(RuntimeException|LinkageError bad){gap.delete();throw bad;}
   }else if(music!=null){
    MediaItem.Builder source=new MediaItem.Builder().setUri(music);
    if(plan.musicEndMs()>0)source.setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setEndPositionMs(plan.musicEndMs()).build());
    EditedMediaItem sound=new EditedMediaItem.Builder(source.build()).setDurationUs(musicUs).setRemoveVideo(true)
-    .setEffects(new Effects(MontageGain.processors(musicGain),List.of())).build();
+    .setEffects(new Effects(MontageGain.processors(mix.musicGain()),List.of())).build();
    sequences.add(new EditedMediaItemSequence.Builder(List.of(sound)).setIsLooping(plan.loopMusic()).build());
   }
   return new CompositionInfo(new Composition.Builder(sequences).build(),ProjectPreviewPolicy.cuts(durations),plan.width(),plan.height(),0,null);
@@ -189,7 +193,7 @@ final class ProjectPreview {
      if(player!=candidate||closed.get())return;
      if(state==Player.STATE_READY){
       busy.setVisibility(View.GONE);strip.setVisibility(View.VISIBLE);controls(true);
-      label.setText((music==null?"Звук клипов":"Музыка проекта")+(dip?" · Затемнения видны только в экспорте.":""));
+      label.setText((music==null?"Звук клипов":mixOriginal?"Звук клипов + музыка":"Музыка проекта")+(dip?" · Затемнения видны только в экспорте.":""));
      }else if(state==Player.STATE_ENDED){pause();controls(true);}
      render();
     }
@@ -271,9 +275,12 @@ final class ProjectPreview {
     p.setColor(i%2==0?0xff285d77:0xff276a66);c.drawRect(x(cuts.get(i-1)),px(5),x(cuts.get(i))-1,px(24),p);
    }
    if(music!=null){p.setColor(0xff4c3a74);if(effectiveDelay<view.end())c.drawRect(Math.max(px(16),x(effectiveDelay)),px(27),getWidth()-px(16),px(39),p);}
+   if(music==null||mixOriginal){
+    p.setColor(0xff377375);c.drawRect(px(16),px(42),getWidth()-px(16),px(53),p);
+   }
    p.setColor(0xfff9bf79);p.setStrokeWidth(px(2));
    for(long mark:marks)if(mark>=view.start()&&mark<=view.end())c.drawLine(x(mark),px(1),x(mark),px(13),p);
-   p.setColor(0xffe6ffff);c.drawLine(x(position),0,x(position),px(42),p);
+   p.setColor(0xffe6ffff);c.drawLine(x(position),0,x(position),px(57),p);
    c.restore();
   }
  }

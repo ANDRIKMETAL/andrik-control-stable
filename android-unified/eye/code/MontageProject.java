@@ -27,7 +27,8 @@ final class MontageProject extends LinearLayout {
  private int selected=-1, fileRequest;
  private boolean importing;
  private Uri music;
- private int musicGain=100;
+ private int musicGain=100,originalGain=100;
+ private boolean mixOriginal;
  private long musicDelay;
  private boolean shiftingMusic;
  private final AudioShiftBar musicShift;
@@ -62,6 +63,8 @@ final class MontageProject extends LinearLayout {
  private final Button export, add, undo, redo, projects,previewProject;
  private ProjectPreview wholePreview;
  private final LinearLayout musicVolume;
+ private final Button mixMode;
+ private final TextView mixLevels;
  private VideoView video;
  private final Handler timer=new Handler(Looper.getMainLooper());
  private final Runnable tick=new Runnable() {
@@ -148,8 +151,13 @@ final class MontageProject extends LinearLayout {
   row(this,"Выбрать музыку",()->home.pickMontage(true),"Убрать музыку",()->{
    if(music!=null){checkpoint();resetAccents();music=null;musicDelay=0;updateMusic();rebuildEdit();persist();}
   });
+  mixMode=addButton(this,"Смешать музыку со звуком клипов",Home.CARD,()->{
+   if(music==null||importing||home.film.busy)return;
+   checkpoint();mixOriginal=!mixOriginal;updateMusic();rebuildEdit();refresh();persist();
+  });
   musicVolume=new LinearLayout(home);musicVolume.setOrientation(VERTICAL);addView(musicVolume);
   musicStatus=label(this,"",14,Home.SUBTLE);
+  mixLevels=label(this,"",14,Home.SUBTLE);
   export=addButton(this,"Сохранить видео в MP4",Home.MAIN_ACTION,this::export);
   notice=label(this,"",14,0xffffd6aa);notice.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
   watch(quality,i->persist());watch(framing,i->persist());watch(transition,i->persist());
@@ -224,6 +232,7 @@ final class MontageProject extends LinearLayout {
   export.setAlpha(export.isEnabled()?1f:.55f);
   add.setEnabled(!full()&&!importing);add.setAlpha(add.isEnabled()?1f:.60f);
   refreshAccents(valid?total:0);
+  refreshMixLevels();
   refreshShift(valid?total:0);
   if(total>600_000)time.append(" · максимум 10 мин");
   undo.setEnabled(!undoStack.isEmpty()&&!importing);undo.setAlpha(undo.isEnabled()?1f:.55f);
@@ -352,8 +361,8 @@ final class MontageProject extends LinearLayout {
   CheckBox muted=new CheckBox(home);muted.setText(seg.audio?"Убрать звук этого клипа":"В клипе нет звука");
   muted.setChecked(seg.mute);muted.setEnabled(seg.audio);muted.setMinHeight(px(48));edit.addView(muted);
   muted.setOnCheckedChangeListener((w,set)->{checkpoint();seg.mute=set;persist();rebuildEdit();});
-  if(seg.audio&&!seg.mute&&music==null)
-   volume(edit,"Громкость клипа",seg.gain,i->{checkpoint();seg.gain=i;persist();});
+  if(seg.audio&&!seg.mute&&(music==null||mixOriginal))
+   volume(edit,"Громкость клипа",seg.gain,i->{checkpoint();seg.gain=i;refreshMixLevels();persist();});
   row(edit,"← Раньше",()->move(-1),"Позже →",()->move(1));
   addButton(edit,"Убрать только из проекта",Home.CARD,()->{
    checkpoint();clips.remove(selected);select(Math.min(selected,clips.size()-1));persist();
@@ -459,11 +468,28 @@ final class MontageProject extends LinearLayout {
   checkpoint();ArrayList<Long> updated=new ArrayList<>(accents);updated.remove(Long.valueOf(selectedAccent));
   accents=List.copyOf(updated);selectedAccent=-1;refresh();persist();
  }
+ private TimelineMixPolicy.Plan mixPlan(){
+  int peak=0;for(Segment clip:clips)if(clip.audio&&!clip.mute)peak=Math.max(peak,clip.gain);
+  return TimelineMixPolicy.plan(music!=null,mixOriginal,peak,originalGain,musicGain);
+ }
+ private void refreshMixLevels(){
+  if(music==null||!mixOriginal){mixLevels.setVisibility(GONE);return;}
+  TimelineMixPolicy.Plan mix=mixPlan();
+  mixLevels.setVisibility(mix.denominator()>100?VISIBLE:GONE);
+  if(mix.denominator()>100)mixLevels.setText("Обе дорожки немного приглушены: баланс сохранён, пиковый уровень ниже.");
+ }
  void updateMusic(){
-  musicStatus.setText(music==null?"Звук клипов сохранится, если не выключен в настройках клипа.":!available(music)?"Файл музыки недоступен. Выбери его заново или убери музыку из этого проекта.":"Музыка заменяет звук клипов. Длинная дорожка обрежется, короткая повторится.");
+  mixMode.setVisibility(music==null?GONE:VISIBLE);
+  mixMode.setText(mixOriginal?"Режим: музыка + звук клипов":"Режим: только музыка");
+  mixMode.setContentDescription(mixOriginal?"Музыка и звук клипов. Нажми, чтобы оставить только музыку":"Только музыка. Нажми, чтобы добавить звук клипов");
+  musicStatus.setText(music==null?"Слышен звук клипов, если он не выключен.":
+   !available(music)?"Файл музыки недоступен. Выбери его заново или убери музыку из проекта.":
+   mixOriginal?"Музыка играет поверх оригинала. Её сдвиг не меняет звук клипов.":"Музыка заменяет звук клипов.");
   refreshAccents(projectLength());
-  musicVolume.removeAllViews();musicVolume.setVisibility(music==null?GONE:VISIBLE);
-  if(music!=null)volume(musicVolume,"Громкость музыки",musicGain,i->{checkpoint();musicGain=i;persist();});
+  musicVolume.removeAllViews();musicVolume.setVisibility(VISIBLE);
+  if(music==null||mixOriginal)volume(musicVolume,"Общая громкость звука клипов",originalGain,i->{checkpoint();originalGain=i;refreshMixLevels();persist();});
+  if(music!=null)volume(musicVolume,"Громкость музыки",musicGain,i->{checkpoint();musicGain=i;refreshMixLevels();persist();});
+  refreshMixLevels();
  }
  private void export(){
   if(home.film.busy||home.reading||home.modelBusy()){message("Сначала заверши обработку.");return;}
@@ -476,7 +502,7 @@ final class MontageProject extends LinearLayout {
   releasePreview();
   cancelAccents();
   boolean started=home.film.exportTimeline(List.copyOf(req),music,aspect.getSelectedItemPosition(),
-   quality.getSelectedItemPosition()==0?1080:720,framing.getSelectedItemPosition()==1,transition.getSelectedItemPosition()==1,musicGain,musicDelay);
+   quality.getSelectedItemPosition()==0?1080:720,framing.getSelectedItemPosition()==1,transition.getSelectedItemPosition()==1,musicGain,musicDelay,mixOriginal,originalGain);
   if(started){message("");persist();}
   else message("Экспорт не начался. Причина показана в строке состояния.");
  }
@@ -564,7 +590,7 @@ final class MontageProject extends LinearLayout {
   cancelAccents();releasePreview();
   if(home.resultPlayer!=null)home.resultPlayer.hidePreview();
   wholePreview=new ProjectPreview(home,sequence,music,aspect.getSelectedItemPosition(),
-   framing.getSelectedItemPosition()==1,transition.getSelectedItemPosition()==1,musicGain,musicDelay,accents);
+   framing.getSelectedItemPosition()==1,transition.getSelectedItemPosition()==1,musicGain,musicDelay,mixOriginal,originalGain,accents);
   wholePreview.show();
  }
  private void preview(Segment seg){
@@ -596,7 +622,7 @@ final class MontageProject extends LinearLayout {
   chosen.setOnPreparedListener(mp->{
    if(chosen!=video)return;
    previewReady=true;sourceSeek.setEnabled(true);playToggle.setEnabled(true);
-   float gain=seg.mute||music!=null?0f:seg.gain*.01f;mp.setVolume(gain,gain);
+   float gain=seg.mute?0f:mixPlan().clip(seg.gain)*.01f;mp.setVolume(gain,gain);
    setPlayhead(Math.max(begin,Math.min(end,playhead)));
    chosen.seekTo((int)Math.min(Integer.MAX_VALUE,playhead));
    previewClock.setVisibility(VISIBLE);timer.post(tick);
@@ -814,6 +840,7 @@ final class MontageProject extends LinearLayout {
   state.putInt("aspect",aspect.getSelectedItemPosition());state.putInt("quality",quality.getSelectedItemPosition());
   state.putInt("framing",framing.getSelectedItemPosition());state.putInt("transition",transition.getSelectedItemPosition());
   state.putInt("musicGain",musicGain);state.putInt("musicDelay",(int)musicDelay);
+  state.putInt("originalGain",originalGain);state.putBoolean("mixOriginal",mixOriginal);
   if(music!=null){
    state.putString("music",music.toString());state.putString("accents",AccentPolicy.encode(accents));
    state.putInt("accentCoverage",(int)accentCoverage);
@@ -841,7 +868,8 @@ final class MontageProject extends LinearLayout {
   selected=clips.isEmpty()?-1:Math.max(0,Math.min(state.getInt("selected",0),clips.size()-1));
   aspect.setSelection(Math.max(0,Math.min(3,state.getInt("aspect"))));quality.setSelection(Math.max(0,Math.min(1,state.getInt("quality"))));
   framing.setSelection(Math.max(0,Math.min(1,state.getInt("framing"))));transition.setSelection(Math.max(0,Math.min(1,state.getInt("transition"))));
-  musicGain=Math.max(0,Math.min(100,state.getInt("musicGain",100)));
+  musicGain=TimelineMixPolicy.percent(state.getInt("musicGain",100));
+  originalGain=TimelineMixPolicy.percent(state.getInt("originalGain",100));mixOriginal=state.getBoolean("mixOriginal",false);
   String savedMusic=state.getString("music");if(savedMusic!=null){Uri uri=Uri.parse(savedMusic);if(ContentResolver.SCHEME_CONTENT.equals(uri.getScheme()))music=uri;}
   if(music!=null){
    musicDelay=Math.max(0,Math.min(MontagePolicy.MAX_MS,state.getInt("musicDelay")));

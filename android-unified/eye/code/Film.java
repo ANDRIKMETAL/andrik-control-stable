@@ -314,7 +314,7 @@ final class Film {
  }
  record Clip(Uri uri,long startMs,long endMs,int turn,int color,boolean mute,int gain){}
  record TimelineExport(TimelinePolicy.Plan plan,int clipCount,boolean replacement,boolean dipToBlack){}
- boolean exportTimeline(List<Clip> sequence,Uri music,int aspect,int quality,boolean crop,boolean dipToBlack,int musicGain,long musicDelay){
+ boolean exportTimeline(List<Clip> sequence,Uri music,int aspect,int quality,boolean crop,boolean dipToBlack,int musicGain,long musicDelay,boolean mixOriginal,int originalGain){
   if(busy){ui.msg("Дождись завершения текущего задания или нажми «Стоп».");return false;}
   if(!ui.powerReady())return false;
   if(sequence==null||sequence.isEmpty()||sequence.size()>TimelinePolicy.MAX_CLIPS){
@@ -339,23 +339,32 @@ final class Film {
      metas.add(m);
      edits.add(new TimelinePolicy.Input(m.ms,c.startMs(),c.endMs(),m.w,m.h,c.turn(),c.color(),m.audio&&!c.mute()));
     }
-    boolean replacement=music!=null;
+    boolean hasMusic=music!=null;
+    boolean keepOriginal=!hasMusic||mixOriginal;
     long musicUs=0;
-    if(replacement){
+    if(hasMusic){
      final AudioMetadata track;
      try{track=AudioMetadata.read(ui,music);}catch(Exception e){throw new IOException("Не удалось прочитать выбранную музыку.");}
-     if(track.audioTracks()!=1||!track.sample())throw new IOException("Для замены звука нужен файл с одной читаемой аудиодорожкой.");
+     if(track.audioTracks()!=1||!track.sample())throw new IOException("Выбери музыку с одной читаемой аудиодорожкой.");
      musicUs=track.lengthUs();
     }
-    TimelinePolicy.Plan plan=TimelinePolicy.plan(edits,aspect,quality,replacement,musicUs);
-    long delay=replacement?TimelineDragPolicy.offset(plan.durationMs(),musicDelay):0;
+    TimelinePolicy.Plan plan=TimelinePolicy.plan(edits,aspect,quality,hasMusic,musicUs);
+    long delay=hasMusic?TimelineDragPolicy.offset(plan.durationMs(),musicDelay):0;
     long sourceMusicUs=musicUs;
+    int peak=0;boolean someOriginal=false,allOriginal=true;
+    for(int i=0;i<clips.size();i++){
+     boolean present=keepOriginal&&metas.get(i).audio&&!clips.get(i).mute();
+     someOriginal|=present;allOriginal&=present;
+     if(present)peak=Math.max(peak,clips.get(i).gain());
+    }
+    boolean fillOriginalGaps=someOriginal&&!allOriginal;
+    TimelineMixPolicy.Plan mix=TimelineMixPolicy.plan(hasMusic,mixOriginal,peak,originalGain,musicGain);
     if(delay>0)TimelineDragPolicy.musicPieces(plan.durationMs(),delay,musicUs);
     ui.runOnUiThread(()->{
      if(canceled||requested!=ui.generation||!uiAlive()){finish("Монтаж остановлен");return;}
      if(!ui.powerReady()){finish("Экспорт отложен: проверь заряд и температуру телефона.");return;}
-     startTimeline(clips,metas,music,aspect!=MontagePolicy.FIT_SOURCE&&crop,musicGain,delay,sourceMusicUs,
-      new TimelineExport(plan,clips.size(),replacement,dipToBlack&&clips.size()>1));
+     startTimeline(clips,metas,music,aspect!=MontagePolicy.FIT_SOURCE&&crop,mix,fillOriginalGaps,delay,sourceMusicUs,
+      new TimelineExport(plan,clips.size(),hasMusic,dipToBlack&&clips.size()>1));
     });
    }catch(IOException|IllegalArgumentException e){
     ui.runOnUiThread(()->finish(canceled?"Монтаж остановлен":e.getMessage()));
@@ -367,7 +376,7 @@ final class Film {
  }
  private static boolean documentUri(Uri uri){return uri!=null&&"content".equals(uri.getScheme());}
  private static long spanUs(Clip c){return (c.endMs()-c.startMs())*1000;}
- private void startTimeline(List<Clip> clips,List<Meta> metas,Uri music,boolean crop,int musicGain,long delay,long musicUs,TimelineExport project){
+ private void startTimeline(List<Clip> clips,List<Meta> metas,Uri music,boolean crop,TimelineMixPolicy.Plan mix,boolean fillOriginalGaps,long delay,long musicUs,TimelineExport project){
   TimelinePolicy.Plan plan=project.plan();
   file=new File(ui.getCacheDir(),"eye-montage-"+UUID.randomUUID()+".mp4");
   final File job=file;
@@ -395,22 +404,23 @@ final class Film {
      filters.add(new DipToBlack(clipStartUs,spanUs(c),fadeIn,fadeOut));
     }
     clipStartUs+=spanUs(c);
-    items.add(new EditedMediaItem.Builder(source.build()).setRemoveAudio(project.replacement()||c.mute())
-     .setEffects(new Effects(project.replacement()||c.mute()||!m.audio?Collections.emptyList():MontageGain.processors(c.gain()),filters)).build());
+    boolean removeAudio=!mix.keepClips()||c.mute();
+    items.add(new EditedMediaItem.Builder(source.build()).setRemoveAudio(removeAudio)
+     .setEffects(new Effects(removeAudio||!m.audio?Collections.emptyList():MontageGain.processors(mix.clip(c.gain())),filters)).build());
    }
    ArrayList<EditedMediaItemSequence> sequences=new ArrayList<>();
    sequences.add(new EditedMediaItemSequence.Builder(items).build());
    if(delay>0){
-    sequences.add(TimelineAudio.delayed(music,musicUs,plan.durationMs(),delay,musicGain,null));
+    sequences.add(TimelineAudio.delayed(music,musicUs,plan.durationMs(),delay,mix.musicGain(),null));
    }else if(project.replacement()){
     MediaItem.Builder source=new MediaItem.Builder().setUri(music);
     if(plan.musicEndMs()>0)source.setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setEndPositionMs(plan.musicEndMs()).build());
     EditedMediaItem soundtrack=new EditedMediaItem.Builder(source.build()).setRemoveVideo(true)
-     .setEffects(new Effects(MontageGain.processors(musicGain),Collections.emptyList())).build();
+     .setEffects(new Effects(MontageGain.processors(mix.musicGain()),Collections.emptyList())).build();
     sequences.add(new EditedMediaItemSequence.Builder(soundtrack).setIsLooping(plan.loopMusic()).build());
    }
    Composition composition=new Composition.Builder(sequences)
-    .setTransmuxAudio(false).setTransmuxVideo(false).experimentalSetForceAudioTrack(plan.fillAudioGaps()||delay>0).build();
+    .setTransmuxAudio(false).setTransmuxVideo(false).experimentalSetForceAudioTrack(plan.fillAudioGaps()||fillOriginalGaps||delay>0).build();
    tr=new Transformer.Builder(ui).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
     .addListener(new Transformer.Listener(){
      @Override public void onError(Composition c,ExportResult r,ExportException e){
