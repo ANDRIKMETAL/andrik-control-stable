@@ -36,6 +36,9 @@ final class ProjectPreview {
  private final List<Long> marks;
  private final Uri music;
  private final int aspect,musicGain;
+ private final long musicDelay;
+ private long effectiveDelay;
+ private java.io.File silence;
  private final boolean crop,dip;
  private final AtomicBoolean closed=new AtomicBoolean();
  private final Handler timer=new Handler(Looper.getMainLooper());
@@ -61,9 +64,9 @@ final class ProjectPreview {
    timer.postDelayed(this,125);
   }
  };
- ProjectPreview(Home home,List<Film.Clip> clips,Uri music,int aspect,boolean crop,boolean dip,int musicGain,List<Long> marks){
+ ProjectPreview(Home home,List<Film.Clip> clips,Uri music,int aspect,boolean crop,boolean dip,int musicGain,long musicDelay,List<Long> marks){
   this.home=home;this.clips=List.copyOf(clips);this.music=music;this.aspect=aspect;
-  this.crop=crop;this.dip=dip;this.musicGain=musicGain;this.marks=List.copyOf(marks);
+  this.crop=crop;this.dip=dip;this.musicGain=musicGain;this.musicDelay=musicDelay;this.marks=List.copyOf(marks);
   audio=home.getSystemService(AudioManager.class);
   focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
    .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
@@ -105,7 +108,7 @@ final class ProjectPreview {
   new Thread(()->{
    try{
     CompositionInfo info=inspect();
-    home.runOnUiThread(()->{if(!closed.get())prepare(info);});
+    home.runOnUiThread(()->{if(!closed.get())prepare(info);else if(info.silence()!=null)info.silence().delete();});
    }catch(Exception|LinkageError bad){
     String error=bad instanceof IllegalArgumentException&&bad.getMessage()!=null?bad.getMessage():"Не удалось открыть клип или музыку. Проверь доступ к исходникам.";
     home.runOnUiThread(()->{if(!closed.get())fail(error);});
@@ -113,7 +116,7 @@ final class ProjectPreview {
   },"andrik-project-preview").start();
  }
  void dismiss(){if(dialog!=null)dialog.dismiss();release();}
- private record CompositionInfo(Composition value,List<Long> cuts,int width,int height){}
+ private record CompositionInfo(Composition value,List<Long> cuts,int width,int height,long delay,java.io.File silence){}
  private CompositionInfo inspect()throws Exception{
   Context app=home.getApplicationContext();
   List<Film.Meta> metas=new ArrayList<>();
@@ -124,15 +127,16 @@ final class ProjectPreview {
    Film.Meta m=new Film.Meta(app,clip.uri());metas.add(m);durations.add(clip.endMs()-clip.startMs());
    input.add(new TimelinePolicy.Input(m.ms,clip.startMs(),clip.endMs(),m.w,m.h,clip.turn(),clip.color(),m.audio&&!clip.mute()));
   }
-  long musicUs=0;
+  long musicUs=0;AudioMetadata audioSource=null;
   if(music!=null){
    if(closed.get()||!"content".equals(music.getScheme()))throw new java.io.IOException();
    AudioMetadata a=AudioMetadata.read(app,music);
    if(a.audioTracks()!=1||!a.sample())throw new IllegalArgumentException("Выбери музыку с одной читаемой аудиодорожкой.");
-   musicUs=a.lengthUs();
+   musicUs=a.lengthUs();audioSource=a;
   }
   TimelinePolicy.Plan plan=TimelinePolicy.plan(input,aspect,720,music!=null,musicUs);
-  if(plan.loopMusic()&&!ProjectPreviewPolicy.audioLoopAllowed(plan.durationMs(),musicUs))
+  long delay=music==null?0:TimelineDragPolicy.offset(plan.durationMs(),musicDelay);
+  if(delay==0&&plan.loopMusic()&&!ProjectPreviewPolicy.audioLoopAllowed(plan.durationMs(),musicUs))
    throw new IllegalArgumentException("Музыка слишком короткая для предпросмотра этого проекта. Выбери трек подлиннее.");
   ArrayList<EditedMediaItem> video=new ArrayList<>();
   for(int i=0;i<clips.size();i++){
@@ -152,16 +156,23 @@ final class ProjectPreview {
   }
   List<EditedMediaItemSequence> sequences=new ArrayList<>();
   sequences.add(new EditedMediaItemSequence.Builder(video).build());
-  if(music!=null){
+  if(delay>0){
+   java.io.File gap=PreviewSilence.create(app.getCacheDir(),delay,audioSource.rate(),audioSource.channels());
+   try{
+    sequences.add(TimelineAudio.delayed(music,musicUs,plan.durationMs(),delay,musicGain,Uri.fromFile(gap)));
+    return new CompositionInfo(new Composition.Builder(sequences).build(),ProjectPreviewPolicy.cuts(durations),plan.width(),plan.height(),delay,gap);
+   }catch(RuntimeException|LinkageError bad){gap.delete();throw bad;}
+  }else if(music!=null){
    MediaItem.Builder source=new MediaItem.Builder().setUri(music);
    if(plan.musicEndMs()>0)source.setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setEndPositionMs(plan.musicEndMs()).build());
    EditedMediaItem sound=new EditedMediaItem.Builder(source.build()).setDurationUs(musicUs).setRemoveVideo(true)
     .setEffects(new Effects(MontageGain.processors(musicGain),List.of())).build();
    sequences.add(new EditedMediaItemSequence.Builder(List.of(sound)).setIsLooping(plan.loopMusic()).build());
   }
-  return new CompositionInfo(new Composition.Builder(sequences).build(),ProjectPreviewPolicy.cuts(durations),plan.width(),plan.height());
+  return new CompositionInfo(new Composition.Builder(sequences).build(),ProjectPreviewPolicy.cuts(durations),plan.width(),plan.height(),0,null);
  }
  private void prepare(CompositionInfo info){
+  silence=info.silence();effectiveDelay=info.delay();
   cuts=info.cuts;total=cuts.get(cuts.size()-1);view=ProjectPreviewPolicy.window(total,0,zoom);
   int screenWidth=home.getResources().getDisplayMetrics().widthPixels;
   int screenHeight=home.getResources().getDisplayMetrics().heightPixels;
@@ -244,6 +255,7 @@ final class ProjectPreview {
  private void releasePlayer(){
   timer.removeCallbacks(tick);audioBack();CompositionPlayer prior=player;player=null;
   if(prior!=null)try{prior.release();}catch(RuntimeException ignored){}
+  if(silence!=null){silence.delete();silence=null;}
  }
  private void release(){if(closed.compareAndSet(false,true))releasePlayer();}
  private final class Strip extends View {
@@ -258,7 +270,7 @@ final class ProjectPreview {
    for(int i=1;i<cuts.size();i++){
     p.setColor(i%2==0?0xff285d77:0xff276a66);c.drawRect(x(cuts.get(i-1)),px(5),x(cuts.get(i))-1,px(24),p);
    }
-   if(music!=null){p.setColor(0xff4c3a74);c.drawRect(px(16),px(27),getWidth()-px(16),px(39),p);}
+   if(music!=null){p.setColor(0xff4c3a74);if(effectiveDelay<view.end())c.drawRect(Math.max(px(16),x(effectiveDelay)),px(27),getWidth()-px(16),px(39),p);}
    p.setColor(0xfff9bf79);p.setStrokeWidth(px(2));
    for(long mark:marks)if(mark>=view.start()&&mark<=view.end())c.drawLine(x(mark),px(1),x(mark),px(13),p);
    p.setColor(0xffe6ffff);c.drawLine(x(position),0,x(position),px(42),p);

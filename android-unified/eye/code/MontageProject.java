@@ -28,6 +28,12 @@ final class MontageProject extends LinearLayout {
  private boolean importing;
  private Uri music;
  private int musicGain=100;
+ private long musicDelay;
+ private boolean shiftingMusic;
+ private final AudioShiftBar musicShift;
+ private final TextView musicShiftClock;
+ private boolean synchronizingTrimFields;
+ private record VideoDrag(MontageProject editor,Segment clip){}
  private List<Long> accents=List.of(), displayedAccents=List.of();
  private long selectedAccent=-1, accentCoverage=0;
  private java.util.concurrent.atomic.AtomicBoolean accentCancel;
@@ -89,11 +95,23 @@ final class MontageProject extends LinearLayout {
   projectName=label(this,"",17,Home.ACCENT);
   projectName.setAccessibilityHeading(true);
   projects=addButton(this,"Мои проекты",Home.CARD,this::showProjects);
-  label(this,"Порядок клипов слева направо. Монтаж сохраняется новой копией, исходники не меняются.",15,Home.SUBTLE);
+  label(this,"Удерживай клип и перетащи к другому. Исходники не меняются.",15,Home.SUBTLE);
   add=addButton(this,"+ Добавить видео",Home.MAIN_ACTION,()->home.pickMontage(false));
   time=label(this,"",15,Home.ACCENT);time.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
   stripScroll=new HorizontalScrollView(home);stripScroll.setHorizontalScrollBarEnabled(true);
   strip=new LinearLayout(home);stripScroll.addView(strip);addView(stripScroll);
+  musicShiftClock=label(this,"",14,Home.SUBTLE);
+  musicShift=new AudioShiftBar(home);musicShift.setPadding(px(16),0,px(16),0);
+  musicShift.setMinimumHeight(px(48));musicShift.setKeyProgressIncrement(100);
+  addView(musicShift,new LayoutParams(-1,px(48)));
+  musicShift.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+   @Override public void onStartTrackingTouch(SeekBar bar){shiftingMusic=true;}
+   @Override public void onStopTrackingTouch(SeekBar bar){shiftingMusic=false;if(musicShift.wasCanceled())refreshShift(projectLength());else shiftMusic(bar.getProgress());}
+   @Override public void onProgressChanged(SeekBar bar,int progress,boolean user){
+    if(user&&shiftingMusic)musicShiftClock.setText("Музыка с "+MontagePolicy.clock(progress));
+    else if(user)shiftMusic(progress);
+   }
+  });
   previewProject=addButton(this,"Предпросмотр всей склейки",Home.MAIN_ACTION,this::openProjectPreview);
   LinearLayout edits=new LinearLayout(home);
   undo=Home.button(home,"↶ Отменить",Home.CARD,this::undo);
@@ -128,7 +146,7 @@ final class MontageProject extends LinearLayout {
   watch(aspect,i->{framing.setEnabled(i!=0);framing.setAlpha(i!=0?1f:.62f);reason.setVisibility(i==0?VISIBLE:GONE);persist();});
   transition=choice(this,"Переход между клипами",new String[]{"Обычная склейка","Затемнение между клипами"});
   row(this,"Выбрать музыку",()->home.pickMontage(true),"Убрать музыку",()->{
-   if(music!=null){checkpoint();resetAccents();music=null;updateMusic();rebuildEdit();persist();}
+   if(music!=null){checkpoint();resetAccents();music=null;musicDelay=0;updateMusic();rebuildEdit();persist();}
   });
   musicVolume=new LinearLayout(home);musicVolume.setOrientation(VERTICAL);addView(musicVolume);
   musicStatus=label(this,"",14,Home.SUBTLE);
@@ -181,7 +199,7 @@ final class MontageProject extends LinearLayout {
     importing=false;refresh();
     if(soundtrack){
      if(!audio){message("Не удалось прочитать аудиодорожку.");return;}
-     checkpoint();if(!uris.get(0).equals(music))resetAccents();music=uris.get(0);retain(music);updateMusic();rebuildEdit();persist();message("");return;
+     checkpoint();if(!uris.get(0).equals(music)){resetAccents();musicDelay=0;}music=uris.get(0);retain(music);updateMusic();rebuildEdit();persist();message("");return;
     }
     if(!results.isEmpty()){
      checkpoint();for(Segment seg:results)if(seg.vpsName==null)retain(seg.uri);
@@ -206,6 +224,7 @@ final class MontageProject extends LinearLayout {
   export.setAlpha(export.isEnabled()?1f:.55f);
   add.setEnabled(!full()&&!importing);add.setAlpha(add.isEnabled()?1f:.60f);
   refreshAccents(valid?total:0);
+  refreshShift(valid?total:0);
   if(total>600_000)time.append(" · максимум 10 мин");
   undo.setEnabled(!undoStack.isEmpty()&&!importing);undo.setAlpha(undo.isEnabled()?1f:.55f);
   redo.setEnabled(!redoStack.isEmpty()&&!importing);redo.setAlpha(redo.isEnabled()?1f:.55f);
@@ -221,9 +240,98 @@ final class MontageProject extends LinearLayout {
     ()->select(i));
    card.setSelected(i==selected);
    card.setTag(seg.uri);
+   installClipDrag(card,seg);
    if(present){Bitmap thumb=thumbnails.get(seg.uri);if(thumb!=null)thumbnail(card,thumb);else requestThumbnail(seg.uri);}
    LayoutParams lp=new LayoutParams(px(148+(int)Math.min(84,len/500)),-2);lp.setMarginEnd(px(5));strip.addView(card,lp);
   }
+ }
+ private void installClipDrag(Button card,Segment clip){
+  card.setOnLongClickListener(view->{
+   if(importing||home.film.busy||clips.size()<2)return false;
+   releasePreview();
+   return view.startDragAndDrop(android.content.ClipData.newPlainText("Клип",""),new View.DragShadowBuilder(view),new VideoDrag(this,clip),0);
+  });
+  card.setOnDragListener((target,event)->{
+   if(!(event.getLocalState() instanceof VideoDrag d)||d.editor()!=this)return false;
+   switch(event.getAction()){
+    case android.view.DragEvent.ACTION_DRAG_STARTED:return !importing;
+    case android.view.DragEvent.ACTION_DRAG_ENTERED:target.setAlpha(.65f);return true;
+    case android.view.DragEvent.ACTION_DRAG_LOCATION:
+     float edge=target.getLeft()+event.getX()-stripScroll.getScrollX();
+     if(edge<px(30))stripScroll.scrollBy(-px(12),0);
+     else if(edge>stripScroll.getWidth()-px(30))stripScroll.scrollBy(px(12),0);
+     return true;
+    case android.view.DragEvent.ACTION_DRAG_EXITED:
+    case android.view.DragEvent.ACTION_DRAG_ENDED:target.setAlpha(1f);return true;
+    case android.view.DragEvent.ACTION_DROP:
+     target.setAlpha(1f);
+     int from=clips.indexOf(d.clip()),to=clips.indexOf(clip);
+     if(from<0||to<0||home.film.busy||importing)return false;
+     int place=TimelineDragPolicy.insertion(clips.size(),from,to,event.getX()>=target.getWidth()/2f);
+     if(place!=from){checkpoint();clips.remove(from);clips.add(place,d.clip());select(place);}
+     return true;
+    default:return true;
+   }
+  });
+ }
+ private void refreshShift(long length){
+  boolean track=music!=null;
+  musicShift.setVisibility(track?VISIBLE:GONE);musicShiftClock.setVisibility(track?VISIBLE:GONE);
+  if(!track||shiftingMusic)return;
+  boolean possible=length>=MontagePolicy.MIN_MS&&length<=MontagePolicy.MAX_MS&&!importing;
+  long at=TimelineDragPolicy.offset(length,musicDelay);
+  musicShift.setEnabled(possible&&length>MontagePolicy.MIN_MS);
+  musicShift.setMax((int)Math.min(MontagePolicy.MAX_MS,Math.max(0,length-MontagePolicy.MIN_MS)));
+  musicShift.setProgress((int)at);
+  musicShiftClock.setText("Музыка с "+MontagePolicy.clock(at)+" · сдвинь фиолетовую полоску");
+ }
+ private void shiftMusic(long desired){
+  if(music==null||importing||home.film.busy){refreshShift(projectLength());return;}
+  long next=TimelineDragPolicy.offset(projectLength(),desired);
+  if(next==musicDelay){refreshShift(projectLength());return;}
+  checkpoint();cancelAccents();musicDelay=next;accentCoverage=0;releasePreview();refresh();persist();
+  if(!accents.isEmpty())message("Метки остались на своих местах. Чтобы найти акценты по сдвинутой музыке, запусти поиск заново.");
+ }
+ private static TimelineDragPolicy.Range trimRange(Segment clip){
+  try{return new TimelineDragPolicy.Range(clip.begin(),clip.end());}catch(IllegalArgumentException ex){return null;}
+ }
+ private void installTrim(Segment clip,LinearLayout times){
+  TextView info=label(edit,"Потяни бирюзовые границы. Верхняя ручка — начало, нижняя — конец.",14,Home.SUBTLE);
+  EditText[] number=new EditText[2];
+  ClipTrimBar bar=new ClipTrimBar(home,clip.duration,new ClipTrimBar.Changes(){
+   private long previousPlay, lastMove;
+   @Override public boolean begin(){
+    if(!validSelection()||clips.get(selected)!=clip||importing||home.film.busy)return false;
+    previousPlay=playhead;lastMove=0;
+    if(video!=null&&playable==clip){video.pause();if(playToggle!=null)playToggle.setText("Воспроизвести");}
+    return true;
+   }
+   private void at(long time){
+    if(video!=null&&playable==clip&&previewReady)video.seekTo((int)Math.min(Integer.MAX_VALUE,Math.min(time,clip.duration-1)));
+   }
+   @Override public void move(long time){
+    info.setText("Граница · "+MontagePolicy.clock(time));
+    long now=android.os.SystemClock.uptimeMillis();if(now-lastMove>=100){lastMove=now;at(time);}
+   }
+   @Override public void finish(TimelineDragPolicy.Range draft,long frame){
+    info.setText(MontagePolicy.clock(draft.from())+" → "+MontagePolicy.clock(draft.to()));
+    if(!validSelection()||clips.get(selected)!=clip||importing||home.film.busy||draft.equals(trimRange(clip))){at(previousPlay);return;}
+    checkpoint();clip.from=MontagePolicy.seconds(draft.from());clip.to=MontagePolicy.seconds(draft.to());
+    synchronizingTrimFields=true;
+    try{number[0].setText(clip.from);number[1].setText(clip.to);}finally{synchronizingTrimFields=false;}
+    playhead=Math.min(frame,draft.to()-1);refreshPreviewBounds();at(playhead);refresh();persist();
+   }
+   @Override public void cancel(){info.setText("Обрезка не изменилась.");at(previousPlay);}
+  });
+  bar.range(trimRange(clip));edit.addView(bar,new LayoutParams(-1,px(64)));
+  if(clip.duration>8000){
+   int[] mode={0};
+   Button zoom=addButton(edit,"Масштаб: весь клип",Home.CARD,()->{});
+   zoom.setOnClickListener(v->{mode[0]=(mode[0]+1)%3;bar.zoom(mode[0]);zoom.setText(mode[0]==0?"Масштаб: весь клип":mode[0]==1?"Масштаб: начало":"Масштаб: конец");});
+  }
+  number[0]=rowField(times,"Начало, с",clip.from,v->{clip.from=v;bar.range(trimRange(clip));refreshPreviewBounds();});
+  number[1]=rowField(times,"Конец, с",clip.to,v->{clip.to=v;bar.range(trimRange(clip));refreshPreviewBounds();});
+  edit.addView(times);
  }
  void rebuildEdit(){
   releasePreview();edit.removeAllViews();
@@ -231,9 +339,7 @@ final class MontageProject extends LinearLayout {
   Segment seg=clips.get(selected);
   label(edit,"Клип "+(selected+1)+" · "+durationText(seg.duration)+" · "+seg.width+"×"+seg.height,18,Color.WHITE).setAccessibilityHeading(true);
   LinearLayout times=new LinearLayout(home);
-  rowField(times,"Начало, с",seg.from,v->{seg.from=v;refreshPreviewBounds();});
-  rowField(times,"Конец, с",seg.to,v->{seg.to=v;refreshPreviewBounds();});
-  edit.addView(times);
+  installTrim(seg,times);
   if(available(seg))addButton(edit,"Предпросмотр клипа",Home.MAIN_ACTION,()->preview(seg));
   else label(edit,"Источник недоступен. Черновик сохранён. Можно добавить файл заново и убрать недоступный фрагмент только из проекта.",14,Home.SUBTLE);
   row(edit,"Начало здесь",()->applyMark(true),"Конец здесь",()->applyMark(false));
@@ -307,10 +413,11 @@ final class MontageProject extends LinearLayout {
    message("Выбери доступную музыку и дождись завершения импорта или экспорта.");return;
   }
   java.util.concurrent.atomic.AtomicBoolean token=new java.util.concurrent.atomic.AtomicBoolean();
+  long delay=TimelineDragPolicy.offset(total,musicDelay);
   accentCancel=token;releasePreview();refreshAccents(total);
   new Thread(()->{
    ClipAudioQuality.Result found=null;
-   try{found=ClipAudioQuality.accents(home.getApplicationContext(),track,total,token::get);}
+   try{found=ClipAudioQuality.accents(home.getApplicationContext(),track,total-delay,token::get);}
    catch(Exception|LinkageError ignored){}
    ClipAudioQuality.Result scanned=found;
    home.runOnUiThread(()->{
@@ -319,7 +426,8 @@ final class MontageProject extends LinearLayout {
     if(!track.equals(music)||scanned==null||!scanned.trackPresent()){
      refreshAccents(projectLength());accentStatus.setText("Не удалось прочитать музыку. Прежние метки сохранены.");return;
     }
-    checkpoint();accents=AccentPolicy.ordered(scanned.accents());selectedAccent=-1;accentCoverage=scanned.analyzedMs();
+    checkpoint();accents=AccentPolicy.ordered(scanned.accents().stream().map(t->t+delay).collect(java.util.stream.Collectors.toList()));
+    selectedAccent=-1;accentCoverage=scanned.analyzedMs()+delay;
     refresh();persist();
     accentStatus.setText((accents.isEmpty()?"Явных акцентов не найдено.":"Найдено акцентов: "+accents.size()+".")+
       " Анализ до "+MontagePolicy.clock(accentCoverage)+(scanned.complete()?".":" (частично).")+" Разрезы только вручную.");
@@ -368,7 +476,7 @@ final class MontageProject extends LinearLayout {
   releasePreview();
   cancelAccents();
   boolean started=home.film.exportTimeline(List.copyOf(req),music,aspect.getSelectedItemPosition(),
-   quality.getSelectedItemPosition()==0?1080:720,framing.getSelectedItemPosition()==1,transition.getSelectedItemPosition()==1,musicGain);
+   quality.getSelectedItemPosition()==0?1080:720,framing.getSelectedItemPosition()==1,transition.getSelectedItemPosition()==1,musicGain,musicDelay);
   if(started){message("");persist();}
   else message("Экспорт не начался. Причина показана в строке состояния.");
  }
@@ -456,7 +564,7 @@ final class MontageProject extends LinearLayout {
   cancelAccents();releasePreview();
   if(home.resultPlayer!=null)home.resultPlayer.hidePreview();
   wholePreview=new ProjectPreview(home,sequence,music,aspect.getSelectedItemPosition(),
-   framing.getSelectedItemPosition()==1,transition.getSelectedItemPosition()==1,musicGain,accents);
+   framing.getSelectedItemPosition()==1,transition.getSelectedItemPosition()==1,musicGain,musicDelay,accents);
   wholePreview.show();
  }
  private void preview(Segment seg){
@@ -705,7 +813,7 @@ final class MontageProject extends LinearLayout {
   Bundle state=new Bundle();state.putInt("selected",selected);
   state.putInt("aspect",aspect.getSelectedItemPosition());state.putInt("quality",quality.getSelectedItemPosition());
   state.putInt("framing",framing.getSelectedItemPosition());state.putInt("transition",transition.getSelectedItemPosition());
-  state.putInt("musicGain",musicGain);
+  state.putInt("musicGain",musicGain);state.putInt("musicDelay",(int)musicDelay);
   if(music!=null){
    state.putString("music",music.toString());state.putString("accents",AccentPolicy.encode(accents));
    state.putInt("accentCoverage",(int)accentCoverage);
@@ -722,7 +830,7 @@ final class MontageProject extends LinearLayout {
  }
  void restore(Bundle state){
   if(state==null)return;
-  restoring=true;resetAccents();clips.clear();music=null;
+  restoring=true;resetAccents();clips.clear();music=null;musicDelay=0;
   for(int i=0;i<Math.min(CAP,state.getInt("count"));i++){
    Bundle c=state.getBundle("clip."+i);if(c==null||c.getString("uri")==null)continue;
    Uri uri=Uri.parse(c.getString("uri"));if(!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme()))continue;
@@ -736,6 +844,7 @@ final class MontageProject extends LinearLayout {
   musicGain=Math.max(0,Math.min(100,state.getInt("musicGain",100)));
   String savedMusic=state.getString("music");if(savedMusic!=null){Uri uri=Uri.parse(savedMusic);if(ContentResolver.SCHEME_CONTENT.equals(uri.getScheme()))music=uri;}
   if(music!=null){
+   musicDelay=Math.max(0,Math.min(MontagePolicy.MAX_MS,state.getInt("musicDelay")));
    accents=AccentPolicy.decode(state.getString("accents"));
    accentCoverage=Math.max(0,Math.min(MontagePolicy.MAX_MS,state.getInt("accentCoverage")));
   }
@@ -755,7 +864,7 @@ final class MontageProject extends LinearLayout {
   pair.addView(Home.button(home,a,Home.CARD,ra),left);pair.addView(Home.button(home,b,Home.CARD,rb),new LayoutParams(0,-2,1));
   parent.addView(pair);
  }
- private void rowField(LinearLayout parent,String name,String value,java.util.function.Consumer<String> onChange){
+ private EditText rowField(LinearLayout parent,String name,String value,java.util.function.Consumer<String> onChange){
   LinearLayout col=new LinearLayout(home);col.setOrientation(VERTICAL);parent.addView(col,new LayoutParams(0,-2,1));
   TextView lab=label(col,name,14,Home.SUBTLE);
   EditText e=new EditText(home);e.setId(View.generateViewId());lab.setLabelFor(e.getId());e.setTextColor(Color.WHITE);
@@ -768,11 +877,13 @@ final class MontageProject extends LinearLayout {
   e.addTextChangedListener(new TextWatcher(){
    public void beforeTextChanged(CharSequence old,int start,int count,int after){}
    public void onTextChanged(CharSequence value,int start,int before,int count){
+    if(synchronizingTrimFields)return;
     if(!marked[0]){checkpoint();marked[0]=true;}
     onChange.accept(value.toString());refresh();persist();
    }
    public void afterTextChanged(Editable unused){}
   });
+  return e;
  }
  private void volume(LinearLayout parent,String name,int value,java.util.function.IntConsumer done){
   TextView info=label(parent,name+" · "+value+"%",14,Home.SUBTLE);

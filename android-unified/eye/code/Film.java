@@ -314,7 +314,7 @@ final class Film {
  }
  record Clip(Uri uri,long startMs,long endMs,int turn,int color,boolean mute,int gain){}
  record TimelineExport(TimelinePolicy.Plan plan,int clipCount,boolean replacement,boolean dipToBlack){}
- boolean exportTimeline(List<Clip> sequence,Uri music,int aspect,int quality,boolean crop,boolean dipToBlack,int musicGain){
+ boolean exportTimeline(List<Clip> sequence,Uri music,int aspect,int quality,boolean crop,boolean dipToBlack,int musicGain,long musicDelay){
   if(busy){ui.msg("Дождись завершения текущего задания или нажми «Стоп».");return false;}
   if(!ui.powerReady())return false;
   if(sequence==null||sequence.isEmpty()||sequence.size()>TimelinePolicy.MAX_CLIPS){
@@ -348,10 +348,13 @@ final class Film {
      musicUs=track.lengthUs();
     }
     TimelinePolicy.Plan plan=TimelinePolicy.plan(edits,aspect,quality,replacement,musicUs);
+    long delay=replacement?TimelineDragPolicy.offset(plan.durationMs(),musicDelay):0;
+    long sourceMusicUs=musicUs;
+    if(delay>0)TimelineDragPolicy.musicPieces(plan.durationMs(),delay,musicUs);
     ui.runOnUiThread(()->{
      if(canceled||requested!=ui.generation||!uiAlive()){finish("Монтаж остановлен");return;}
      if(!ui.powerReady()){finish("Экспорт отложен: проверь заряд и температуру телефона.");return;}
-     startTimeline(clips,metas,music,aspect!=MontagePolicy.FIT_SOURCE&&crop,musicGain,
+     startTimeline(clips,metas,music,aspect!=MontagePolicy.FIT_SOURCE&&crop,musicGain,delay,sourceMusicUs,
       new TimelineExport(plan,clips.size(),replacement,dipToBlack&&clips.size()>1));
     });
    }catch(IOException|IllegalArgumentException e){
@@ -364,7 +367,7 @@ final class Film {
  }
  private static boolean documentUri(Uri uri){return uri!=null&&"content".equals(uri.getScheme());}
  private static long spanUs(Clip c){return (c.endMs()-c.startMs())*1000;}
- private void startTimeline(List<Clip> clips,List<Meta> metas,Uri music,boolean crop,int musicGain,TimelineExport project){
+ private void startTimeline(List<Clip> clips,List<Meta> metas,Uri music,boolean crop,int musicGain,long delay,long musicUs,TimelineExport project){
   TimelinePolicy.Plan plan=project.plan();
   file=new File(ui.getCacheDir(),"eye-montage-"+UUID.randomUUID()+".mp4");
   final File job=file;
@@ -397,7 +400,9 @@ final class Film {
    }
    ArrayList<EditedMediaItemSequence> sequences=new ArrayList<>();
    sequences.add(new EditedMediaItemSequence.Builder(items).build());
-   if(project.replacement()){
+   if(delay>0){
+    sequences.add(TimelineAudio.delayed(music,musicUs,plan.durationMs(),delay,musicGain,null));
+   }else if(project.replacement()){
     MediaItem.Builder source=new MediaItem.Builder().setUri(music);
     if(plan.musicEndMs()>0)source.setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setEndPositionMs(plan.musicEndMs()).build());
     EditedMediaItem soundtrack=new EditedMediaItem.Builder(source.build()).setRemoveVideo(true)
@@ -405,7 +410,7 @@ final class Film {
     sequences.add(new EditedMediaItemSequence.Builder(soundtrack).setIsLooping(plan.loopMusic()).build());
    }
    Composition composition=new Composition.Builder(sequences)
-    .setTransmuxAudio(false).setTransmuxVideo(false).experimentalSetForceAudioTrack(plan.fillAudioGaps()).build();
+    .setTransmuxAudio(false).setTransmuxVideo(false).experimentalSetForceAudioTrack(plan.fillAudioGaps()||delay>0).build();
    tr=new Transformer.Builder(ui).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
     .addListener(new Transformer.Listener(){
      @Override public void onError(Composition c,ExportResult r,ExportException e){
