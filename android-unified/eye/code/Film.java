@@ -314,7 +314,7 @@ final class Film {
  }
  record Clip(Uri uri,long startMs,long endMs,int turn,int color,boolean mute,int gain,int rate){}
  record TimelineExport(TimelinePolicy.Plan plan,int clipCount,boolean replacement,boolean dipToBlack){}
- boolean exportTimeline(List<Clip> sequence,Uri music,int aspect,int quality,boolean crop,boolean dipToBlack,int musicGain,long musicDelay,boolean mixOriginal,int originalGain){
+ boolean exportTimeline(List<Clip> sequence,Uri music,int aspect,int quality,boolean crop,boolean dipToBlack,int musicGain,long musicDelay,boolean mixOriginal,int originalGain,List<TitleTrackPolicy.Cue> titles){
   if(busy){ui.msg("Дождись завершения текущего задания или нажми «Стоп».");return false;}
   if(!ui.powerReady())return false;
   if(sequence==null||sequence.isEmpty()||sequence.size()>TimelinePolicy.MAX_CLIPS){
@@ -325,6 +325,7 @@ final class Film {
   if(dipToBlack&&clips.size()>1&&clips.stream().anyMatch(c->c!=null&&c.rate()!=100)){ui.msg("Для клипов с другой скоростью выбери «Обычная склейка».");return false;}
   for(Clip c:clips)if(c==null||!documentUri(c.uri())){ui.msg("Добавь видео через системный выбор файлов.");return false;}
   if(music!=null&&!documentUri(music)){ui.msg("Добавь музыку через системный выбор файлов.");return false;}
+  final List<TitleTrackPolicy.Cue> captions=List.copyOf(titles);
   final int requested=ui.generation;
   busy=true;canceled=false;committed=false;
   ui.msg("Монтажный стол · проверяю файлы проекта…");progress("Проверка клипов проекта");
@@ -364,7 +365,7 @@ final class Film {
     ui.runOnUiThread(()->{
      if(canceled||requested!=ui.generation||!uiAlive()){finish("Монтаж остановлен");return;}
      if(!ui.powerReady()){finish("Экспорт отложен: проверь заряд и температуру телефона.");return;}
-     startTimeline(clips,metas,music,aspect!=MontagePolicy.FIT_SOURCE&&crop,mix,fillOriginalGaps,delay,sourceMusicUs,
+     startTimeline(clips,metas,music,aspect!=MontagePolicy.FIT_SOURCE&&crop,mix,fillOriginalGaps,delay,sourceMusicUs,captions,
       new TimelineExport(plan,clips.size(),hasMusic,dipToBlack&&clips.size()>1));
     });
    }catch(IOException|IllegalArgumentException e){
@@ -377,7 +378,7 @@ final class Film {
  }
  private static boolean documentUri(Uri uri){return uri!=null&&"content".equals(uri.getScheme());}
  private static long spanUs(Clip c){return ClipRatePolicy.duration(c.endMs()-c.startMs(),c.rate())*1000;}
- private void startTimeline(List<Clip> clips,List<Meta> metas,Uri music,boolean crop,TimelineMixPolicy.Plan mix,boolean fillOriginalGaps,long delay,long musicUs,TimelineExport project){
+ private void startTimeline(List<Clip> clips,List<Meta> metas,Uri music,boolean crop,TimelineMixPolicy.Plan mix,boolean fillOriginalGaps,long delay,long musicUs,List<TitleTrackPolicy.Cue> titles,TimelineExport project){
   TimelinePolicy.Plan plan=project.plan();
   file=new File(ui.getCacheDir(),"eye-montage-"+UUID.randomUUID()+".mp4");
   final File job=file;
@@ -421,7 +422,7 @@ final class Film {
     sequences.add(new EditedMediaItemSequence.Builder(soundtrack).setIsLooping(plan.loopMusic()).build());
    }
    Composition composition=new Composition.Builder(sequences)
-    .setTransmuxAudio(false).setTransmuxVideo(false).experimentalSetForceAudioTrack(plan.fillAudioGaps()||fillOriginalGaps||delay>0).build();
+    .setEffects(TimedTitleOverlay.effects(titles)).setTransmuxAudio(false).setTransmuxVideo(false).experimentalSetForceAudioTrack(plan.fillAudioGaps()||fillOriginalGaps||delay>0).build();
    tr=new Transformer.Builder(ui).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
     .addListener(new Transformer.Listener(){
      @Override public void onError(Composition c,ExportResult r,ExportException e){

@@ -65,7 +65,8 @@ final class MontageProject extends LinearLayout {
  private final LinearLayout strip, edit, sourcePlayer;
  private final HorizontalScrollView stripScroll;
  private final Spinner aspect, quality, framing, transition;
- private final Button export, add, undo, redo, projects,previewProject;
+ private final Button export, add, undo, redo, projects,previewProject,titleButton;
+ private List<TitleTrackPolicy.Cue> titles=List.of();
  private ProjectPreview wholePreview;
  private final LinearLayout musicVolume;
  private final Button mixMode;
@@ -123,6 +124,7 @@ final class MontageProject extends LinearLayout {
    }
   });
   previewProject=addButton(this,"Предпросмотр всей склейки",Home.MAIN_ACTION,this::openProjectPreview);
+  titleButton=addButton(this,"Титры",Home.CARD,this::showTitles);
   LinearLayout edits=new LinearLayout(home);
   undo=Home.button(home,"↶ Отменить",Home.CARD,this::undo);
   redo=Home.button(home,"↷ Повторить",Home.CARD,this::redo);
@@ -244,6 +246,8 @@ final class MontageProject extends LinearLayout {
   if(missingMusic)time.append(" · музыка недоступна");
   export.setEnabled(valid&&missing==0&&!missingMusic&&!importing&&total<=600_000);
   previewProject.setEnabled(export.isEnabled());
+  titleButton.setEnabled(!importing&&(!titles.isEmpty()||valid&&total>=MontagePolicy.MIN_MS&&total<=MontagePolicy.MAX_MS));
+  titleButton.setText(titles.isEmpty()?"Титры на шкале":"Титры на шкале · "+titles.size());
   export.setAlpha(export.isEnabled()?1f:.55f);
   add.setEnabled(!full()&&!importing);add.setAlpha(add.isEnabled()?1f:.60f);
   refreshAccents(valid?total:0);
@@ -560,7 +564,7 @@ final class MontageProject extends LinearLayout {
   releasePreview();
   cancelAccents();
   boolean started=home.film.exportTimeline(List.copyOf(req),music,aspect.getSelectedItemPosition(),
-   quality.getSelectedItemPosition()==0?1080:720,framing.getSelectedItemPosition()==1,transition.getSelectedItemPosition()==1,musicGain,musicDelay,mixOriginal,originalGain);
+   quality.getSelectedItemPosition()==0?1080:720,framing.getSelectedItemPosition()==1,transition.getSelectedItemPosition()==1,musicGain,musicDelay,mixOriginal,originalGain,titles);
   if(started){message("");persist();}
   else message("Экспорт не начался. Причина показана в строке состояния.");
  }
@@ -649,7 +653,7 @@ final class MontageProject extends LinearLayout {
   cancelAccents();releasePreview();
   if(home.resultPlayer!=null)home.resultPlayer.hidePreview();
   wholePreview=new ProjectPreview(home,sequence,music,aspect.getSelectedItemPosition(),
-   framing.getSelectedItemPosition()==1,transition.getSelectedItemPosition()==1,musicGain,musicDelay,mixOriginal,originalGain,accents);
+   framing.getSelectedItemPosition()==1,transition.getSelectedItemPosition()==1,musicGain,musicDelay,mixOriginal,originalGain,accents,titles);
   wholePreview.show();
  }
  private void preview(Segment seg){
@@ -828,6 +832,66 @@ final class MontageProject extends LinearLayout {
  private void projectError(){
   Toast.makeText(home,"Не удалось изменить проект. Проверь имя, свободное место и лимит проектов.",Toast.LENGTH_LONG).show();
  }
+ private void showTitles(){
+  if(importing||home.film.busy||home.isFinishing())return;
+  long total=projectLength();
+  LinearLayout box=new LinearLayout(home);box.setOrientation(VERTICAL);box.setPadding(px(16),px(6),px(16),px(8));
+  label(box,"Время считается от начала проекта с учётом обрезки и скорости. Титры не накладываются друг на друга.",14,Home.SUBTLE);
+  ScrollView scroll=new ScrollView(home);scroll.addView(box);
+  AlertDialog d=new AlertDialog.Builder(home).setTitle("Титры на шкале").setView(scroll).setNegativeButton("Закрыть",null).create();
+  for(TitleTrackPolicy.Cue title:titles){
+   String first=title.text().split("\n",2)[0];
+   addButton(box,MontagePolicy.clock(title.from())+" → "+MontagePolicy.clock(title.to())+
+    (title.to()>total?" · вне видео":"")+"\n"+first,Home.CARD,()->{d.dismiss();editTitle(title);});
+  }
+  long begin=TitleTrackPolicy.suggestion(titles,total,MontagePolicy.MIN_MS);
+  if(titles.size()<TitleTrackPolicy.CAP&&begin>=0&&total<=MontagePolicy.MAX_MS)
+   addButton(box,"+ Добавить титр",Home.MAIN_ACTION,()->{d.dismiss();editTitle(null);});
+  else if(begin<0)label(box,"Нет свободного интервала от 0,35 с. Измени или убери один титр.",14,Home.SUBTLE);
+  d.show();
+ }
+ private EditText titleNumber(LinearLayout box,String description,long millis){
+  TextView lab=label(box,description,14,Home.SUBTLE);
+  EditText e=new EditText(home);e.setId(View.generateViewId());lab.setLabelFor(e.getId());
+  e.setTextColor(Color.WHITE);e.setSingleLine(true);e.setText(MontagePolicy.seconds(millis));
+  e.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+  e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(12)});box.addView(e);return e;
+ }
+ private void editTitle(TitleTrackPolicy.Cue original){
+  if(importing||home.film.busy||home.isFinishing())return;
+  long total=projectLength();
+  long start=original!=null?original.from():TitleTrackPolicy.suggestion(titles,total,MontagePolicy.MIN_MS);
+  if(start<0)return;
+  long end=original!=null?original.to():TitleTrackPolicy.suggestedEnd(titles,start,total);
+  ScrollView scroll=new ScrollView(home);
+  LinearLayout box=new LinearLayout(home);box.setOrientation(VERTICAL);box.setPadding(px(18),px(6),px(18),px(8));scroll.addView(box);
+  EditText words=new EditText(home);words.setTextColor(Color.WHITE);words.setHint("Текст титра");words.setContentDescription("Текст титра");
+  words.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);words.setMaxLines(3);
+  words.setFilters(new InputFilter[]{new InputFilter.LengthFilter(TitleTrackPolicy.TEXT_LIMIT)});
+  if(original!=null)words.setText(original.text());box.addView(words);
+  EditText from=titleNumber(box,"Показать с, секунды",start);
+  EditText to=titleNumber(box,"Убрать в, секунды",end);
+  Spinner place=choice(box,"Положение в кадре",TitleTrackPolicy.positions());
+  place.setSelection(original==null?0:original.position());
+  TextView status=label(box,"",14,0xffffd6aa);
+  AlertDialog.Builder builder=new AlertDialog.Builder(home).setTitle(original==null?"Новый титр":"Редактировать титр").setView(scroll)
+    .setNegativeButton("Назад",(d,w)->showTitles()).setPositiveButton("Сохранить",null);
+  if(original!=null)builder.setNeutralButton("Убрать",(d,w)->{
+   if(importing||home.film.busy)return;
+   checkpoint();titles=TitleTrackPolicy.edit(titles,original,null);refresh();persist();showTitles();
+  });
+  AlertDialog dialog=builder.create();dialog.show();
+  dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+   try{
+    if(importing||home.film.busy)return;
+    TitleTrackPolicy.Cue next=TitleTrackPolicy.checked(words.getText().toString(),MontagePolicy.milliseconds(from.getText().toString()),
+       MontagePolicy.milliseconds(to.getText().toString()),place.getSelectedItemPosition(),projectLength());
+    List<TitleTrackPolicy.Cue> changed=TitleTrackPolicy.edit(titles,original,next);
+    if(!changed.equals(titles)){checkpoint();titles=changed;refresh();persist();}
+    dialog.dismiss();showTitles();
+   }catch(IllegalArgumentException bad){status.setText(bad.getMessage()==null?"Проверь время показа и текст титра.":bad.getMessage());}
+  });
+ }
  private void showProjects(){
   if(!projectIdle())return;
   AlertDialog d=new AlertDialog.Builder(home).setTitle("Мои проекты")
@@ -908,6 +972,12 @@ final class MontageProject extends LinearLayout {
    state.putString("music",music.toString());state.putString("accents",AccentPolicy.encode(accents));
    state.putInt("accentCoverage",(int)accentCoverage);
   }
+  state.putInt("titleCount",titles.size());
+  for(int n=0;n<titles.size();n++){
+   TitleTrackPolicy.Cue item=titles.get(n);Bundle title=new Bundle();
+   title.putString("text",item.text());title.putInt("from",item.from());title.putInt("to",item.to());title.putInt("position",item.position());
+   state.putBundle("title."+n,title);
+  }
   state.putInt("count",clips.size());
   for(int i=0;i<clips.size();i++){
    Segment seg=clips.get(i);Bundle clip=new Bundle();
@@ -920,7 +990,13 @@ final class MontageProject extends LinearLayout {
  }
  void restore(Bundle state){
   if(state==null)return;
-  restoring=true;resetAccents();clips.clear();music=null;musicDelay=0;
+  restoring=true;resetAccents();clips.clear();music=null;musicDelay=0;titles=List.of();
+  for(int n=0;n<Math.min(TitleTrackPolicy.CAP,state.getInt("titleCount"));n++){
+   Bundle title=state.getBundle("title."+n);if(title==null)continue;
+   try{titles=TitleTrackPolicy.edit(titles,null,TitleTrackPolicy.checked(title.getString("text"),title.getInt("from"),
+        title.getInt("to"),title.getInt("position"),MontagePolicy.MAX_MS));}
+   catch(IllegalArgumentException ignored){}
+  }
   for(int i=0;i<Math.min(CAP,state.getInt("count"));i++){
    Bundle c=state.getBundle("clip."+i);if(c==null||c.getString("uri")==null)continue;
    Uri uri=Uri.parse(c.getString("uri"));if(!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme()))continue;

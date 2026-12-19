@@ -49,6 +49,10 @@ public final class MontageLibraryTest {
   download.getBundle("clip.0").putString("uri",downloadUri);
   download.getBundle("clip.0").putString("vpsName",downloadName);
   download.getBundle("clip.0").putInt("rate",150);
+  download.putInt("titleCount",1);
+  Bundle title=new Bundle();title.putString("text","ANDRIK / Лира");
+  title.putInt("from",1100);title.putInt("to",2600);title.putInt("position",2);
+  download.putBundle("title.0",title);
   download.putInt("musicDelay",1340);
   download.putInt("originalGain",62);download.putBoolean("mixOriginal",true);
   withDownload.flush(download);
@@ -61,6 +65,9 @@ public final class MontageLibraryTest {
   check(fresh.read(duplicated).getBundle("clip.0").getString("vpsName").equals(downloadName));
   check(fresh.read(id).getBundle("clip.0").getInt("rate")==150);
   check(fresh.read(duplicated).getBundle("clip.0").getInt("rate")==150);
+  check(fresh.read(id).getInt("titleCount")==1);
+  Bundle copiedCue=fresh.read(duplicated).getBundle("title.0");
+  check(copiedCue.getString("text").equals("ANDRIK / Лира")&&copiedCue.getInt("from")==1100&&copiedCue.getInt("to")==2600&&copiedCue.getInt("position")==2);
   check(fresh.read(duplicated).getBundle("clip.0").getLong("duration")==15000);
   check(fresh.read(duplicated).getInt("musicDelay")==1340);
   check(fresh.read(duplicated).getInt("originalGain")==62&&Boolean.TRUE.equals(fresh.read(duplicated).get("mixOriginal")));
