@@ -51,8 +51,8 @@ public class Home extends Activity {
  }
  void go(boolean demo){
   if(modelBusy()){msg("Сначала останови локальную модель.");return;}
-  if(!demo&&!Eye.isCapCutAllowed(this)){msg("CapCut выключен. Открой «Настройки» → «Приложения».");return;}
-  if(Eye.current==null){msg("Открой «Настройки» → «Специальные возможности» и включи EYE Local 8.");return;}
+  if(!demo&&!Eye.isCapCutAllowed(this)){msg("CapCut выключен. Открой «Управление экраном» → «Приложения».");return;}
+  if(Eye.current==null){msg("Открой «Управление экраном» → «Специальные возможности» и включи «ANDRIK · Управление экраном».");return;}
   Intent target=demo?new Intent(this,Demo.class):getPackageManager().getLaunchIntentForPackage(Eye.CAP);
   if(target==null){status.setText("Не найдена международная версия CapCut. Попробуй тест.");return;}
   String q=demo?"Тест кнопки":command.getText().toString().trim();
@@ -85,11 +85,97 @@ public class Home extends Activity {
  }
 
 
+ TextView capacity,controlState;
+ void openPhoto(){
+  if(film.busy||reading||modelBusy()){msg("Сначала заверши обработку.");return;}
+  if(powerReady())startActivity(new Intent(this,JpegTool.class));
+ }
+ void openLegacyPanel(){
+  try{
+   startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("http://127.0.0.1:18790/"))
+    .addCategory(Intent.CATEGORY_BROWSABLE));
+  }catch(ActivityNotFoundException|SecurityException e){
+   msg("Открой Honor90 через Termux:Widget в браузере старой панели.");
+  }
+ }
+ private static Path glyph(String shape){
+  Path path=new Path();
+  String[] words=shape.replaceAll("([MLHVZ])"," $1 ").trim().split(" +");
+  float x=0,y=0;
+  for(int i=0;i<words.length;){
+   String op=words[i++];
+   if(op.equals("Z")){path.close();continue;}
+   if(!op.equals("V"))x=Float.parseFloat(words[i++]);
+   if(!op.equals("H"))y=Float.parseFloat(words[i++]);
+   if(op.equals("M"))path.moveTo(x,y);else path.lineTo(x,y);
+  }
+  return path;
+ }
+ void quick(LinearLayout row,String name,String hint,int tint,int fill,String shape,Runnable run){
+  Button item=button(this,name,fill,run);
+  android.text.SpannableString label=new android.text.SpannableString(name+"\n"+hint);
+  int start=name.length()+1;
+  label.setSpan(new android.text.style.RelativeSizeSpan(.78f),start,label.length(),0);
+  label.setSpan(new android.text.style.ForegroundColorSpan(SUBTLE),start,label.length(),0);
+  item.setText(label);
+  item.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+  item.setPadding(px(this,10),px(this,9),px(this,8),px(this,9));
+  item.setMinHeight(px(this,64));
+  GradientDrawable card=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{fill,0xff0a1725});
+  card.setCornerRadius(px(this,16));card.setStroke(px(this,1),(tint&0xffffff)|0x55000000);
+  item.setBackground(new RippleDrawable(ColorStateList.valueOf(0x3370ecdd),card,null));
+  android.graphics.drawable.ShapeDrawable icon=new android.graphics.drawable.ShapeDrawable(
+   new android.graphics.drawable.shapes.PathShape(glyph(shape),24,24));
+  Paint ink=icon.getPaint();ink.setColor(tint);ink.setStyle(Paint.Style.STROKE);
+  ink.setStrokeWidth(1.8f);ink.setStrokeJoin(Paint.Join.ROUND);ink.setStrokeCap(Paint.Cap.ROUND);
+  int size=px(this,22);icon.setBounds(0,0,size,size);
+  item.setCompoundDrawablesRelative(icon,null,null,null);item.setCompoundDrawablePadding(px(this,8));
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);
+  if(row.getChildCount()>0)lp.setMarginStart(px(this,8));
+  row.addView(item,lp);
+ }
+ LinearLayout quickRow(){
+  LinearLayout row=new LinearLayout(this);
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=px(this,8);
+  hub.addView(row,lp);return row;
+ }
+ void homeCards(){
+  LinearLayout stats=new LinearLayout(this);stats.setOrientation(1);
+  stats.setBackground(bg(this,0xff0b2333));int p=px(this,12);stats.setPadding(p,p,p,p);
+  hub.addView(stats,new LinearLayout.LayoutParams(-1,-2));
+  list=stats;
+  LinearLayout connect=new LinearLayout(this);connect.setGravity(Gravity.CENTER_VERTICAL);
+  stats.addView(connect);
+  TextView info=new TextView(this);info.setText("VPS через виджет");info.setTextSize(15);
+  info.setTextColor(0xff84e5ff);info.setTypeface(Typeface.DEFAULT_BOLD);
+  connect.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+  Button panelLink=button(this,"Открыть  ›",0xff113349,()->showPanel("vps"));
+  connect.addView(panelLink);
+  capacity=line("",14,Color.WHITE);
+  controlState=line("",12,SUBTLE);controlState.setPadding(0,0,0,0);
+  list=hub;
+  add("Состояние телефона    ›",0xff0b1927,()->showPanel("phone"));
+  TextView fast=line("Быстрые действия",16,Color.WHITE);
+  fast.setTypeface(Typeface.DEFAULT_BOLD);fast.setAccessibilityHeading(true);
+  LinearLayout first=quickRow(),second=quickRow();
+  quick(first,"Shorts","9:16",0xff66deff,0xff0d354b,"M5 2H19V22H5Z M10 8L15 12L10 16Z",()->pick(10,seconds()));
+  quick(first,"Звук","В M4A",0xffc7a6ff,0xff2b2046,"M3 10V14 M7 6V18 M12 2V22 M17 7V17 M21 10V14",()->pick(20,30));
+  quick(second,"Фото","В JPG",0xff74e5c4,0xff0c3836,"M2 3H22V21H2Z M2 17L9 10L15 16L18 13L22 17 M16 8H17",this::openPhoto);
+  quick(second,"На VPS","Панель",0xffffaa9b,0xff402330,"M3 15V21H21V15 M12 16V3 M5 10L12 3L19 10",()->showPanel("vps"));
+  hubItem("montage","Монтажный стол","Клипы, кадр и музыка");
+  hubItem("video-master","Video Master","Проверка, сцены и просмотр");
+  hubItem("assistant","ИИ-помощник","Текст и сценарии");
+  hubItem("screen","Управление экраном","CapCut и тест нажатия");
+  hubItem("files","Файлы","Исходники, текст и дубли");
+  hubItem("history","История заданий","Локальные действия");
+  pair("Голос",()->showPanel("voice"),"Настройки",()->showPanel("settings"));
+ }
  void dashboardHeader(){
   LinearLayout page=new LinearLayout(this);
   page.setOrientation(LinearLayout.VERTICAL);
-  page.setBackgroundColor(PAGE);
-  int gap=px(this,18);
+  page.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff0a2b3d,0xff071824,0xff050e1a}));
+  int gap=px(this,14);
+
   page.setOnApplyWindowInsetsListener((view,insets)->{
    Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
    view.setPadding(bars.left,bars.top,bars.right,bars.bottom);
@@ -101,18 +187,18 @@ public class Home extends Activity {
     new int[]{0xff0e2634,PAGE});
   header.setBackground(headerFill);
   header.setPadding(gap,px(this,13),gap,px(this,10));
-  list=new LinearLayout(this);
-  list.setOrientation(LinearLayout.VERTICAL);
-  TextView brand=line("ANDRIK  /  ТЕЛЕФОН",19,ACCENT);
-  brand.setGravity(Gravity.CENTER);
-  brand.setAccessibilityHeading(true);
-  brand.setTypeface(Typeface.DEFAULT_BOLD);
-  brand.setLetterSpacing(.08f);
-  brand.setPadding(0,0,0,px(this,3));
-  service=line("",12,SUBTLE);
-  service.setGravity(Gravity.CENTER);
+  ImageView mark=new ImageView(this);mark.setImageResource(R.drawable.mark);
+  header.addView(mark,new LinearLayout.LayoutParams(px(this,44),px(this,44)));
+  list=new LinearLayout(this);list.setOrientation(1);list.setPadding(px(this,10),0,0,0);
+  TextView brand=line("ANDRIK   /   MOBILE",11,0xff78dfff);
+  brand.setTypeface(Typeface.DEFAULT_BOLD);brand.setLetterSpacing(.10f);brand.setPadding(0,0,0,0);
+  TextView phone=line("Honor 90",22,Color.WHITE);
+  phone.setTypeface(Typeface.DEFAULT_BOLD);phone.setAccessibilityHeading(true);phone.setPadding(0,0,0,0);
+  service=line("",12,SUBTLE);service.setGravity(Gravity.START);
+
   service.setPadding(0,px(this,2),0,0);
   header.addView(list,new LinearLayout.LayoutParams(0,-2,1));
+  header.addView(button(this,"Меню",CARD,()->showPanel("")));
   page.addView(header);
   dashboard=new ScrollView(this);
   dashboard.setFillViewport(true);
@@ -134,7 +220,15 @@ public class Home extends Activity {
   page.addView(footer);
 
   setContentView(page);
-  status=line("Выбери действие",15,0xffbde9ff);
+  status=line("",14,0xffbde9ff);
+  status.setVisibility(View.GONE);
+  status.addTextChangedListener(new android.text.TextWatcher(){
+   public void beforeTextChanged(CharSequence t,int a,int b,int c){}
+   public void onTextChanged(CharSequence t,int a,int b,int c){}
+   public void afterTextChanged(android.text.Editable t){
+    status.setVisibility(t.length()==0||"Выбери действие".contentEquals(t)?View.GONE:View.VISIBLE);
+   }
+  });
   int p=px(this,12);
   status.setPadding(p,p,p,p);
   status.setBackground(bg(this,CARD));
@@ -195,9 +289,9 @@ public class Home extends Activity {
   caption.setSpan(new android.text.style.RelativeSizeSpan(.78f),label.length()+1,text.length(),0);
   caption.setSpan(new android.text.style.ForegroundColorSpan(featured?0xffbaefdf:SUBTLE),label.length()+1,text.length(),0);
   Button card=button(this,label,featured?MAIN_ACTION:CARD,()->showPanel(key));
-  card.setText(caption);card.setTextSize(17);card.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+  card.setText(caption);card.setTextSize(16);card.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
   card.setPadding(px(this,17),px(this,10),px(this,17),px(this,10));
-  card.setMinHeight(px(this,58));
+  card.setMinHeight(px(this,52));
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,px(this,4),0,px(this,4));
   hub.addView(card,lp);
  }
@@ -262,21 +356,9 @@ public class Home extends Activity {
   body=list;
   hub=new LinearLayout(this);hub.setOrientation(LinearLayout.VERTICAL);body.addView(hub);
   list=hub;
-  TextView title=line("Центр управления",25,Color.WHITE);
-  title.setTypeface(Typeface.DEFAULT_BOLD);
-  title.setGravity(Gravity.CENTER);
-  title.setAccessibilityHeading(true);
   hints.put("studio","Выбери действие");
   hints.put("settings","Настройки и дополнительные функции");
-  hubItem("montage","Монтажный стол","Собрать клипы, настроить кадр и музыку");
-  hubItem("assistant","ИИ-помощник","Текстовые команды и сценарии");
-  hubItem("voice","Голосовое управление","Сказать команду");
-  hubItem("screen","Управление экраном","Тест и разрешённые приложения");
-  hubItem("video-master","Video Master","Shorts, анализ, звук и просмотр");
-  hubItem("files","Файлы","Видео, фото и поиск дублей");
-  hubItem("phone","Состояние телефона","Заряд, память и диагностика");
-  hubItem("history","История заданий","Последние локальные действия");
-  hubItem("settings","Настройки","Подключения и дополнительные функции");
+  homeCards();
 
   panel("assistant","ИИ-помощник");
   line("Команды обрабатываются на телефоне. Модель не выполняет самостоятельные действия.",14,0xffbed9ee);
@@ -331,16 +413,17 @@ public class Home extends Activity {
   add("Добавить видео в монтажный стол",MAIN_ACTION,()->{showPanel("montage");pickMontage(false);});
   action("ocr","Прочитать текст","Нажми «Прочитать текст» и выбери фото или снимок экрана.",()->pick(12,30));
   add("Открыть последнее готовое видео",0xff00645e,this::play);
-  add("Фото → JPG",0xff14364e,()->{
-   if(film.busy||reading||modelBusy()){msg("Сначала заверши обработку.");return;}
-   if(powerReady())startActivity(new Intent(this,JpegTool.class));
-  });
+  add("Фото → JPG",0xff14364e,this::openPhoto);
+
   add("Проверить папки старых версий",0xff14364e,this::pickLegacyFolder);
   add("Найти точные дубли",0xff14364e,this::pickDuplicateFolder);
   add("Папка исходных клипов",0xff14364e,this::latestFolderSettings);
 
   panel("vps","VPS");
-  line("Не подключён к этой сборке. Приложение не обращается к VPS или ANDRIK RADIO, не меняет сервер и не запускает команды.",15,0xffbed9ee);
+  line("Связь проверяется в локальной панели Honor90. Само приложение не подключается к серверу.",15,SUBTLE);
+  line("1. Запусти Honor90 в Termux:Widget. Если панель уже работает, переходи дальше.\n\n2. В том же браузере нажми «Проверить VPS». Если видишь ошибку 403, открой страницу из виджета.\n\n3. Выбери «На VPS» и подтверди отправку нужного файла из OUTPUT. Ролики из Movies/ANDRIK туда автоматически не копируются.",15,Color.WHITE);
+  add("Открыть локальную панель",MAIN_ACTION,this::openLegacyPanel);
+  line("Адрес на телефоне · 127.0.0.1:18790",13,SUBTLE);
   panel("computer","Управление компьютером");
   line("Недоступно. У этой сборки нет подключения к компьютеру, удалённого рабочего стола или запуска команд на другом устройстве.",15,0xffbed9ee);
 
@@ -359,7 +442,7 @@ public class Home extends Activity {
   });
   add("Папка исходных клипов",0xff14364e,this::latestFolderSettings);
   add("Разрешённые приложения",0xff14364e,this::permissions);
-  add("VPS · не подключён",CARD,()->showPanel("vps"));
+  add("VPS · через виджет",CARD,()->showPanel("vps"));
   add("Управление компьютером · недоступно",CARD,()->showPanel("computer"));
   list=body;
   monitor.post(checkPower);
@@ -930,11 +1013,11 @@ public class Home extends Activity {
   getSystemService(ActivityManager.class).getMemoryInfo(mem);
   String battery=pct>=0&&pct<=100?pct+"%":"—";
   String temp=b!=null&&b.hasExtra(BatteryManager.EXTRA_TEMPERATURE)?b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,0)/10.0+"°C":"—";
-  StringBuilder summary=new StringBuilder("Батарея ").append(battery).append(" · ").append(temp)
-   .append(String.format(Locale.getDefault()," · ОЗУ %.1f ГиБ",mem.availMem/1073741824.)).append("\nЛокально · ")
-   .append(Eye.current==null?"экран выключен":"экран доступен").append(" · ")
-   .append(!LocalInference.INCLUDED?"ИИ-команды":localModel!=null&&localModel.isReady()?"Qwen готова":"ИИ-команды · Qwen опция");
-  service.setText(summary);
+  service.setText(battery+"  ·  "+temp);
+  if(capacity!=null)capacity.setText(String.format(Locale.getDefault(),"Свободно %.1f ГиБ   ·   ОЗУ %.1f ГиБ",getFilesDir().getUsableSpace()/1073741824.,mem.availMem/1073741824.));
+  if(controlState!=null)controlState.setText((Eye.current==null?"Управление выключено":"Служба подключена")+
+   (localModel!=null&&localModel.isReady()?"  ·  Qwen готова":""));
+
  }
  protected void onResume(){super.onResume();updateHeaderStatus();}
  @Override protected void onSaveInstanceState(Bundle out){
