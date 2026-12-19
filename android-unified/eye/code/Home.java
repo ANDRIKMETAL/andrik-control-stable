@@ -287,6 +287,7 @@ public class Home extends Activity {
   if(montage!=null&&!"montage".equals(key))montage.releasePreview();
   if(master!=null&&!"video-master".equals(key)){master.releasePreview();master.cancelDiagnosis(false);}
   if(mediaLibrary!=null&&!"media-library".equals(key))mediaLibrary.cancel();
+  if(vps!=null&&!"vps".equals(key))vps.cancelRemoteWork();
   if(resultPlayer!=null){resultPlayer.pause();resultPlayer.section(key.isEmpty()||"shorts".equals(key)||"assistant".equals(key)||"video-master".equals(key)||"files".equals(key)||"montage".equals(key));}
   for(Map.Entry<String,LinearLayout> pane:panels.entrySet())pane.getValue().setVisibility(pane.getKey().equals(key)?View.VISIBLE:View.GONE);
   hub.setVisibility(panels.containsKey(key)?View.GONE:View.VISIBLE);
@@ -1174,6 +1175,6 @@ public class Home extends Activity {
   out.putBoolean("latest.repair-after-folder",latestRepairAfterFolder);
  }
  @Override protected void onPause(){if(master!=null)master.releasePreview();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(true);super.onPause();}
- protected void onStop(){if(mediaLibrary!=null)mediaLibrary.cancel();if(master!=null)master.cancelDiagnosis(false);if(vps!=null)vps.cancelBiometric();if(playerDialog!=null)playerDialog.dismiss();super.onStop();if(localModel!=null)localModel.cancel();}
+ protected void onStop(){if(mediaLibrary!=null)mediaLibrary.cancel();if(master!=null)master.cancelDiagnosis(false);if(vps!=null){vps.cancelBiometric();vps.cancelRemoteWork();}if(playerDialog!=null)playerDialog.dismiss();super.onStop();if(localModel!=null)localModel.cancel();}
  protected void onDestroy(){if(mediaLibrary!=null)mediaLibrary.close();if(master!=null)master.cancelDiagnosis(false);if(vps!=null)vps.stop("Остановлено.");activePanel="";syncPanelBack();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(false);if(inventoryCancel!=null)inventoryCancel.cancel();if(latestCancel!=null)latestCancel.cancel();if(localModel!=null)localModel.close();monitor.removeCallbacks(checkPower);film.stop();if(mic!=null)mic.destroy();super.onDestroy();}
 }

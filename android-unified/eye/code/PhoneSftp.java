@@ -2,6 +2,8 @@ package com.andrikmetal.eyelocal;
 
 import com.jcraft.jsch.*;
 import java.util.*;
+import java.util.function.BooleanSupplier;
+import java.util.function.LongConsumer;
 import java.io.*;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -73,6 +75,50 @@ final class PhoneSftp implements AutoCloseable {
    try{ch.rm(temp);}catch(Exception ignored){}
    throw e;
   }
+ }
+ private static final int LIST_FILE_LIMIT=300, LIST_ROW_LIMIT=2400;
+ private static final int SFTP_SIZE_FLAG=0x1, SFTP_TIME_FLAG=0x8;
+ record RemoteFile(String name,long size,long modifiedSeconds){}
+ record RemoteListing(List<RemoteFile> files,boolean truncated){}
+ private static RemoteFile inputEntry(String name,SftpATTRS attrs){
+  if(!VpsReadPolicy.nameAllowed(name)||attrs==null||!attrs.isReg()||(attrs.getFlags()&SFTP_SIZE_FLAG)==0||attrs.getSize()<0)return null;
+  long modified=(attrs.getFlags()&SFTP_TIME_FLAG)==0?-1L:Integer.toUnsignedLong(attrs.getMTime());
+  return new RemoteFile(name,attrs.getSize(),modified);
+ }
+ private ChannelSftp inputChannel(BooleanSupplier canceled)throws Exception{
+  VpsReadPolicy.check(canceled);
+  ChannelSftp ch=files;
+  if(!online()||ch==null)throw new IOException("Подключение закрыто.");
+  if(!ch.lstat("/INPUT").isDir()||!"/INPUT".equals(ch.realpath("/INPUT")))throw new IOException("Папка /INPUT недоступна.");
+  VpsReadPolicy.check(canceled);return ch;
+ }
+ synchronized RemoteListing listInput(BooleanSupplier canceled)throws Exception{
+  ChannelSftp ch=inputChannel(canceled);
+  ArrayList<RemoteFile> found=new ArrayList<>();HashSet<String> seen=new HashSet<>();
+  int[] count={0};boolean[] more={false};
+  ch.ls("/INPUT",entry->{
+   if(VpsReadPolicy.stopped(canceled))return ChannelSftp.LsEntrySelector.BREAK;
+   if(++count[0]>LIST_ROW_LIMIT){more[0]=true;return ChannelSftp.LsEntrySelector.BREAK;}
+   RemoteFile item=inputEntry(entry.getFilename(),entry.getAttrs());
+   if(item==null||!seen.add(item.name()))return ChannelSftp.LsEntrySelector.CONTINUE;
+   if(found.size()>=LIST_FILE_LIMIT){more[0]=true;return ChannelSftp.LsEntrySelector.BREAK;}
+   found.add(item);return ChannelSftp.LsEntrySelector.CONTINUE;
+  });
+  VpsReadPolicy.check(canceled);
+  found.sort(Comparator.comparingLong(RemoteFile::modifiedSeconds).reversed().thenComparing(RemoteFile::name));
+  return new RemoteListing(List.copyOf(found),more[0]);
+ }
+ synchronized long downloadInput(RemoteFile file,OutputStream output,BooleanSupplier canceled,LongConsumer progress)throws Exception{
+  if(file==null||!VpsReadPolicy.nameAllowed(file.name())||file.size()<0||file.size()>VpsReadPolicy.MAX_BYTES||output==null)
+   throw new IOException("Файл недоступен для загрузки.");
+  ChannelSftp ch=inputChannel(canceled);
+  String path="/INPUT/"+file.name();
+  if(!file.equals(inputEntry(file.name(),ch.lstat(path))))throw new IOException("Файл изменился. Обнови список.");
+  VpsReadPolicy.check(canceled);long total;
+  try(InputStream input=ch.get(path)){total=VpsReadPolicy.copy(input,output,file.size(),canceled,progress);}
+  VpsReadPolicy.check(canceled);
+  if(!file.equals(inputEntry(file.name(),ch.lstat(path))))throw new IOException("Файл изменился во время загрузки.");
+  VpsReadPolicy.check(canceled);return total;
  }
  public void close(){
   closed=true;

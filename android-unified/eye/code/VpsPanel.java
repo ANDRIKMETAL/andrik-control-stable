@@ -8,6 +8,10 @@ import javax.crypto.Cipher;
 import android.net.Uri;
 import android.os.*;
 import android.text.InputType;
+import android.text.TextWatcher;
+import android.text.Editable;
+import android.text.InputFilter;
+import android.text.format.Formatter;
 import android.view.View;
 import android.widget.*;
 import java.util.*;
@@ -21,7 +25,11 @@ final class VpsPanel {
  private final EditText host,port,user,secret;
  private final TextView message,badge;
  private TextView passwordTitle;
- private final Button login,send,keyButton,disconnect;
+ private final Button login,send,keyButton,disconnect,browse,stopRemote,openSaved;
+ private final ProgressBar readProgress;
+ private CancellationSignal remoteWork;
+ private AlertDialog remoteDialog;
+ private VpsMediaDownload.Result savedCopy;
  private final Handler timer=new Handler(Looper.getMainLooper());
  private Uri identity;
  private boolean fromTermux;
@@ -59,6 +67,14 @@ final class VpsPanel {
   h.list.addView(rememberBio,new LinearLayout.LayoutParams(-1,-2));
   login=add("Подключиться",Home.MAIN_ACTION,()->connect(null));
   send=add("Выбрать файл для отправки",Home.MAIN_ACTION,()->choose(SEND));
+  browse=add("Файлы на VPS · /INPUT",Home.CARD,this::readFolder);
+  readProgress=new ProgressBar(h,null,android.R.attr.progressBarStyleHorizontal);
+  readProgress.setMax(100);
+  readProgress.setContentDescription("Ход скачивания");
+  readProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(Home.ACCENT));
+  h.list.addView(readProgress,new LinearLayout.LayoutParams(-1,Home.px(h,10)));
+  stopRemote=add("Отменить операцию",Home.CARD,this::cancelRemoteWork);
+  openSaved=add("Открыть скачанную копию",Home.CARD,this::openLocalCopy);
   disconnect=add("Отключиться",0xff773149,()->stop("Соединение закрыто."));
   keyButton=add("Войти с ключом SSH",Home.CARD,()->{
    secret.setText("");
@@ -109,6 +125,11 @@ final class VpsPanel {
   h.vpsQuick.setText(open?"Открыть":busy?"Соединяю…":"Подключить");
   login.setVisibility(open?View.GONE:View.VISIBLE);
   send.setVisibility(open?View.VISIBLE:View.GONE);send.setEnabled(!busy);
+  browse.setVisibility(open?View.VISIBLE:View.GONE);browse.setEnabled(!busy);
+  stopRemote.setVisibility(remoteWork==null?View.GONE:View.VISIBLE);
+  stopRemote.setEnabled(remoteWork!=null&&!remoteWork.isCanceled());
+  if(remoteWork==null)readProgress.setVisibility(View.GONE);
+  openSaved.setVisibility(savedCopy!=null?View.VISIBLE:View.GONE);openSaved.setEnabled(!busy);
   disconnect.setVisibility(client!=null?View.VISIBLE:View.GONE);
   badge.setText(open?"VPS подключён":busy?"Подключение…":"VPS отключён");
   badge.setTextColor(open?Home.ACCENT:0xff84e5ff);
@@ -245,7 +266,7 @@ final class VpsPanel {
   }catch(RuntimeException e){cancelBiometric();throw e;}
  }
  void stop(String why){
-  cancelBiometric();timer.removeCallbacksAndMessages(null);busy=false;secret.setText("");
+  cancelRemoteWork();remoteWork=null;cancelBiometric();timer.removeCallbacksAndMessages(null);busy=false;secret.setText("");
   PhoneSftp old=client;client=null;
   if(old!=null)new Thread(old::close).start();
   pendingExport=null;message.setText(why);refresh();
@@ -378,6 +399,136 @@ final class VpsPanel {
   new AlertDialog.Builder(h).setTitle("Отправить готовый ролик?")
    .setMessage(host.getText()+" · /INPUT\nФайл будет отправлен отдельной копией.")
    .setPositiveButton("Отправить",(d,i)->upload(c,selected,"mp4")).setNegativeButton("Отмена",null).show();
+ }
+ void cancelRemoteWork(){
+  if(remoteDialog!=null){AlertDialog old=remoteDialog;remoteDialog=null;old.dismiss();}
+  if(remoteWork==null||remoteWork.isCanceled())return;
+  remoteWork.cancel();message.setText("Останавливаю…");refresh();
+ }
+ private boolean vpsVisible(){return !h.isFinishing()&&!h.isDestroyed()&&"vps".equals(h.activePanel);}
+ private CancellationSignal beginRead(String notice){
+  CancellationSignal token=new CancellationSignal();
+  remoteWork=token;busy=true;timer.removeCallbacksAndMessages(null);message.setText(notice);
+  refresh();
+  return token;
+ }
+ private boolean endRead(PhoneSftp original,CancellationSignal token,String text){
+  if(client!=original||remoteWork!=token||h.isFinishing()||h.isDestroyed())return false;
+  remoteWork=null;
+  if(!original.online()){stop("Связь прервалась. Подключись снова.");return false;}
+  busy=false;message.setText(text);refresh();watch();
+  return !token.isCanceled()&&vpsVisible();
+ }
+ private void readFolder(){
+  PhoneSftp original=client;
+  if(!vpsVisible()||busy||original==null||!original.online())return;
+  CancellationSignal token=beginRead("Читаю папку /INPUT…");
+  new Thread(()->{
+   PhoneSftp.RemoteListing result=null;
+   try{result=original.listInput(token::isCanceled);}catch(Exception|LinkageError unavailable){}
+   PhoneSftp.RemoteListing ready=result;
+   h.runOnUiThread(()->{
+    String message=token.isCanceled()?"Чтение папки отменено.":ready==null?"Не удалось прочитать /INPUT. Проверь доступ к папке.":
+     "Файлов в списке: "+ready.files().size()+(ready.truncated()?" · показана часть папки":"")+".";
+    if(endRead(original,token,message)&&ready!=null)presentFiles(original,ready);
+   });
+  },"sftp-list-input").start();
+ }
+ private String uiFile(PhoneSftp.RemoteFile file){
+  return file.name()+"   ·   "+Formatter.formatShortFileSize(h,file.size());
+ }
+ private void trackDialog(AlertDialog dialog){
+  if(remoteDialog!=null)remoteDialog.dismiss();
+  remoteDialog=dialog;
+  dialog.setOnDismissListener(d->{if(remoteDialog==dialog)remoteDialog=null;});
+  dialog.show();
+ }
+ private void presentFiles(PhoneSftp original,PhoneSftp.RemoteListing listing){
+  if(!vpsVisible()||client!=original)return;
+  if(listing.files().isEmpty()){
+   trackDialog(new AlertDialog.Builder(h).setTitle("VPS · /INPUT")
+    .setMessage(listing.truncated()?"В просмотренной части папки нет подходящих файлов.":"Нет обычных файлов для просмотра. Подпапки, скрытые файлы и ссылки не показываются.")
+    .setPositiveButton("Закрыть",null).create());return;
+  }
+  LinearLayout box=new LinearLayout(h);box.setOrientation(LinearLayout.VERTICAL);
+  int margin=Home.px(h,16);box.setPadding(margin,0,margin,0);
+  TextView info=new TextView(h);info.setText(listing.truncated()?"Показана часть папки. Поиск работает по этому списку.":"Прочитано файлов: "+listing.files().size()+".");
+  info.setPadding(0,0,0,Home.px(h,8));box.addView(info);
+  EditText query=new EditText(h);query.setSingleLine(true);query.setHint("Поиск по названию");
+  query.setContentDescription("Поиск по названию файла VPS");query.setFilters(new InputFilter[]{new InputFilter.LengthFilter(80)});
+  box.addView(query);
+  ListView rows=new ListView(h);box.addView(rows,new LinearLayout.LayoutParams(-1,Home.px(h,300)));
+  ArrayList<PhoneSftp.RemoteFile> filtered=new ArrayList<>(listing.files());
+  ArrayAdapter<String> adapter=new ArrayAdapter<>(h,android.R.layout.simple_list_item_1,new ArrayList<>());
+  for(var file:filtered)adapter.add(uiFile(file));rows.setAdapter(adapter);
+  query.addTextChangedListener(new TextWatcher(){
+   public void beforeTextChanged(CharSequence a,int b,int c,int d){}
+   public void afterTextChanged(Editable e){}
+   public void onTextChanged(CharSequence value,int b,int c,int d){
+    String find=value.toString().strip().toLowerCase(Locale.ROOT);
+    filtered.clear();adapter.setNotifyOnChange(false);adapter.clear();
+    for(var file:listing.files())if(file.name().toLowerCase(Locale.ROOT).contains(find)){
+     filtered.add(file);adapter.add(uiFile(file));
+    }
+    adapter.notifyDataSetChanged();
+   }
+  });
+  AlertDialog dialog=new AlertDialog.Builder(h).setTitle("VPS · /INPUT").setView(box).setNegativeButton("Закрыть",null).create();
+  if(dialog.getWindow()!=null)dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+  rows.setOnItemClickListener((parent,view,index,id)->{
+   if(index<0||index>=filtered.size()||busy||client!=original||!vpsVisible())return;
+   var selected=filtered.get(index);dialog.dismiss();confirmCopy(original,selected);
+  });
+  trackDialog(dialog);
+ }
+ private void confirmCopy(PhoneSftp original,PhoneSftp.RemoteFile file){
+  boolean supported=VpsReadPolicy.mime(file.name())!=null&&file.size()>0&&file.size()<=VpsReadPolicy.MAX_BYTES;
+  AlertDialog.Builder box=new AlertDialog.Builder(h).setTitle("Файл на VPS")
+   .setMessage(uiFile(file)+"\n\n"+(supported?"Сохранить новую копию в «Загрузки / ANDRIK»? Файл на VPS не изменится.":"Для скачивания доступны видео, музыка и фото из поддерживаемых форматов, до 1 ГиБ."))
+   .setNegativeButton(supported?"Отмена":"Закрыть",null);
+  if(supported)box.setPositiveButton("Скачать",(d,w)->download(original,file));
+  trackDialog(box.create());
+ }
+ private void download(PhoneSftp original,PhoneSftp.RemoteFile file){
+  if(client!=original||busy||!original.online()||!vpsVisible())return;
+  savedCopy=null;
+  CancellationSignal token=beginRead("Скачиваю в «Загрузки / ANDRIK»…");
+  readProgress.setProgress(0);readProgress.setVisibility(View.VISIBLE);
+  new Thread(()->{
+   VpsMediaDownload.Result saved=null;
+   final long start=SystemClock.elapsedRealtime();long[] last={0};
+   String failure="Не удалось скачать. Обнови список и проверь связь и свободное место.";
+   try{
+    saved=VpsMediaDownload.save(h.getApplicationContext(),original,file,token,bytes->{
+     long now=SystemClock.elapsedRealtime(),elapsed=now-start;
+     if(now-last[0]<250&&bytes!=file.size())return;
+     last[0]=now;
+     int pc=(int)Math.min(100,bytes*100/file.size());
+     String speed=elapsed>=1000?" · "+Formatter.formatShortFileSize(h,bytes*1000/elapsed)+"/с":"";
+     h.runOnUiThread(()->{
+      if(client!=original||remoteWork!=token||token.isCanceled())return;
+      message.setText(pc+"% · "+Formatter.formatShortFileSize(h,bytes)+" / "+Formatter.formatShortFileSize(h,file.size())+speed);
+      readProgress.setProgress(pc,true);
+     });
+    });
+   }catch(IOException e){if("Не хватает места на телефоне.".equals(e.getMessage()))failure=e.getMessage();}
+   catch(Exception|LinkageError ignored){}
+   VpsMediaDownload.Result ready=saved;String hint=failure;
+   h.runOnUiThread(()->{
+    if(client!=original||remoteWork!=token||h.isDestroyed()||h.isFinishing())return;
+    if(ready!=null)savedCopy=ready;
+    endRead(original,token,ready!=null?"Скачано: Загрузки / ANDRIK / "+ready.name():
+     token.isCanceled()?"Скачивание отменено.":hint);
+   });
+  },"sftp-download-input").start();
+ }
+ private void openLocalCopy(){
+  if(savedCopy==null||!vpsVisible())return;
+  Uri file=savedCopy.uri();
+  Intent i=new Intent(Intent.ACTION_VIEW).setDataAndType(file,VpsReadPolicy.mime(savedCopy.name()))
+   .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+  try{h.startActivity(Intent.createChooser(i,"Открыть копию"));}
+  catch(ActivityNotFoundException|SecurityException unavailable){message.setText("Копия сохранена в «Загрузки / ANDRIK».");}
  }
  private void watch(){
   timer.removeCallbacksAndMessages(null);timer.postDelayed(expire,900000);timer.postDelayed(poll,5000);
