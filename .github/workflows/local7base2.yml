@@ -1,0 +1,516 @@
+name: ANDRIK EYE Local local7base2
+on:
+  push:
+    branches: [diagnostics/vps-20261218-1649]
+    paths: [.github/workflows/local7base2.yml]
+permissions: {}
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Build EYE Local on Android SDK
+        run: |
+          mkdir -p .
+          cat > AndroidManifest.xml <<'END_SOURCE'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+          <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35"/>
+          <uses-permission android:name="android.permission.RECORD_AUDIO"/><queries><intent><action android:name="android.speech.RecognitionService"/></intent><package android:name="com.lemon.lvoverseas"/></queries>
+          <application android:allowBackup="false" android:icon="@drawable/mark" android:label="EYE Local" android:theme="@android:style/Theme.Material.NoActionBar">
+          <activity android:name=".Home" android:configChanges="orientation|screenSize|keyboardHidden" android:exported="true">
+          <intent-filter android:label="Передать шаг в EYE"><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>
+          <intent-filter android:label="Шаг EYE"><action android:name="android.intent.action.PROCESS_TEXT"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>
+          <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+          </activity>
+          <activity android:name=".Demo" android:exported="false"/>
+          <activity android:name=".Preview" android:exported="false" android:excludeFromRecents="true"/>
+          <service android:name=".Eye" android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:label="EYE Local · CapCut">
+          <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+          <meta-data android:name="android.accessibilityservice" android:resource="@xml/eye"/>
+          </service>
+          </application></manifest>
+          END_SOURCE
+          mkdir -p .
+          cat > build.gradle <<'END_SOURCE'
+          plugins { id 'com.android.application' version '8.8.2' }
+          android {
+           namespace 'com.andrikmetal.eyelocal'
+           compileSdk 35
+           defaultConfig {
+            applicationId 'com.andrikmetal.eyelocal'
+            minSdk 34
+            targetSdk 35
+            versionCode 70
+            versionName '7.0'
+            ndk { abiFilters 'arm64-v8a', 'x86_64' }
+           }
+           sourceSets { main { manifest.srcFile 'AndroidManifest.xml'; java.srcDirs=['code']; res.srcDirs=['res']; assets.srcDirs=['assets'] } }
+           compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+          }
+          dependencies {
+           implementation 'androidx.media3:media3-transformer:1.6.1'
+           implementation 'androidx.media3:media3-effect:1.6.1'
+           implementation 'com.rmtheis:tess-two:9.1.0'
+          }
+          END_SOURCE
+          mkdir -p .
+          cat > build.sh <<'END_SOURCE'
+          set -eu
+          export JAVA_HOME="${JAVA_HOME_17_X64:-$JAVA_HOME}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          mkdir -p assets
+          for lang in rus eng; do
+           curl -fsSL --retry 3 "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/$lang.traineddata" -o "assets/$lang.traineddata"
+          done
+          sha256sum assets/*.traineddata
+          gradle --no-daemon --console plain assembleRelease
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          export SIGNPASS=$(openssl rand -hex 22)
+          keytool -genkeypair -keystore temp.p12 -alias mobile -keyalg RSA -keysize 3072 -validity 3650 -storepass:env SIGNPASS -dname "CN=ANDRIK EYE Local"
+          "$bt/apksigner" sign --ks temp.p12 --ks-pass env:SIGNPASS --out EYE-Local-7.apk build/outputs/apk/release/*unsigned.apk
+          "$bt/apksigner" verify --verbose EYE-Local-7.apk
+          "$bt/aapt" dump permissions EYE-Local-7.apk | tee perms.txt
+          ! grep -q 'android.permission.INTERNET' perms.txt || exit 1
+          sha256sum EYE-Local-7.apk
+          END_SOURCE
+          mkdir -p code
+          cat > code/Brain.java <<'END_SOURCE'
+          package com.andrikmetal.eyelocal;
+          import java.util.*;
+          final class Brain {
+           static String clean(String q){return q.toLowerCase(Locale.ROOT).replace('ё','е').replaceAll("[^а-яa-z0-9]+"," ").trim();}
+           static int classify(String s){
+            String t=clean(s);
+            if(t.isEmpty()||t.matches(".*(удал|оплат|платеж|отправ|публику|отмен|банк|покуп|парол|купи|сотр|не делай|стоп).*"))return 4;
+            byte[] w=Base64.getDecoder().decode(Weights.DATA);
+            boolean[] x=new boolean[512];int count=0;
+            for(String word:t.split(" ")){
+             String q="^"+word+"$";
+             for(int i=0;i<q.length()-2;i++){
+              int j=(q.charAt(i)*961+q.charAt(i+1)*31+q.charAt(i+2))%512;
+              if(!x[j]){x[j]=true;count++;}
+             }
+            }
+            double[] y=new double[5];
+            for(int h=0;h<20;h++){
+             double a=0;
+             for(int j=0;j<512;j++)if(x[j])a+=w[j*20+h];
+             a=Math.tanh(a/(Math.sqrt(Math.max(1,count))*Weights.SCALE));
+             for(int k=0;k<5;k++)y[k]+=a*w[10240+h*5+k]/Weights.SCALE;
+            }
+            int best=0;double sum=0;
+            for(int i=0;i<5;i++){sum+=Math.exp(y[i]);if(y[i]>y[best])best=i;}
+            return Math.exp(y[best])/sum>=.82?best:4;
+           }
+           static int duration(String s){
+            java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?:^| )(\\d{1,3}) *(?:сек[а-я]*|с|s)(?: |$)").matcher(clean(s));
+            if(!m.find())return 30;
+            int i=Integer.parseInt(m.group(1));return i>=1&&i<=30?i:0;
+           }
+          }
+          END_SOURCE
+          mkdir -p code
+          cat > code/Demo.java <<'END_SOURCE'
+          package com.andrikmetal.eyelocal;
+          import android.os.*;
+          import android.graphics.Color;
+          import android.widget.*;
+          import android.view.*;
+          import android.view.accessibility.AccessibilityNodeInfo;
+          public class Demo extends Home{
+           boolean fromEye;
+           public void onCreate(Bundle b){
+            super.onCreate(b);base();line("Проверка управления",24,Color.WHITE);
+            TextView result=line("Нажми «Выполнить 1 шаг» на плавающей панели EYE. Тестовую кнопку не трогай.",16,0xffc7e4ff);
+            result.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            add("Тест кнопки",0xff1a4466,()->{
+             result.setText(fromEye?"✓ EYE нажал кнопку · тест пройден":"Ручное нажатие · тест не пройден. Подтверди шаг в панели EYE.");
+             result.setTextColor(fromEye?0xff70efc6:0xffffcf85);
+             if(fromEye)android.util.Log.i("EyeSelfTest","DEMO_ACTION_VERIFIED");
+            });
+            View test=list.getChildAt(list.getChildCount()-1);
+            test.setId(R.id.eye_test);
+            // Only this local test control is intentionally exposed. Keep obscured-touch filtering enabled.
+            test.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_NO);
+            test.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            test.setContentDescription("Тест кнопки");
+            test.setAccessibilityDelegate(new View.AccessibilityDelegate(){
+             @Override public boolean performAccessibilityAction(View view,int action,Bundle args){
+              Eye e=Eye.current;
+              fromEye=action==AccessibilityNodeInfo.ACTION_CLICK&&e!=null&&e.demo&&e.started&&e.proof!=null&&args!=null&&e.proof.equals(args.getString("eye.step"));
+              if(fromEye)e.proof=null;
+              try{return super.performAccessibilityAction(view,action,args);}finally{fromEye=false;}
+             }
+            });
+            add("Вернуться",0xff163145,()->{if(Eye.current!=null)Eye.current.stopEye();finish();});
+           }
+          }
+          END_SOURCE
+          mkdir -p code
+          cat > code/Eye.java <<'END_SOURCE'
+          package com.andrikmetal.eyelocal;
+          import android.accessibilityservice.AccessibilityService;
+          import android.app.*;
+          import android.content.*;
+          import android.graphics.*;
+          import android.hardware.HardwareBuffer;
+          import android.os.*;
+          import android.view.*;
+          import android.view.accessibility.*;
+          import android.widget.*;
+          import java.util.*;
+          
+          public class Eye extends AccessibilityService {
+           static final String CAP="com.lemon.lvoverseas";
+           static Eye current;
+           static Bitmap picture;
+           Handler h=new Handler(Looper.getMainLooper());
+           WindowManager wm; LinearLayout card; WindowManager.LayoutParams layout;
+           String proof;
+           String target="",request="";boolean demo,started;int generation;long deadline;
+           public void onServiceConnected(){current=this;wm=getSystemService(WindowManager.class);}
+           public void onAccessibilityEvent(AccessibilityEvent e){}
+           public void onInterrupt(){stopEye();}
+           public void onDestroy(){stopEye();if(current==this)current=null;super.onDestroy();}
+           void stopEye(){
+            generation++;proof=null;target="";request="";started=false;h.removeCallbacksAndMessages(null);
+            if(card!=null){try{wm.removeViewImmediate(card);}catch(Exception ignored){}card=null;}
+           }
+           void arm(boolean test,String q){
+            stopEye();demo=test;target=test?getPackageName():CAP;request=q;deadline=SystemClock.elapsedRealtime()+300000;
+            h.postDelayed(this::tick,450);
+           }
+           AccessibilityNodeInfo root(){
+            if(target.isEmpty()||SystemClock.elapsedRealtime()>=deadline||getSystemService(KeyguardManager.class).isKeyguardLocked()||!getSystemService(PowerManager.class).isInteractive())return null;
+            AccessibilityNodeInfo n=getRootInActiveWindow();
+            if(n==null||!target.contentEquals(n.getPackageName()==null?"":n.getPackageName())||n.isPassword())return null;
+            AccessibilityWindowInfo win=n.getWindow();
+            if(win==null||win.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION||!win.isActive())return null;
+            if(demo&&!hasDemo(n))return null;
+            return n;
+           }
+           static final String TEST_ID="com.andrikmetal.eyelocal:id/eye_test";
+           boolean hasDemo(AccessibilityNodeInfo n){return !n.findAccessibilityNodeInfosByViewId(TEST_ID).isEmpty()||!n.findAccessibilityNodeInfosByText("Проверка управления").isEmpty();}
+           void testReady(int session,int tries){
+            if(generation!=session||card==null||!demo)return;
+            AccessibilityNodeInfo n=root();
+            if(n==null){stopEye();return;}
+            ArrayList<Step> a=options(n);
+            if(a.size()==1){confirm(a.get(0));return;}
+            if(tries>0)h.postDelayed(()->testReady(session,tries-1),250);
+            else {header("Нет кнопки · ID "+n.findAccessibilityNodeInfosByViewId(TEST_ID).size()+" · текст "+n.findAccessibilityNodeInfosByText("Тест кнопки").size()+"");btn(row(),"Повторить поиск",0xff006455,()->testReady(session,10));}
+           }
+           void tick(){
+            if(target.isEmpty())return;
+            try{
+             AccessibilityNodeInfo n=root();
+             if(n==null){if(started||SystemClock.elapsedRealtime()>deadline-285000){stopEye();return;}}
+             else if(!started){
+              started=true;card=new LinearLayout(this);card.setOrientation(1);card.setBackground(Home.bg(this,0xfa0b2031));int p=Home.px(this,8);card.setPadding(p,p,p,p);
+              layout=new WindowManager.LayoutParams(-1,-2,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
+              layout.gravity=Gravity.BOTTOM;layout.y=Home.px(this,32);wm.addView(card,layout);
+              if(demo){header("Ищу тестовую кнопку…");testReady(generation,12);}
+              else if(request.isEmpty())menu("CapCut · выбери шаг");
+              else{String q=request;request="";choose(q);}
+             }
+             h.postDelayed(this::tick,500);
+            }catch(Exception e){stopEye();}
+           }
+           LinearLayout row(){LinearLayout r=new LinearLayout(this);card.addView(r);return r;}
+           void btn(LinearLayout r,String title,int c,Runnable action){
+            Button b=Home.button(this,title,c,()->{if(card==null)return;try{if(root()==null){stopEye();return;}action.run();}catch(Exception e){stopEye();}});
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(3,3,3,3);r.addView(b,lp);
+           }
+           void header(String text){
+            card.removeAllViews();LinearLayout bar=row();
+            btn(bar,"EYE  ↕",0xff153d59,()->{layout.gravity=layout.gravity==Gravity.BOTTOM?Gravity.TOP:Gravity.BOTTOM;wm.updateViewLayout(card,layout);});
+            btn(bar,"Кадр",0xff233953,this::capture);btn(bar,"Стоп",0xff842d42,this::stopEye);
+            TextView info=new TextView(this);info.setTextColor(0xffa8f4ec);info.setTextSize(15);info.setText(text);info.setPadding(12,9,12,9);card.addView(info);
+           }
+           static class Step{
+            AccessibilityNodeInfo node;int action;String label,identity;
+            Step(AccessibilityNodeInfo n,int a,String s){node=n;action=a;label=s;Rect b=new Rect();n.getBoundsInScreen(b);identity=n.getWindowId()+"|"+a+"|"+s+"|"+b.flattenToString()+"|"+n.getViewIdResourceName();}
+           }
+           static String clean(String s){return s.trim().replaceAll("\\s+"," ").toLowerCase(Locale.ROOT);}
+           static boolean safe(String s){
+            return !clean(s).matches(".*(удал|стереть|опублик|публикац|поделит|отправ|плат|подпис|купить|разреш|доступ|войти|парол|сброс|подтверд|delete|remove|publish|share|send|pay|buy|subscri|allow|permission|login|password|confirm|purchase|sign in|checkout|reset|post|discard|platb|zdieľ|odstrá|vyma|prihl|odosla|видал|надісл|оплат|[0-9]{6}).*");
+           }
+           ArrayList<Step> options(AccessibilityNodeInfo n){
+            ArrayList<Step> a=new ArrayList<>();if(n==null)return a;
+            if(demo){
+             List<AccessibilityNodeInfo> candidates=n.findAccessibilityNodeInfosByViewId(TEST_ID);
+             if(candidates.isEmpty())candidates=n.findAccessibilityNodeInfosByText("Тест кнопки");
+             for(AccessibilityNodeInfo k:candidates){
+              if(k.isEnabled()&&k.isClickable()&&!k.isPassword()&&getPackageName().equals(String.valueOf(k.getPackageName()))&&
+               (TEST_ID.equals(k.getViewIdResourceName())||"тест кнопки".equals(clean(String.valueOf(k.getContentDescription())))))
+               a.add(new Step(k,AccessibilityNodeInfo.ACTION_CLICK,"Тест кнопки"));
+             }
+             return a;
+            }
+            ArrayDeque<AccessibilityNodeInfo> q=new ArrayDeque<>();q.add(n);
+            for(int i=0;i<500&&!q.isEmpty();i++){
+             AccessibilityNodeInfo k=q.remove();
+             if(k.isPassword()||k.isEditable()||!target.equals(String.valueOf(k.getPackageName())))continue;
+             if(k.isVisibleToUser()&&k.isEnabled()){
+              String s=k.getText()==null?"":k.getText().toString().trim();
+              String desc=k.getContentDescription()==null?"":k.getContentDescription().toString().trim();
+              if(s.isEmpty())s=desc;
+              if(k.isClickable()&&!s.isEmpty()&&s.length()<=55&&safe(s+" "+desc+" "+k.getViewIdResourceName())&&(!demo||s.equals("Тест кнопки")))a.add(new Step(k,AccessibilityNodeInfo.ACTION_CLICK,s));
+              if(!demo&&k.isScrollable()){
+               for(AccessibilityNodeInfo.AccessibilityAction act:k.getActionList()){
+                int id=act.getId();
+                if(id==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD||id==AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)a.add(new Step(k,id,(id==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD?"Прокрути вниз":"Прокрути вверх")));
+               }
+              }
+             }
+             for(int j=0;j<k.getChildCount()&&q.size()<500;j++){AccessibilityNodeInfo c=k.getChild(j);if(c!=null)q.add(c);}
+            }return a;
+           }
+           void menu(String msg){header(msg);LinearLayout r=row();btn(r,"Кнопки экрана",0xff006455,()->page(0));btn(r,"Свернуть",0xff203e55,()->{
+            card.removeAllViews();LinearLayout b=row();btn(b,"EYE · раскрыть",0xff193758,()->menu("Выбери шаг"));btn(b,"Стоп",0xff842d42,this::stopEye);
+           });}
+           void page(int offset){
+            ArrayList<Step> a=options(root());if(offset>=a.size())offset=0;
+            header(a.isEmpty()?"Нет доступных кнопок. Можно снять кадр.":"Элементы · "+(offset+1)+"–"+Math.min(offset+4,a.size())+" из "+a.size());
+            for(int i=offset;i<Math.min(offset+4,a.size());i++){Step s=a.get(i);btn(row(),s.label,0xff193850,()->confirm(s));}
+            int next=offset+4;LinearLayout r=row();btn(r,"Назад",0xff254157,()->menu("Выбери шаг"));if(a.size()>4)btn(r,next<a.size()?"Дальше":"Сначала",0xff254157,()->page(next));
+           }
+           void choose(String q){
+            String name=clean(q).replaceFirst("^(нажми|открой|tap) +","");
+            Step found=null;
+            for(Step s:options(root()))if(clean(s.label).equals(name)){if(found!=null){menu("Несколько совпадений. Выбери вручную.");return;}found=s;}
+            if(found==null)menu("Точного совпадения нет. Выбери вручную.");else confirm(found);
+           }
+           void confirm(Step s){
+            Rect r=new Rect();s.node.getBoundsInScreen(r);
+            header((demo?"Тест":"CapCut")+" · "+s.label+" · "+r.centerX()+", "+r.centerY());
+            LinearLayout bar=row();btn(bar,"Выполнить 1 шаг",0xff006657,()->{
+             ArrayList<Step> latest=options(root());Step match=null;
+             for(Step v:latest)if(v.node.equals(s.node)&&(v.identity.equals(s.identity)||(demo&&latest.size()==1))){if(match!=null){menu("Неоднозначная кнопка");return;}match=v;}
+             if(match==null){menu("Экран изменился. Выбери заново.");return;}
+             if(demo){
+              proof=UUID.randomUUID().toString();
+              Bundle data=new Bundle();data.putString("eye.step",proof);
+              boolean accepted=match.node.performAction(AccessibilityNodeInfo.ACTION_CLICK,data);
+              header(accepted?"Проверь результат на тестовом экране":"Android отклонил шаг");
+              btn(row(),"Повторить тест",0xff006455,()->testReady(generation,10));
+              return;
+             }
+             boolean ok=match.node.performAction(match.action);
+             menu(ok?"Шаг принят Android. Проверь результат.":"Приложение отклонило действие.");
+            });btn(bar,"Отмена",0xff2e405b,()->menu("Отменено"));
+           }
+           void capture(){
+            AccessibilityNodeInfo n=root();int win=n.getWindowId(),id=generation;
+            header("Снимок текущего окна · локально");
+            takeScreenshotOfWindow(win,getMainExecutor(),new TakeScreenshotCallback(){
+             public void onFailure(int e){if(id==generation&&card!=null)menu("Снимок недоступен · "+e);}
+             public void onSuccess(ScreenshotResult s){
+              try(HardwareBuffer buf=s.getHardwareBuffer()){
+               if(id!=generation||card==null)return;
+               AccessibilityNodeInfo v=root();if(v==null||v.getWindowId()!=win){stopEye();return;}
+               Bitmap b=Bitmap.wrapHardwareBuffer(buf,s.getColorSpace());
+               if(b==null){menu("Снимок недоступен");return;}
+               picture=b.copy(Bitmap.Config.ARGB_8888,false);b.recycle();
+               startActivity(new Intent(Eye.this,Preview.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));stopEye();
+              }catch(Exception e){picture=null;stopEye();}
+             }
+            });
+           }
+          }
+          END_SOURCE
+          mkdir -p code
+          cat > code/Home.java <<'END_SOURCE'
+          package com.andrikmetal.eyelocal;
+          import android.app.*;
+          import android.content.*;
+          import android.graphics.*;
+          import android.graphics.drawable.GradientDrawable;
+          import android.net.Uri;
+          import android.os.*;
+          import android.provider.Settings;
+          import android.speech.RecognizerIntent;
+          import android.view.*;
+          import android.widget.*;
+          import java.util.*;
+          
+          public class Home extends Activity {
+           LinearLayout list; TextView status; EditText command;
+           static int px(Context c,int v){return Math.round(v*c.getResources().getDisplayMetrics().density);}
+           static GradientDrawable bg(Context c,int color){
+            GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(px(c,16));d.setStroke(px(c,1),0xff285169);return d;
+           }
+           static Button button(Context c,String label,int color,Runnable call){
+            Button b=new Button(c);b.setText(label);b.setTextSize(15);b.setTextColor(Color.WHITE);b.setAllCaps(false);
+            b.setBackground(bg(c,color));b.setFilterTouchesWhenObscured(true);b.setPadding(px(c,9),px(c,7),px(c,9),px(c,7));
+            b.setOnClickListener(v->call.run());return b;
+           }
+           TextView line(String s,int size,int color){
+            TextView v=new TextView(this);v.setText(s);v.setTextColor(color);v.setTextSize(size);v.setPadding(0,px(this,6),0,px(this,8));list.addView(v);return v;
+           }
+           void add(String s,int color,Runnable r){
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,px(this,4),0,px(this,4));list.addView(button(this,s,color,r),lp);
+           }
+           void base(){
+            ScrollView sc=new ScrollView(this);sc.setBackgroundColor(0xff061321);list=new LinearLayout(this);list.setOrientation(1);
+            int t=px(this,18);list.setPadding(t,t*2,t,t*3);sc.addView(list);setContentView(sc);
+            line("A N D R I K    /    E Y E    7.0",14,0xff6ce6ff);
+           }
+           void go(boolean demo){
+            if(Eye.current==null){status.setText("Включи службу EYE в специальных возможностях и вернись сюда.");return;}
+            Intent target=demo?new Intent(this,Demo.class):getPackageManager().getLaunchIntentForPackage(Eye.CAP);
+            if(target==null){status.setText("Не найдена международная версия CapCut. Попробуй тест.");return;}
+            String q=demo?"Тест кнопки":command.getText().toString().trim();
+            if(q.length()>100){status.setText("Вставь только одну короткую команду.");return;}
+            Eye.current.arm(demo,q);
+            try{startActivity(target);}catch(Exception e){Eye.current.stopEye();status.setText("Не удалось открыть приложение.");}
+           }
+           @Override public void onCreate(Bundle b){
+            super.onCreate(b);if(getClass()!=Home.class)return;
+            base();line("Управление CapCut",24,Color.WHITE);
+            status=line("",15,0xff6be8ca);
+            line("Служба читает кнопки и может сделать снимок окна. Работает до 5 минут. Каждый шаг требует подтверждения. Снимки остаются на телефоне.",14,0xffb2c9dd);
+            add("1   Специальные возможности",0xff14344c,()->new AlertDialog.Builder(this).setTitle("Доступ к экрану").setMessage("Android предоставляет службе широкие права. EYE ограничивает их в коде окном CapCut и тестом. Если согласен, включи ANDRIK EYE и вернись. Отключить службу можно там же.").setPositiveButton("Открыть настройки",(d,i)->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))).setNegativeButton("Отмена",null).show());
+            add("2   Проверить на тестовом экране",0xff14344c,()->go(true));
+            line("Один шаг из чата или голосом",18,Color.WHITE);
+            command=new EditText(this);command.setHint("Например, нажми Аудио");command.setTextColor(Color.WHITE);command.setSingleLine(true);command.setTextSize(16);list.addView(command);
+            Intent incoming=getIntent();
+            if(Intent.ACTION_SEND.equals(incoming.getAction())||Intent.ACTION_PROCESS_TEXT.equals(incoming.getAction())){
+             CharSequence cs=incoming.getCharSequenceExtra(Intent.ACTION_SEND.equals(incoming.getAction())?Intent.EXTRA_TEXT:Intent.EXTRA_PROCESS_TEXT);
+             if(cs!=null&&cs.length()<=100&&!cs.toString().contains("\n"))command.setText(cs.toString().trim());
+             else command.setHint("Передай одну строку до 100 знаков");
+            }
+            add("Продиктовать шаг",0xff242746,()->{
+             try{startActivityForResult(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE,"ru-RU").putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true),22);}
+             catch(Exception e){status.setText("Введи текст вручную.");}
+            });
+            add("Запустить CapCut с EYE",0xff00645e,()->go(false));
+            add("Стоп",0xff702e40,()->{if(Eye.current!=null)Eye.current.stopEye();status.setText("Сеанс остановлен");});
+            line("Можно передать одну строку из чата через «Поделиться» → EYE. Оставь строку пустой для выбора кнопки на экране. Поддерживаются «нажми» и точное название, «прокрути вниз» или «прокрути вверх». Распознавание речи выполняет служба Android, она может использовать сеть.",13,0xffaac5d5);
+            add("Video Master · панель 5.0",0xff14344c,()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("http://127.0.0.1:18790/#vm5")));}catch(Exception e){status.setText("Открой панель через виджет Honor90.");}});
+           }
+           @Override protected void onResume(){super.onResume();if(status!=null)status.setText(Eye.current==null?"Служба выключена":"Служба подключена · запуск вручную");}
+           @Override protected void onActivityResult(int n,int result,Intent data){
+            super.onActivityResult(n,result,data);if(n==22&&result==RESULT_OK&&data!=null){
+             ArrayList<String> a=data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);if(a!=null&&!a.isEmpty())command.setText(a.get(0));
+            }
+           }
+          }
+          END_SOURCE
+          mkdir -p code
+          cat > code/Preview.java <<'END_SOURCE'
+          package com.andrikmetal.eyelocal;
+          import android.graphics.*;
+          import android.content.*;
+          import android.provider.MediaStore;
+          import android.os.Bundle;
+          import android.net.Uri;
+          import android.view.*;
+          import android.widget.*;
+          import java.io.*;
+          public class Preview extends Home {
+           Bitmap image;
+           public void onCreate(Bundle b){
+            super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            image=Eye.picture;Eye.picture=null;if(image==null){finish();return;}
+            base();line("Кадр · сеанс завершён",20,Color.WHITE);
+            line("Проверь личные данные. Сохранённое фото может синхронизироваться с облаком. Для анализа прикрепи его в чат и попроси один шаг.",14,0xffbed7eb);
+            add("Сохранить в Pictures/ANDRIK",0xff006758,this::save);
+            add("Закрыть без сохранения",0xff273b54,this::finish);
+            ImageView v=new ImageView(this);v.setAdjustViewBounds(true);v.setImageBitmap(image);list.addView(v);
+           }
+           void save(){
+            ContentResolver cr=getContentResolver();Uri u=null;
+            try{
+             ContentValues c=new ContentValues();c.put("display_name","EYE_"+System.currentTimeMillis()+".png");c.put("mime_type","image/png");c.put("relative_path","Pictures/ANDRIK");c.put("is_pending",1);
+             u=cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,c);if(u==null)throw new IOException();
+             try(OutputStream o=cr.openOutputStream(u)){if(!image.compress(Bitmap.CompressFormat.PNG,100,o))throw new IOException();}
+             c.clear();c.put("is_pending",0);if(cr.update(u,c,null,null)!=1)throw new IOException();
+             Toast.makeText(this,"Сохранено в Pictures/ANDRIK",Toast.LENGTH_LONG).show();finish();
+            }catch(Exception e){if(u!=null)cr.delete(u,null,null);Toast.makeText(this,"Ошибка сохранения",Toast.LENGTH_LONG).show();}
+           }
+           protected void onDestroy(){image=null;super.onDestroy();}
+          }
+          END_SOURCE
+          mkdir -p code
+          cat > code/Reader.java <<'END_SOURCE'
+          package com.andrikmetal.eyelocal;
+          import android.graphics.*;
+          import android.content.Context;
+          import com.googlecode.tesseract.android.TessBaseAPI;
+          import java.io.*;
+          class Reader {
+           static synchronized String read(Context c,Bitmap b)throws Exception{
+            File path=new File(c.getFilesDir(),"ocr"),td=new File(path,"tessdata");td.mkdirs();
+            for(String l:new String[]{"rus","eng"}){
+             File dest=new File(td,l+".traineddata");
+             if(!dest.isFile()){
+              File tmp=new File(td,l+".tmp");
+              try(InputStream in=c.getAssets().open(dest.getName());FileOutputStream os=new FileOutputStream(tmp)){in.transferTo(os);}
+              if(!tmp.renameTo(dest))throw new IOException();
+             }
+            }
+            TessBaseAPI api=new TessBaseAPI();
+            if(!api.init(path.getAbsolutePath()+"/","rus+eng"))throw new IOException();
+            try{
+             api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT);
+             api.setImage(b);
+             String result=api.getUTF8Text();
+             return result==null?"":result.trim();
+            }finally{api.end();}
+           }
+          }
+          END_SOURCE
+          mkdir -p code
+          cat > code/Weights.java <<'END_SOURCE'
+          package com.andrikmetal.eyelocal;
+          final class Weights { static final double SCALE=39.681837133087924; static final String DATA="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"; }
+          END_SOURCE
+          mkdir -p .
+          cat > gradle.properties <<'END_SOURCE'
+          android.useAndroidX=true
+          END_SOURCE
+          mkdir -p res/drawable
+          cat > res/drawable/mark.xml <<'END_SOURCE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="96dp" android:height="96dp" android:viewportWidth="96" android:viewportHeight="96">
+          <path android:fillColor="#081c30" android:pathData="M48,0a48,48 0,1 0,0.1,0"/>
+          <path android:strokeColor="#61ddff" android:strokeWidth="3" android:pathData="M48,15L80,71H16Z M28,54Q48,34 68,54Q48,74 28,54Z"/>
+          <path android:fillColor="#9af4ff" android:pathData="M48,46a8,8 0,1 0,0.1,0"/>
+          </vector>
+          END_SOURCE
+          mkdir -p res/values
+          cat > res/values/ids.xml <<'END_SOURCE'
+          <resources><item name="eye_test" type="id"/></resources>
+          END_SOURCE
+          mkdir -p res/values
+          cat > res/values/strings.xml <<'END_SOURCE'
+          <resources><string name="why">Во время сеанса EYE читает названия кнопок CapCut и выполняет одно подтверждённое нажатие или прокрутку. Снимок окна только по кнопке. Нет доступа к сети. Сеанс останавливается через 5 минут.</string></resources>
+          END_SOURCE
+          mkdir -p res/xml
+          cat > res/xml/eye.xml <<'END_SOURCE'
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+          android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+          android:packageNames="com.lemon.lvoverseas,com.andrikmetal.eye"
+          android:accessibilityFeedbackType="feedbackGeneric"
+          android:notificationTimeout="200"
+          android:canRetrieveWindowContent="true"
+          android:canTakeScreenshot="true"
+          android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"
+          android:description="@string/why"/>
+          END_SOURCE
+          mkdir -p .
+          cat > settings.gradle <<'END_SOURCE'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = 'EyeLocal'
+          END_SOURCE
+          bash build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EyeLocal
+          path: EYE-Local-7.apk
+          compression-level: 0
+          retention-days: 2
