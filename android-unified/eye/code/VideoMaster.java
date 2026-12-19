@@ -5,12 +5,15 @@ import android.content.Intent;
 import android.content.ActivityNotFoundException;
 import android.graphics.*;
 import android.media.MediaMetadataRetriever;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.CancellationSignal;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.*;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Locale;
 
 /** Technical tools for one video; project editing belongs to the Montage panel. */
 final class VideoMaster extends LinearLayout {
@@ -24,6 +27,11 @@ final class VideoMaster extends LinearLayout {
  int generation;
  AlertDialog playback;
  CancellationSignal checking;
+ Button scanButton;
+ final LinearLayout scanBox;
+ TextView scanStatus;
+ ProgressBar scanProgress;
+ private record Cue(String label,long first,long last) {}
 
  VideoMaster(Home h){
   super(h);home=h;setOrientation(VERTICAL);
@@ -36,20 +44,24 @@ final class VideoMaster extends LinearLayout {
   button("Сдвинуть видео относительно звука",Home.CARD,this::sync,true);
   button("Сравнить до и после",Home.CARD,this::compare,true);
   button("Экспорт Мастер HQ",Home.CARD,this::hq,true);
-  button("Анализ технических дефектов",Home.CARD,this::diagnose,true);
+  scanButton=button("Проверить клип по таймкодам",Home.MAIN_ACTION,this::diagnose,true);
+  scanBox=new LinearLayout(home);scanBox.setOrientation(VERTICAL);addView(scanBox,new LayoutParams(-1,-2));
   refresh();
  }
  TextView caption(String s){
   TextView t=new TextView(home);t.setText(s);t.setTextColor(Home.SUBTLE);t.setTextSize(14);
   t.setPadding(0,px(6),0,px(12));addView(t);return t;
  }
- void button(String t,int c,Runnable run,boolean needsInput){
+ Button button(String t,int c,Runnable run,boolean needsInput){
   Button b=Home.button(home,t,c,run);
   LayoutParams lp=new LayoutParams(-1,-2);lp.bottomMargin=px(8);addView(b,lp);
-  if(needsInput)tools.add(b);
+  if(needsInput)tools.add(b);return b;
  }
  void refresh(){
-  for(Button b:tools){b.setEnabled(meta!=null);b.setAlpha(meta==null?.55f:1f);}
+  for(Button b:tools){
+   boolean enabled=meta!=null&&checking==null;
+   b.setEnabled(enabled);b.setAlpha(enabled?1f:.55f);
+  }
  }
  int px(int d){return Home.px(home,d);}
  boolean valid(){return !home.isDestroyed()&&!home.isFinishing();}
@@ -61,7 +73,7 @@ final class VideoMaster extends LinearLayout {
  }
  void open(Uri uri){
   if(uri==null||!"content".equals(uri.getScheme()))return;
-  releasePreview();
+  releasePreview();cancelDiagnosis(false);scanBox.removeAllViews();scanStatus=null;scanProgress=null;
   int request=++generation;
   label.setText("Читаю исходник…");
   input=null;output=null;meta=null;refresh();
@@ -183,6 +195,9 @@ final class VideoMaster extends LinearLayout {
   play("До и после · переключай источник",input,output,comparisonRawStart,meta.ms,comparisonRawStart);
  }
  void play(String title,Uri before,Uri after,long from,long until,long rawOffset){
+  play(title,before,after,from,until,rawOffset,from,false);
+ }
+ private void play(String title,Uri before,Uri after,long from,long until,long rawOffset,long initial,boolean absolute){
   releasePreview();
   LinearLayout box=fields();VideoView player=new VideoView(home);
   box.addView(player,new LayoutParams(-1,px(260)));
@@ -191,27 +206,38 @@ final class VideoMaster extends LinearLayout {
   Button toggle=Home.button(home,"Пауза / Продолжить",Home.CARD,()->{if(player.isPlaying())player.pause();else player.start();});box.addView(toggle);
   final long[] bounds={from,until};
   final boolean[] comparison={false};
-  final long[] desired={from};
+  final long[] desired={initial};
+  final MediaPlayer[] prepared={null};
+  java.util.function.IntConsumer seekTo=position->{
+   if(absolute&&prepared[0]!=null)prepared[0].seekTo(position,MediaPlayer.SEEK_CLOSEST);
+   else player.seekTo(position);
+  };
   final boolean[] seeking={false};
   android.os.Handler h=new android.os.Handler(android.os.Looper.getMainLooper());
   final Runnable update=new Runnable(){
    public void run(){
     int now=player.getCurrentPosition();
-    if(now>=bounds[1]){player.pause();player.seekTo((int)bounds[0]);now=(int)bounds[0];}
+    if(now>=bounds[1]){player.pause();seekTo.accept((int)bounds[0]);now=(int)bounds[0];}
     if(!seeking[0])bar.setProgress(Math.max(0,now-(int)bounds[0]));
-    status.setText(MasterPolicy.seconds(Math.max(0,now-bounds[0]))+" / "+MasterPolicy.seconds(bounds[1]-bounds[0])+" с");
+    status.setText(absolute?clock(now)+"  ·  "+clock(bounds[0])+" – "+clock(bounds[1]):
+     MasterPolicy.seconds(Math.max(0,now-bounds[0]))+" / "+MasterPolicy.seconds(bounds[1]-bounds[0])+" с");
     h.postDelayed(this,200);
    }
   };
   bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-   public void onProgressChanged(SeekBar s,int p,boolean user){if(user&&seeking[0])player.seekTo((int)bounds[0]+p);}
+   public void onProgressChanged(SeekBar s,int p,boolean user){if(user&&(absolute?!seeking[0]:seeking[0]))seekTo.accept((int)bounds[0]+p);}
    public void onStartTrackingTouch(SeekBar s){seeking[0]=true;}
-   public void onStopTrackingTouch(SeekBar s){player.seekTo((int)bounds[0]+s.getProgress());seeking[0]=false;}
+   public void onStopTrackingTouch(SeekBar s){seekTo.accept((int)bounds[0]+s.getProgress());seeking[0]=false;}
   });
   player.setOnPreparedListener(mp->{
+   prepared[0]=mp;
    if(comparison[0])bounds[1]=Math.min(player.getDuration(),until-from);
    bar.setMax((int)Math.max(1,bounds[1]-bounds[0]));
-   player.seekTo((int)Math.min(desired[0],Math.max(bounds[0],bounds[1]-50)));player.start();
+   int start=(int)Math.min(desired[0],Math.max(bounds[0],bounds[1]-50));
+   if(absolute&&start>0){
+    mp.setOnSeekCompleteListener(m->{if(playback!=null&&prepared[0]==m){m.setOnSeekCompleteListener(null);player.start();}});
+    seekTo.accept(start);
+   }else{seekTo.accept(start);player.start();}
   });
   player.setOnErrorListener((mp,a,b)->{status.setText("Телефон не смог воспроизвести это видео.");return true;});
   if(after!=null){
@@ -229,25 +255,135 @@ final class VideoMaster extends LinearLayout {
    });box.addView(swap);
   }
   AlertDialog d=new AlertDialog.Builder(home).setTitle(title).setView(box).setNegativeButton("Закрыть",null).create();
-  d.setOnDismissListener(dialog->{h.removeCallbacks(update);player.stopPlayback();if(playback==d)playback=null;});
+  d.setOnDismissListener(dialog->{h.removeCallbacks(update);prepared[0]=null;player.stopPlayback();if(playback==d)playback=null;});
   playback=d;d.show();player.setVideoURI(before);h.post(update);
  }
+ void cancelDiagnosis(boolean notify){
+  if(checking==null||checking.isCanceled())return;
+  checking.cancel();
+  if(notify&&scanStatus!=null)scanStatus.setText("Останавливаю проверку…");
+ }
+ private TextView scanText(String message,boolean heading){
+  TextView t=new TextView(home);t.setText(message);t.setTextSize(heading?16:14);
+  t.setTextColor(heading?Home.ACCENT:Home.SUBTLE);t.setPadding(0,px(8),0,px(8));
+  if(heading){t.setTypeface(Typeface.DEFAULT_BOLD);t.setAccessibilityHeading(true);}
+  scanBox.addView(t);
+  return t;
+ }
+ private void revealReport(){
+  scanBox.post(()->{if("video-master".equals(home.activePanel)&&scanBox.getHeight()>0)
+   scanBox.requestRectangleOnScreen(new Rect(0,0,scanBox.getWidth(),Math.min(scanBox.getHeight(),px(150))),false);});
+ }
+ static String clock(long ms){
+  ms=Math.max(0,ms);
+  return String.format(Locale.ROOT,"%02d:%02d.%03d",ms/60000,ms/1000%60,ms%1000);
+ }
+ private void phase(CancellationSignal token,String text,int progress){
+  if(token==checking&&!token.isCanceled()&&scanStatus!=null&&scanProgress!=null){
+   scanStatus.setText(text);scanProgress.setProgress(progress,true);
+  }
+ }
+ private void checkCue(Uri original,Film.Meta data,Cue cue){
+  if(!original.equals(input))return;
+  long at=Math.min(cue.first(),Math.max(0,data.ms-60));
+  long from=Math.max(0,at-1500);
+  long until=Math.min(data.ms,Math.max(at+4000,cue.last()+1200));
+  play(cue.label()+" · "+clock(cue.first()),original,null,from,until,0,at,true);
+ }
+ private void viewReport(Uri original,Film.Meta data,ClipFrameScan.Result video,ClipAudioQuality.Result audio,String details){
+  scanBox.removeAllViews();scanStatus=null;scanProgress=null;
+  scanText("Проверка по таймкодам",true);
+  String picture=(video==null||video.frames()==0)?"Кадры не удалось прочитать.":
+   "Видео: "+video.frames()+"/"+video.attempted()+" кадров · шаг "+MasterPolicy.seconds(video.stepMs())+" с"
+    +(video.complete()?" по всему клипу.":" · проверка до "+clock(video.coveredMs())+".");
+  String sound=!data.audio?"Аудиодорожки нет.":audio==null||!audio.trackPresent()||audio.analyzedMs()<=0
+   ?"Аудио не удалось проверить.":"Аудио: "+clock(audio.startedMs())+" – "+clock(audio.analyzedMs())+
+    (!audio.complete()||audio.startedMs()>500||audio.analyzedMs()+500<data.ms?" · не весь клип.":".");
+  scanText(picture+"\n"+sound+"\nИсходник не изменён. Таймкоды приблизительные, короткие дефекты могут быть пропущены.",false);
+  ArrayList<Cue> cues=new ArrayList<>();
+  if(video!=null)for(var f:video.findings()){
+   String label=switch(f.kind()){
+    case BLACK->"Почти чёрный участок";
+    case WHITE->"Почти белый участок";
+    case FREEZE->"Возможное замирание";
+    case BRIGHTNESS_JUMP->"Резкий перепад яркости";
+   };
+   cues.add(new Cue(label,f.startMs(),f.endMs()));
+  }
+  if(audio!=null)for(var f:audio.findings()){
+   String label=switch(f.kind()){
+    case SILENCE->"Почти нет звука";
+    case CLIPPING->"Возможная перегрузка звука";
+   };
+   cues.add(new Cue(label,f.startMs(),f.endMs()));
+  }
+  cues.sort(Comparator.comparingLong(Cue::first));
+  if(cues.isEmpty()){
+   if((video!=null&&video.frames()>0)||(audio!=null&&audio.analyzedMs()>0))scanText("В проверенных участках замечаний нет.",false);
+  }else{
+   scanText("Нажми на отметку, чтобы посмотреть фрагмент. Паузы и затемнения могут быть задуманы.",false);
+   for(Cue cue:cues.subList(0,Math.min(40,cues.size()))){
+    String time=clock(cue.first())+(cue.last()>cue.first()?" – "+clock(cue.last()):"");
+    Button row=Home.button(home,time+"  ›\n"+cue.label(),Home.CARD,()->checkCue(original,data,cue));
+    row.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
+    LayoutParams lp=new LayoutParams(-1,-2);lp.bottomMargin=px(6);scanBox.addView(row,lp);
+   }
+   if(cues.size()>40||(video!=null&&video.truncated()))scanText("Показано до 40 отметок.",false);
+  }
+  if(details!=null) {
+   Button technical=Home.button(home,"Технические параметры",Home.CARD,()->
+    new AlertDialog.Builder(home).setTitle("Дорожки исходника").setMessage(details).setPositiveButton("Закрыть",null).show());
+   scanBox.addView(technical,new LayoutParams(-1,-2));
+  }
+  revealReport();
+ }
+ boolean diagnosing(){return checking!=null&&!checking.isCanceled();}
  void diagnose(){
-  if(meta==null)return;
-  if(checking!=null)checking.cancel();
+  if(meta==null||checking!=null)return;
+  if(home.film.busy){home.msg("Дождись завершения текущего задания.");return;}
+  if(!home.powerReady())return;
   CancellationSignal token=new CancellationSignal();checking=token;
   Uri original=input;Film.Meta data=meta;int request=generation;
-  home.msg("Проверяю дорожки и выборку кадров…");
+  scanBox.removeAllViews();
+  scanStatus=scanText("Читаю кадры…",true);
+  scanProgress=new ProgressBar(home,null,android.R.attr.progressBarStyleHorizontal);
+  scanProgress.setMax(100);
+  scanProgress.setContentDescription("Ход проверки клипа");
+  scanProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(Home.ACCENT));
+  scanBox.addView(scanProgress,new LayoutParams(-1,px(10)));
+  Button cancel=Home.button(home,"Отменить проверку",Home.CARD,()->cancelDiagnosis(true));
+  LayoutParams lp=new LayoutParams(-1,-2);lp.topMargin=px(8);scanBox.addView(cancel,lp);
+  refresh();revealReport();
   new Thread(()->{
-   Film.Review report=home.film.review(original,data,data.ms,token);
+   ClipFrameScan.Result video=null;
+   ClipAudioQuality.Result audio=null;
+   try{
+    video=ClipFrameScan.scan(home.getApplicationContext(),original,data.ms,token,(done,total)->{
+     if(done==total||done%4==0)home.runOnUiThread(()->phase(token,"Кадры: "+done+" / "+total,(data.audio?75:100)*done/Math.max(1,total)));
+    });
+   }catch(Exception|OutOfMemoryError unavailable){}
+   if(data.audio&&!token.isCanceled()){
+    home.runOnUiThread(()->phase(token,"Проверяю звуковую дорожку…",80));
+    try{audio=ClipAudioQuality.analyze(home.getApplicationContext(),original,data.ms,token::isCanceled);}
+    catch(Exception|OutOfMemoryError unavailable){}
+   }
+   String trackNote=null;
+   if(!token.isCanceled())try{trackNote=home.film.trackDetails(original,data).toString();}catch(RuntimeException ignored){}
+   String details=trackNote;
+   ClipFrameScan.Result frames=video;ClipAudioQuality.Result sound=audio;
    home.runOnUiThread(()->{
-    if(checking==token)checking=null;
-    if(!valid()||token.isCanceled()||request!=generation||!"video-master".equals(home.activePanel))return;
-    home.recordTask("Технический анализ Video Master");
-    home.msg("Анализ завершён · проверено "+report.frames()+"/7 кадров.");
-    new AlertDialog.Builder(home).setTitle("Технические параметры").setMessage(report.description()).setPositiveButton("Закрыть",null).show();
+    if(checking!=token)return;
+    checking=null;
+    if(!valid())return;
+    refresh();
+    if(request!=generation)return;
+    if(token.isCanceled()||!"video-master".equals(home.activePanel)){
+     scanBox.removeAllViews();scanStatus=null;scanProgress=null;scanText("Проверка остановлена.",false);return;
+    }
+    home.recordTask("Проверка клипа по таймкодам");
+    viewReport(original,data,frames,sound,details);
    });
-  },"eye-master-diagnosis").start();
+  },"eye-master-quality").start();
  }
  private final class RegionView extends View {
   final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);

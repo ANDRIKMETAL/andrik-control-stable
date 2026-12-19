@@ -99,7 +99,7 @@ final class Film {
   return review(uri,m,m.ms,null).description();
  }
  record Review(String description,int frames,int dimWithDetail){}
- Review review(Uri uri,Meta m,long sampleMs,CancellationSignal cancel){
+ StringBuilder trackDetails(Uri uri,Meta m){
   StringBuilder s=new StringBuilder(m.toString());
   if(m.bitrate>0)s.append(String.format(Locale.ROOT," · %.1f Мбит/с",m.bitrate/1000000.));
   MediaExtractor e=new MediaExtractor();
@@ -122,6 +122,10 @@ final class Film {
    if(videoStart!=null&&audioStart!=null)
     s.append("\nРазница первых меток аудио и видео: ").append((audioStart-videoStart)/1000).append(" мс (не проверка липсинка).");
   }catch(Exception ignored){s.append("\nДетали дорожек недоступны.");}finally{e.release();}
+  return s;
+ }
+ Review review(Uri uri,Meta m,long sampleMs,CancellationSignal cancel){
+  StringBuilder s=trackDetails(uri,m);
   ArrayList<String> dark=new ArrayList<>(),light=new ArrayList<>();int frames=0,dim=0;
   try(MediaMetadataRetriever r=new MediaMetadataRetriever()){
    r.setDataSource(ui,uri);

@@ -283,7 +283,7 @@ public class Home extends Activity {
   navigation.setText(activePanel.isEmpty()?"Настройки":"‹ Назад");
   syncPanelBack();
   if(montage!=null&&!"montage".equals(key))montage.releasePreview();
-  if(master!=null&&!"video-master".equals(key))master.releasePreview();
+  if(master!=null&&!"video-master".equals(key)){master.releasePreview();master.cancelDiagnosis(false);}
   if(resultPlayer!=null){resultPlayer.pause();resultPlayer.section(key.isEmpty()||"shorts".equals(key)||"assistant".equals(key)||"video-master".equals(key)||"files".equals(key)||"montage".equals(key));}
   for(Map.Entry<String,LinearLayout> pane:panels.entrySet())pane.getValue().setVisibility(pane.getKey().equals(key)?View.VISIBLE:View.GONE);
   hub.setVisibility(panels.containsKey(key)?View.GONE:View.VISIBLE);
@@ -520,7 +520,7 @@ public class Home extends Activity {
  }
  void msg(String s){if(status!=null&&!isDestroyed()){status.setText(s);status.post(()->status.requestRectangleOnScreen(new Rect(0,0,status.getWidth(),Math.min(status.getHeight(),px(this,96)))));}}
  int generation;
- void stopAll(){if(vps!=null)vps.stop("Остановлено.");if(montage!=null)montage.cancelImport();if(resultPlayer!=null)resultPlayer.releaseMedia(true);generation++;inventoryPickerGeneration=-1;if(inventoryCancel!=null)inventoryCancel.cancel();latestAfterFolder=0;latestRepairAfterFolder=false;if(latestCancel!=null)latestCancel.cancel();if(playerDialog!=null)playerDialog.dismiss();if(localModel!=null)localModel.cancel();if(Eye.current!=null)Eye.current.stopEye();if(mic!=null){mic.cancel();mic.destroy();mic=null;}film.stop();recordTask("Остановлено владельцем");msg("Стоп · режим управления выключен");}
+ void stopAll(){if(master!=null)master.cancelDiagnosis(true);if(vps!=null)vps.stop("Остановлено.");if(montage!=null)montage.cancelImport();if(resultPlayer!=null)resultPlayer.releaseMedia(true);generation++;inventoryPickerGeneration=-1;if(inventoryCancel!=null)inventoryCancel.cancel();latestAfterFolder=0;latestRepairAfterFolder=false;if(latestCancel!=null)latestCancel.cancel();if(playerDialog!=null)playerDialog.dismiss();if(localModel!=null)localModel.cancel();if(Eye.current!=null)Eye.current.stopEye();if(mic!=null){mic.cancel();mic.destroy();mic=null;}film.stop();recordTask("Остановлено владельцем");msg("Стоп · режим управления выключен");}
  void selfTest(){
   if(film.busy||reading||modelBusy()||!powerReady())return;
   int token=generation;reading=true;msg("Проверяю команды, OCR и короткий ролик…");
@@ -719,9 +719,13 @@ public class Home extends Activity {
   public void run(){
    if(isDestroyed()||isFinishing())return;
    if(hasWindowFocus())updateHeaderStatus();
-   if(film.busy&&film.tr!=null){
+   if((film.busy&&film.tr!=null)||(master!=null&&master.diagnosing())){
     String warning=powerLimit();
-    if(!warning.isEmpty()){film.stop();msg(warning);}
+    if(!warning.isEmpty()){
+     if(film.busy&&film.tr!=null)film.stop();
+     if(master!=null)master.cancelDiagnosis(true);
+     msg(warning);
+    }
    }
    monitor.postDelayed(this,5000);
   }
@@ -1147,6 +1151,6 @@ public class Home extends Activity {
   out.putBoolean("latest.repair-after-folder",latestRepairAfterFolder);
  }
  @Override protected void onPause(){if(master!=null)master.releasePreview();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(true);super.onPause();}
- protected void onStop(){if(vps!=null)vps.cancelBiometric();if(playerDialog!=null)playerDialog.dismiss();super.onStop();if(localModel!=null)localModel.cancel();}
- protected void onDestroy(){if(vps!=null)vps.stop("Остановлено.");activePanel="";syncPanelBack();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(false);if(inventoryCancel!=null)inventoryCancel.cancel();if(latestCancel!=null)latestCancel.cancel();if(localModel!=null)localModel.close();monitor.removeCallbacks(checkPower);film.stop();if(mic!=null)mic.destroy();super.onDestroy();}
+ protected void onStop(){if(master!=null)master.cancelDiagnosis(false);if(vps!=null)vps.cancelBiometric();if(playerDialog!=null)playerDialog.dismiss();super.onStop();if(localModel!=null)localModel.cancel();}
+ protected void onDestroy(){if(master!=null)master.cancelDiagnosis(false);if(vps!=null)vps.stop("Остановлено.");activePanel="";syncPanelBack();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(false);if(inventoryCancel!=null)inventoryCancel.cancel();if(latestCancel!=null)latestCancel.cancel();if(localModel!=null)localModel.close();monitor.removeCallbacks(checkPower);film.stop();if(mic!=null)mic.destroy();super.onDestroy();}
 }
