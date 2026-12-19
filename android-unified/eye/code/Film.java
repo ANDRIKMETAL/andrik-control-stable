@@ -314,9 +314,9 @@ final class Film {
   }catch(Exception e){finish("Экспорт недоступен для этого видео.");}
  }
  record Clip(Uri uri,long startMs,long endMs,int turn,int color,boolean mute,int gain,int rate,List<ReframePolicy.Key> reframes){}
- record TimelineExport(TimelinePolicy.Plan plan,int clipCount,boolean replacement,boolean dipToBlack,int videoBps,int targetFps){}
+ record TimelineExport(TimelinePolicy.Plan plan,int clipCount,boolean replacement,boolean dipToBlack,int videoBps,int targetFps,FastTrimPolicy.Bounds fastCut){}
  record ExportNumbers(int averageVideoBps,int frames,long durationMs){}
- boolean exportTimeline(List<Clip> sequence,Uri music,int aspect,int quality,boolean crop,boolean dipToBlack,int musicGain,long musicDelay,boolean mixOriginal,int originalGain,List<TitleTrackPolicy.Cue> titles,int bitrateLevel,int fpsChoice){
+ boolean exportTimeline(List<Clip> sequence,Uri music,int aspect,int quality,boolean crop,boolean dipToBlack,int musicGain,long musicDelay,boolean mixOriginal,int originalGain,List<TitleTrackPolicy.Cue> titles,int bitrateLevel,int fpsChoice,boolean fast){
   if(busy){ui.msg("Дождись завершения текущего задания или нажми «Стоп».");return false;}
   if(!ui.powerReady())return false;
   if(sequence==null||sequence.isEmpty()||sequence.size()>TimelinePolicy.MAX_CLIPS){
@@ -358,6 +358,19 @@ final class Film {
     long estimate=ExportTuning.estimatedBytes(plan.durationMs(),videoBps,plan.expectedAudio());
     if(estimate>0&&ui.getCacheDir().getUsableSpace()<2*estimate+50_000_000L)
      throw new IOException("Недостаточно места для экспорта и копии. Освободи место или снизь битрейт.");
+    FastTrimPolicy.Bounds fastCut=null;
+    if(fast){
+     if(clips.size()!=1)throw new IOException("Обрезка без перекодирования доступна для одного MP4.");
+     Clip c=clips.get(0);Meta m=metas.get(0);
+     if(!FastTrimPolicy.plain(aspect==MontagePolicy.FIT_SOURCE,plan.width()==m.w&&plan.height()==m.h,
+      c.rate(),c.turn(),c.color(),c.mute(),c.gain(),originalGain,
+      hasMusic||!captions.isEmpty()||!c.reframes().isEmpty(),videoBps!=0||targetFps!=0))
+      throw new IOException("Без перекодирования можно только обрезать один MP4 без смены формата, качества, звука, титров и эффектов. Иначе выбери обычный экспорт.");
+     try{fastCut=FastTrim.inspect(ui,c.uri(),m,c.startMs(),c.endMs());}
+     catch(IOException|IllegalArgumentException ex){throw ex;}
+     catch(Exception ex){throw new IOException("Не удалось проверить ключевые кадры MP4. Используй обычный экспорт.");}
+    }
+    final FastTrimPolicy.Bounds validatedCut=fastCut;
     long delay=hasMusic?TimelineDragPolicy.offset(plan.durationMs(),musicDelay):0;
     long sourceMusicUs=musicUs;
     int peak=0;boolean someOriginal=false,allOriginal=true;
@@ -372,8 +385,9 @@ final class Film {
     ui.runOnUiThread(()->{
      if(canceled||requested!=ui.generation||!uiAlive()){finish("Монтаж остановлен");return;}
      if(!ui.powerReady()){finish("Экспорт отложен: проверь заряд и температуру телефона.");return;}
-     startTimeline(clips,metas,music,aspect!=MontagePolicy.FIT_SOURCE&&crop,mix,fillOriginalGaps,delay,sourceMusicUs,captions,
-      new TimelineExport(plan,clips.size(),hasMusic,dipToBlack&&clips.size()>1,videoBps,targetFps));
+     TimelineExport job=new TimelineExport(plan,clips.size(),hasMusic,dipToBlack&&clips.size()>1,videoBps,targetFps,validatedCut);
+     if(validatedCut!=null)startFastTrim(clips.get(0),metas.get(0),job);
+     else startTimeline(clips,metas,music,aspect!=MontagePolicy.FIT_SOURCE&&crop,mix,fillOriginalGaps,delay,sourceMusicUs,captions,job);
     });
    }catch(IOException|IllegalArgumentException e){
     ui.runOnUiThread(()->finish(canceled?"Монтаж остановлен":e.getMessage()));
@@ -385,6 +399,32 @@ final class Film {
  }
  private static boolean documentUri(Uri uri){return uri!=null&&"content".equals(uri.getScheme());}
  private static long spanUs(Clip c){return ClipRatePolicy.duration(c.endMs()-c.startMs(),c.rate())*1000;}
+ private void startFastTrim(Clip clip,Meta meta,TimelineExport project){
+  file=new File(ui.getCacheDir(),"eye-fast-trim-"+UUID.randomUUID()+".mp4");
+  final File job=file;
+  ui.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+  ui.msg("Быстрая обрезка MP4…");progress("Копирование дорожек");
+  try{
+   var media=new EditedMediaItem.Builder(FastTrim.edit(clip.uri(),project.fastCut())).build();
+   var sequence=new EditedMediaItemSequence.Builder(List.of(media)).build();
+   var composition=new Composition.Builder(List.of(sequence)).setTransmuxVideo(true).setTransmuxAudio(true).build();
+   tr=new Transformer.Builder(ui).addListener(new Transformer.Listener(){
+    @Override public void onError(Composition c,ExportResult r,ExportException e){
+     if(file==job&&busy)finish(canceled?"Монтаж остановлен":"Обрезка без перекодирования недоступна для этого файла. Используй обычный экспорт.");
+    }
+    @Override public void onCompleted(Composition c,ExportResult r){
+     if(file!=job||!busy)return;
+     if(canceled||!FastTrim.copied(r,meta.audio)){
+      finish(canceled?"Монтаж остановлен":"Копирование дорожек не подтвердилось. Файл не сохранён. Используй обычный экспорт.");return;
+     }
+     tr=null;ui.msg("Проверяю границы и дорожки…");progress("Проверка MP4");
+     ExportNumbers numbers=new ExportNumbers(r.averageVideoBitrate,r.videoFrameCount,r.durationMs);
+     new Thread(()->publish(meta,project.plan().durationMs(),meta.w,meta.h,meta.audio,null,project,numbers),"eye-fast-trim-verify").start();
+    }
+   }).build();
+   tr.start(composition,job.getAbsolutePath());tick();
+  }catch(Exception e){finish("Не удалось запустить копирование MP4. Используй обычный экспорт.");}
+ }
  private void startTimeline(List<Clip> clips,List<Meta> metas,Uri music,boolean crop,TimelineMixPolicy.Plan mix,boolean fillOriginalGaps,long delay,long musicUs,List<TitleTrackPolicy.Cue> titles,TimelineExport project){
   TimelinePolicy.Plan plan=project.plan();
   file=new File(ui.getCacheDir(),"eye-montage-"+UUID.randomUUID()+".mp4");
@@ -627,6 +667,10 @@ final class Film {
    if(project!=null){
     error="Не удалось подтвердить дорожку проекта";
     verifyTimelineAudio(Uri.fromFile(file),project);
+    if(project.fastCut()!=null){
+     error="Не удалось подтвердить точность границ копии. Используй обычный экспорт";
+     FastTrim.verify(ui,Uri.fromFile(file),m,project.fastCut());
+    }
    }
    if(canceled)throw new IOException();
    String name=(selfTest?"ANDRIK_SELFTEST_":project==null?"ANDRIK_":"ANDRIK_MONTAGE_")+System.currentTimeMillis()+"_"+UUID.randomUUID().toString().substring(0,8)+".mp4";
@@ -651,6 +695,7 @@ final class Film {
     Meta saved=new Meta(ui,dst);
     if(!FilmChecks.exportMatches(saved.w,saved.h,targetW,targetH,saved.ms,ms,saved.audio,expectAudio))throw new IOException();
     verifyTimelineAudio(dst,project);
+    if(project.fastCut()!=null)FastTrim.verify(ui,dst,saved,project.fastCut());
    }
    error="Android не подтвердил сохранение MP4 в Movies/ANDRIK";
    synchronized(publication){
@@ -676,7 +721,7 @@ final class Film {
     if(project==null){
      details="\nДо: "+orig+"\nПосле: "+m+(m.audio?"\nЗвуковая дорожка проверена на наличие, не на побайтовое совпадение.":orig.audio?"\nЗвук убран только из экспортированной копии.":"");
     }else{
-     String measured="\nРазмер MP4: "+ExportTuning.mb(bytes);
+     String measured=(project.fastCut()!=null?"\nДорожки скопированы без перекодирования.":"")+"\nРазмер MP4: "+ExportTuning.mb(bytes);
      if(numbers.averageVideoBps()>0)measured+=" · видео "+ExportTuning.mbps(numbers.averageVideoBps())+" в среднем";
      String average=ExportTuning.averageFps(numbers.frames(),numbers.durationMs());
      if(average!=null)measured+=" · ≈ "+average+" в среднем";

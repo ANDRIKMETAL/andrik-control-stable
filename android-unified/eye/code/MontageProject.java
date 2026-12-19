@@ -65,7 +65,7 @@ final class MontageProject extends LinearLayout {
  private final LinearLayout strip, edit, sourcePlayer;
  private final HorizontalScrollView stripScroll;
  private final Spinner aspect, quality, framing, transition;
- private final Button export, add, undo, redo, projects,previewProject,titleButton;
+ private final Button export, fastExport, add, undo, redo, projects,previewProject,titleButton;
  private final Button exportBitrate, exportFps;
  private final TextView exportEstimate;
  private int bitrateLevel, fpsChoice;
@@ -182,7 +182,8 @@ final class MontageProject extends LinearLayout {
   musicVolume=new LinearLayout(home);musicVolume.setOrientation(VERTICAL);addView(musicVolume);
   musicStatus=label(this,"",14,Home.SUBTLE);
   mixLevels=label(this,"",14,Home.SUBTLE);
-  export=addButton(this,"Сохранить видео в MP4",Home.MAIN_ACTION,this::export);
+  export=addButton(this,"Сохранить видео в MP4",Home.MAIN_ACTION,()->export(false));
+  fastExport=addButton(this,"Обрезать MP4 без перекодирования",Home.CARD,()->export(true));
   notice=label(this,"",14,0xffffd6aa);notice.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
   watch(quality,i->{refreshExportTuning(projectLength());persist();});watch(framing,i->persist());watch(transition,i->persist());
   loadDraft();
@@ -254,6 +255,8 @@ final class MontageProject extends LinearLayout {
   refreshExportTuning(valid?total:0);
   export.setEnabled(valid&&missing==0&&!missingMusic&&!importing&&total<=600_000);
   previewProject.setEnabled(export.isEnabled());
+  fastExport.setVisibility(clips.size()==1?VISIBLE:GONE);
+  fastExport.setEnabled(export.isEnabled());
   titleButton.setEnabled(!importing&&(!titles.isEmpty()||valid&&total>=MontagePolicy.MIN_MS&&total<=MontagePolicy.MAX_MS));
   titleButton.setText(titles.isEmpty()?"Титры на шкале":"Титры на шкале · "+titles.size());
   export.setAlpha(export.isEnabled()?1f:.55f);
@@ -591,7 +594,7 @@ final class MontageProject extends LinearLayout {
     refresh();persist();
    }).setNegativeButton("Отмена",null).show();
  }
- private void export(){
+ private void export(boolean fast){
   if(home.film.busy||home.reading||home.modelBusy()){message("Сначала заверши обработку.");return;}
   if(clips.stream().anyMatch(s->!available(s))||music!=null&&!available(music)){
    message("В проекте есть недоступные файлы.");return;
@@ -602,7 +605,7 @@ final class MontageProject extends LinearLayout {
   releasePreview();
   cancelAccents();
   boolean started=home.film.exportTimeline(List.copyOf(req),music,aspect.getSelectedItemPosition(),
-   outputLimit(),framing.getSelectedItemPosition()==1,transition.getSelectedItemPosition()==1,musicGain,musicDelay,mixOriginal,originalGain,titles,bitrateLevel,fpsChoice);
+   outputLimit(),framing.getSelectedItemPosition()==1,transition.getSelectedItemPosition()==1,musicGain,musicDelay,mixOriginal,originalGain,titles,bitrateLevel,fpsChoice,fast);
   if(started){message("");persist();}
   else message("Экспорт не начался. Причина показана в строке состояния.");
  }
