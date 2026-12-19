@@ -48,21 +48,23 @@ final class MontageProject extends LinearLayout {
   super(home);this.home=home;setOrientation(VERTICAL);
   label(this,"Порядок клипов слева направо. Монтаж сохраняется новой копией, исходники не меняются.",15,Home.SUBTLE);
   add=addButton(this,"+ Добавить видео",Home.MAIN_ACTION,()->home.pickMontage(false));
-  time=label(this,"",18,Home.ACCENT);time.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+  time=label(this,"",15,Home.ACCENT);time.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
   stripScroll=new HorizontalScrollView(home);stripScroll.setHorizontalScrollBarEnabled(true);
   strip=new LinearLayout(home);stripScroll.addView(strip);addView(stripScroll);
   edit=new LinearLayout(home);edit.setOrientation(VERTICAL);addView(edit);
   sourcePlayer=new LinearLayout(home);sourcePlayer.setOrientation(VERTICAL);addView(sourcePlayer);
   previewClock=label(this,"",13,Home.SUBTLE);previewClock.setVisibility(GONE);
-  label(this,"Экспорт и звук",19,Color.WHITE).setAccessibilityHeading(true);
+  label(this,"Экспорт и звук",17,Color.WHITE).setAccessibilityHeading(true);
   aspect=choice(this,"Формат",new String[]{"Как у первого клипа","Вертикальный 9:16","Горизонтальный 16:9"});
   quality=choice(this,"Разрешение",new String[]{"До 1080p","До 720p"});
   framing=choice(this,"Заполнение",new String[]{"Весь кадр · с полями","Заполнить · обрезка по центру"});
-  framing.setEnabled(false);watch(aspect,i->framing.setEnabled(i!=0));
+  TextView reason=label(this,"Чтобы изменить заполнение, выбери формат 9:16 или 16:9.",13,Home.SUBTLE);
+  framing.setEnabled(false);framing.setAlpha(.62f);
+  watch(aspect,i->{framing.setEnabled(i!=0);framing.setAlpha(i!=0?1f:.62f);reason.setVisibility(i==0?VISIBLE:GONE);});
   transition=choice(this,"Переход между клипами",new String[]{"Обычная склейка","Затемнение между клипами"});
   row(this,"Выбрать музыку",()->home.pickMontage(true),"Убрать музыку",()->{music=null;updateMusic();});
   musicStatus=label(this,"",14,Home.SUBTLE);
-  export=addButton(this,"Экспорт MP4-копии",Home.MAIN_ACTION,this::export);
+  export=addButton(this,"Сохранить видео в MP4",Home.MAIN_ACTION,this::export);
   notice=label(this,"",14,0xffffd6aa);notice.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
   updateMusic();rebuildEdit();refresh();
  }
@@ -113,7 +115,7 @@ final class MontageProject extends LinearLayout {
  void refresh(){
   long total=0;boolean valid=!clips.isEmpty();
   for(Segment seg:clips){try{total+=seg.end()-seg.begin();}catch(IllegalArgumentException ex){valid=false;}}
-  time.setText(clips.isEmpty()?"Таймлайн пуст":clips.size()+" / "+CAP+" · "+durationText(total)+(valid?"":" · проверь границы"));
+  time.setText(clips.isEmpty()?"Добавь клип для экспорта":clips.size()+" / "+CAP+" · "+durationText(total)+(valid?"":" · проверь границы"));
   export.setEnabled(valid&&!importing&&total<=600_000);
   export.setAlpha(export.isEnabled()?1f:.55f);
   add.setEnabled(!full()&&!importing);add.setAlpha(add.isEnabled()?1f:.60f);
@@ -223,7 +225,7 @@ final class MontageProject extends LinearLayout {
  }
  private int px(int dp){return Home.px(home,dp);}
  private TextView label(LinearLayout parent,String text,int sp,int color){
-  TextView v=new TextView(home);v.setText(text);v.setTextSize(sp);v.setTextColor(color);v.setPadding(0,px(8),0,px(4));parent.addView(v);return v;
+  TextView v=new TextView(home);v.setText(text);v.setTextSize(sp>=17?17:sp>=15?15:14);if(sp>=17)v.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);v.setTextColor(color);v.setPadding(0,px(8),0,px(4));parent.addView(v);return v;
  }
  private Button addButton(LinearLayout parent,String text,int color,Runnable r){
   Button b=Home.button(home,text,color,r);
@@ -241,6 +243,7 @@ final class MontageProject extends LinearLayout {
   EditText e=new EditText(home);e.setId(View.generateViewId());lab.setLabelFor(e.getId());e.setTextColor(Color.WHITE);
   e.setSingleLine(true);e.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
   e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(13)});
+  e.setBackground(Home.bg(home,Home.CARD));e.setTextSize(15);e.setPadding(px(12),px(8),px(12),px(8));e.setMinHeight(px(48));
   e.setText(value);col.addView(e,new LayoutParams(-1,-2));
   e.addTextChangedListener(new TextWatcher(){
    public void beforeTextChanged(CharSequence old,int start,int count,int after){}
@@ -250,10 +253,27 @@ final class MontageProject extends LinearLayout {
  }
  private Spinner choice(LinearLayout parent,String name,String[] entries){
   TextView lab=label(parent,name,14,Home.SUBTLE);
-  Spinner s=new Spinner(home);s.setId(View.generateViewId());lab.setLabelFor(s.getId());s.setMinimumHeight(px(48));
-  ArrayAdapter<String> list=new ArrayAdapter<>(home,android.R.layout.simple_spinner_item,entries);
-  list.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);s.setAdapter(list);
-  parent.addView(s,new LayoutParams(-1,-2));return s;
+  Spinner s=new Spinner(home,Spinner.MODE_DROPDOWN);s.setId(View.generateViewId());lab.setLabelFor(s.getId());s.setMinimumHeight(px(48));
+  s.setBackground(Home.tapBg(home,Home.CARD));
+  s.setPopupBackgroundDrawable(Home.bg(home,Home.PAGE));
+  s.setAdapter(new ArrayAdapter<String>(home,android.R.layout.simple_spinner_item,entries){
+   private TextView item(int position,boolean menu){
+    TextView t=new TextView(home);t.setText(entries[position]);t.setTextColor(Color.WHITE);
+    t.setTextSize(15);t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+    t.setPadding(px(14),px(10),px(14),px(10));t.setMinHeight(px(50));
+    t.setGravity(android.view.Gravity.CENTER_VERTICAL|android.view.Gravity.START);
+    if(!menu){
+     android.graphics.drawable.Drawable arrow=Home.arrow(home);
+     arrow.setAutoMirrored(false);
+     t.setCompoundDrawablesRelativeWithIntrinsicBounds(null,null,arrow,null);
+     t.setCompoundDrawablePadding(px(6));
+    }else if(position==s.getSelectedItemPosition())t.setTextColor(Home.ACCENT);
+    return t;
+   }
+   public View getView(int p,View old,android.view.ViewGroup group){return item(p,false);}
+   public View getDropDownView(int p,View old,android.view.ViewGroup group){return item(p,true);}
+  });
+  LayoutParams lp=new LayoutParams(-1,-2);lp.bottomMargin=px(6);parent.addView(s,lp);return s;
  }
  private void watch(Spinner s,java.util.function.IntConsumer listener){
   s.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
