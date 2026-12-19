@@ -296,6 +296,7 @@ public class Home extends Activity {
    getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(command.getWindowToken(),0);
   }
   if("media-library".equals(key)&&mediaLibrary!=null)mediaLibrary.show();
+  if("montage".equals(key)&&montage!=null)montage.recheckMedia();
   if("phone".equals(key)&&diagnostics!=null)refreshDiagnostics();
   if("history".equals(key)&&history!=null)history.setText(taskHistory());
   dashboard.post(()->dashboard.scrollTo(0,0));
@@ -864,11 +865,22 @@ public class Home extends Activity {
   resultPlayer.setDetails(report);
  }
  void addLibraryClip(Uri tree,Uri file){
-  if(montage==null||tree==null||!tree.equals(clipFolder())||!LocalMediaScan.isChild(tree,file))return;
+  if(tree==null||!tree.equals(clipFolder())||!LocalMediaScan.isChild(tree,file))return;
+  addLocalClip(file,null);
+ }
+ void openDownloadedClip(VpsMediaDownload.Result file,boolean edit){
+  if(edit){addLocalClip(file.uri(),file);return;}
+  if(master==null||film.busy||reading||modelBusy()){msg("Сначала заверши обработку.");return;}
+  showPanel("video-master");
+  master.open(file.uri());
+ }
+ private void addLocalClip(Uri file,VpsMediaDownload.Result download){
+  if(montage==null)return;
   if(film.busy||reading||modelBusy()||montage.loading()){msg("Сначала заверши обработку или импорт.");return;}
   if(montage.full()){msg("В текущем проекте уже 12 клипов. Освободи место в монтажном столе.");return;}
   showPanel("montage");
-  montage.addFiles(java.util.List.of(file),false,generation);
+  if(download==null)montage.addFiles(java.util.List.of(file),false,generation);
+  else montage.addDownloaded(download,generation);
  }
  void clearMontagePicker(){montagePickerGeneration=-1;}
  void pickMontage(boolean music){

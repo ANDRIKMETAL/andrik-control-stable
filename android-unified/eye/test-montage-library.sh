@@ -5,5 +5,5 @@ cd "$(dirname "$0")"
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 jdk=${JAVA_HOME:+$JAVA_HOME/bin/}
-"${jdk}javac" -encoding UTF-8 -cp "$ORG_JSON_JAR" -d "$out" tests/host/android/{content/SharedPreferences,os/Bundle}.java code/Montage{Draft,Library}.java tests/host/MontageLibraryTest.java
+"${jdk}java" -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -cp "$ORG_JSON_JAR" -d "$out" tests/host/android/{content/SharedPreferences,os/Bundle}.java code/Montage{Draft,Library}.java tests/host/MontageLibraryTest.java
 "${jdk}java" -cp "$out:$ORG_JSON_JAR" com.andrikmetal.eyelocal.MontageLibraryTest

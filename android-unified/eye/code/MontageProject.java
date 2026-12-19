@@ -63,13 +63,14 @@ final class MontageProject extends LinearLayout {
  };
  private static final class Segment {
   final Uri uri; final long duration; final int width,height; final boolean audio;
+  String vpsName;
   String from="0",to; int turn,color,gain=100; boolean mute;
   Segment(Uri uri,long duration,int width,int height,boolean audio){
    this.uri=uri;this.duration=duration;this.width=width;this.height=height;this.audio=audio;
    to=MontagePolicy.seconds(Math.min(duration,600_000));
   }
   Segment copy(){
-   Segment c=new Segment(uri,duration,width,height,audio);c.from=from;c.to=to;c.turn=turn;c.color=color;c.gain=gain;c.mute=mute;return c;
+   Segment c=new Segment(uri,duration,width,height,audio);c.vpsName=vpsName;c.from=from;c.to=to;c.turn=turn;c.color=color;c.gain=gain;c.mute=mute;return c;
   }
   long begin(){return MontagePolicy.milliseconds(from);}
   long end(){long a=begin(),b=MontagePolicy.milliseconds(to);if(b>duration||b-a<350)throw new IllegalArgumentException();return b;}
@@ -119,6 +120,12 @@ final class MontageProject extends LinearLayout {
  String durationText(long ms){return MontagePolicy.seconds(ms)+" с";}
  void cancelImport(){++fileRequest;importing=false;releasePreview();message("");refresh();}
  void addFiles(List<Uri> uris,boolean soundtrack,int generation){
+  addFiles(uris,soundtrack,generation,null);
+ }
+ void addDownloaded(VpsMediaDownload.Result file,int generation){
+  addFiles(List.of(file.uri()),false,generation,file.name());
+ }
+ private void addFiles(List<Uri> uris,boolean soundtrack,int generation,String vpsName){
   if(importing||uris.isEmpty()||uris.size()>(soundtrack?1:slots()))return;
   refreshGrants();int ticket=++fileRequest;importing=true;refresh();
   message(soundtrack?"Проверяю аудиодорожку…":"Читаю параметры видео…");
@@ -134,8 +141,12 @@ final class MontageProject extends LinearLayout {
         &&Long.parseLong(mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION))>0;
       }
      }else{
+      if(vpsName!=null&&!VpsMediaDownload.matchesVideo(home,uri,vpsName))continue;
       Film.Meta info=new Film.Meta(home,uri);
-      if(info.ms>=350&&info.w<=4096&&info.h<=4096)results.add(new Segment(uri,info.ms,info.w,info.h,info.audio));
+      if(info.ms>=350&&info.w<=4096&&info.h<=4096){
+       Segment segment=new Segment(uri,info.ms,info.w,info.h,info.audio);
+       segment.vpsName=vpsName;results.add(segment);
+      }
      }
     }catch(Exception ignored){}
    }
@@ -148,7 +159,7 @@ final class MontageProject extends LinearLayout {
      checkpoint();music=uris.get(0);retain(music);updateMusic();rebuildEdit();persist();message("");return;
     }
     if(!results.isEmpty()){
-     checkpoint();for(Segment seg:results)retain(seg.uri);
+     checkpoint();for(Segment seg:results)if(seg.vpsName==null)retain(seg.uri);
      clips.addAll(results);select(clips.size()-1);persist();
      stripScroll.post(()->stripScroll.fullScroll(View.FOCUS_RIGHT));
     }
@@ -159,7 +170,7 @@ final class MontageProject extends LinearLayout {
  }
  void refresh(){
   long total=0;boolean valid=!clips.isEmpty();
-  int missing=0;for(Segment s:clips)if(!available(s.uri))missing++;
+  int missing=0;for(Segment s:clips)if(!available(s))missing++;
   boolean missingMusic=music!=null&&!available(music);
   for(Segment seg:clips){try{total+=seg.end()-seg.begin();}catch(IllegalArgumentException ex){valid=false;}}
   time.setText(clips.isEmpty()?"Добавь клип для экспорта":clips.size()+" / "+CAP+" · "+durationText(total)+(valid?"":" · проверь границы"));
@@ -178,11 +189,12 @@ final class MontageProject extends LinearLayout {
    int i=index;Segment seg=clips.get(i);long len=0;try{len=seg.end()-seg.begin();}catch(IllegalArgumentException ignored){}
    String when=known?MontagePolicy.clock(position):"—";
    if(len==0)known=false;else position+=len;
-   Button card=Home.button(home,"Клип "+(i+1)+" · "+when+"\n"+(!available(seg.uri)?"Файл недоступен":len==0?"Проверь время":durationText(len)),i==selected?Home.MAIN_ACTION:Home.CARD,
+   boolean present=available(seg);
+   Button card=Home.button(home,"Клип "+(i+1)+" · "+when+"\n"+(!present?"Файл недоступен":len==0?"Проверь время":durationText(len)),i==selected?Home.MAIN_ACTION:Home.CARD,
     ()->select(i));
    card.setSelected(i==selected);
    card.setTag(seg.uri);
-   Bitmap thumb=thumbnails.get(seg.uri);if(thumb!=null)thumbnail(card,thumb);else if(available(seg.uri))requestThumbnail(seg.uri);
+   if(present){Bitmap thumb=thumbnails.get(seg.uri);if(thumb!=null)thumbnail(card,thumb);else requestThumbnail(seg.uri);}
    LayoutParams lp=new LayoutParams(px(148+(int)Math.min(84,len/500)),-2);lp.setMarginEnd(px(5));strip.addView(card,lp);
   }
  }
@@ -195,7 +207,7 @@ final class MontageProject extends LinearLayout {
   rowField(times,"Начало, с",seg.from,v->{seg.from=v;refreshPreviewBounds();});
   rowField(times,"Конец, с",seg.to,v->{seg.to=v;refreshPreviewBounds();});
   edit.addView(times);
-  if(available(seg.uri))addButton(edit,"Предпросмотр клипа",Home.MAIN_ACTION,()->preview(seg));
+  if(available(seg))addButton(edit,"Предпросмотр клипа",Home.MAIN_ACTION,()->preview(seg));
   else label(edit,"Источник недоступен. Черновик сохранён. Можно добавить файл заново и убрать недоступный фрагмент только из проекта.",14,Home.SUBTLE);
   row(edit,"Начало здесь",()->applyMark(true),"Конец здесь",()->applyMark(false));
   addButton(edit,"Разделить у указателя",Home.CARD,this::split);
@@ -226,7 +238,7 @@ final class MontageProject extends LinearLayout {
  }
  private void export(){
   if(home.film.busy||home.reading||home.modelBusy()){message("Сначала заверши обработку.");return;}
-  if(clips.stream().anyMatch(s->!available(s.uri))||music!=null&&!available(music)){
+  if(clips.stream().anyMatch(s->!available(s))||music!=null&&!available(music)){
    message("В проекте есть недоступные файлы.");return;
   }
   ArrayList<Film.Clip> req=new ArrayList<>();
@@ -366,7 +378,7 @@ final class MontageProject extends LinearLayout {
      }
     }else if(missingThumbs.size()<64)missingThumbs.add(uri);
     for(Segment seg:clips){
-     if(available(seg.uri)&&thumbnails.get(seg.uri)==null&&!missingThumbs.contains(seg.uri)){
+     if(available(seg)&&thumbnails.get(seg.uri)==null&&!missingThumbs.contains(seg.uri)){
       if(missingThumbs.size()<64)requestThumbnail(seg.uri);break;
      }
     }
@@ -384,6 +396,9 @@ final class MontageProject extends LinearLayout {
   return false;
  }
  private boolean available(Uri uri){return readable.contains(uri.toString())||sessionReadable.contains(uri.toString())||folderReadable(uri);}
+ private boolean available(Segment item){
+  return item.vpsName==null?available(item.uri):VpsMediaDownload.matchesVideo(home,item.uri,item.vpsName);
+ }
  boolean usesFolder(Uri root){
   if(root==null)return false;
   for(Segment seg:clips)if(LocalMediaScan.isChild(root,seg.uri))return true;
@@ -418,7 +433,7 @@ final class MontageProject extends LinearLayout {
  void recheckMedia(){
   HashSet<String> previous=new HashSet<>(readable);
   refreshGrants();
-  if(!previous.equals(readable)){rebuildEdit();refresh();}
+  if(!previous.equals(readable)||clips.stream().anyMatch(s->s.vpsName!=null)){rebuildEdit();refresh();}
  }
  private void loadDraft(){
   refreshGrants();
@@ -551,7 +566,7 @@ final class MontageProject extends LinearLayout {
   state.putInt("count",clips.size());
   for(int i=0;i<clips.size();i++){
    Segment seg=clips.get(i);Bundle clip=new Bundle();
-   clip.putString("uri",seg.uri.toString());clip.putLong("duration",seg.duration);
+   clip.putString("uri",seg.uri.toString());if(seg.vpsName!=null)clip.putString("vpsName",seg.vpsName);clip.putLong("duration",seg.duration);
    clip.putInt("width",seg.width);clip.putInt("height",seg.height);clip.putBoolean("audio",seg.audio);
    clip.putString("from",seg.from);clip.putString("to",seg.to);clip.putInt("turn",seg.turn);clip.putInt("color",seg.color);clip.putInt("gain",seg.gain);clip.putBoolean("mute",seg.mute);
    state.putBundle("clip."+i,clip);
@@ -565,7 +580,7 @@ final class MontageProject extends LinearLayout {
    Bundle c=state.getBundle("clip."+i);if(c==null||c.getString("uri")==null)continue;
    Uri uri=Uri.parse(c.getString("uri"));if(!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme()))continue;
    Segment seg=new Segment(uri,c.getLong("duration"),c.getInt("width"),c.getInt("height"),c.getBoolean("audio"));
-   seg.from=c.getString("from","0");seg.to=c.getString("to",seg.to);seg.turn=Math.max(0,Math.min(3,c.getInt("turn")));seg.color=Math.max(0,Math.min(2,c.getInt("color")));seg.gain=Math.max(0,Math.min(100,c.getInt("gain",100)));seg.mute=c.getBoolean("mute");
+   seg.vpsName=c.getString("vpsName");seg.from=c.getString("from","0");seg.to=c.getString("to",seg.to);seg.turn=Math.max(0,Math.min(3,c.getInt("turn")));seg.color=Math.max(0,Math.min(2,c.getInt("color")));seg.gain=Math.max(0,Math.min(100,c.getInt("gain",100)));seg.mute=c.getBoolean("mute");
    clips.add(seg);
   }
   selected=clips.isEmpty()?-1:Math.max(0,Math.min(state.getInt("selected",0),clips.size()-1));

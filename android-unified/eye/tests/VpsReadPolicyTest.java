@@ -12,6 +12,16 @@ public final class VpsReadPolicyTest {
   check(VpsReadPolicy.mime("setup.apk")==null&&VpsReadPolicy.mime("img.jpg.exe")==null);
   for(String s:new String[]{"../secret","clip*.mp4","hidden?.png","a\\z.mp4","/INPUT/clip.mp4",".part","x [1].mov"," x.mp4","x\n.mp4","x\u202e.jpg","я".repeat(130)})
    check(!VpsReadPolicy.nameAllowed(s));
+  String owner="com.andrikmetal.eyelocal.v8.preview",path="Download/ANDRIK/",name="Клип-VPS-0123abcd.MP4";
+  check(VpsReadPolicy.video(name)&&VpsReadPolicy.publishedCopy(owner,owner,path,name,"video/mp4",10,false,false));
+  check(!VpsReadPolicy.video("Audio-VPS-0123abcd.m4a"));
+  check(!VpsReadPolicy.publishedCopy("another.app",owner,path,name,"video/mp4",10,false,false));
+  check(!VpsReadPolicy.publishedCopy(owner,owner,"Download/ANDRIK-other/",name,"video/mp4",10,false,false));
+  check(!VpsReadPolicy.publishedCopy(owner,owner,path,"Клип.MP4","video/mp4",10,false,false));
+  check(!VpsReadPolicy.publishedCopy(owner,owner,path,name,"audio/mp4",10,false,false));
+  check(!VpsReadPolicy.publishedCopy(owner,owner,path,name,"video/mp4",0,false,false));
+  check(!VpsReadPolicy.publishedCopy(owner,owner,path,name,"video/mp4",10,true,false));
+  check(!VpsReadPolicy.publishedCopy(owner,owner,path,name,"video/mp4",10,false,true));
   byte[] bytes=new byte[71_234];Arrays.fill(bytes,(byte)38);
   var progress=new ArrayList<Long>();
   var out=new ByteArrayOutputStream();

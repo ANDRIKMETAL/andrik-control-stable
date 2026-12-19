@@ -40,6 +40,20 @@ public final class MontageLibraryTest {
   String index=(String)fake.data.get(INDEX);fake.data.put(BODY+first,"{bad");
   rejects(()->library.open(first));rejects(()->library.duplicate(first,"Не создавать"));
   check(fake.data.get(INDEX).equals(index)&&library.active().id().equals(before));
+  // The download's name survives a fresh project load and duplication, not just its id.
+  Fake files=new Fake();
+  MontageLibrary withDownload=new MontageLibrary(files.prefs);
+  String id=withDownload.active().id();
+  Bundle download=state("vps",15000);
+  String downloadUri="content://media/external_primary/downloads/42", downloadName="Clip-VPS-0123abcd.mp4";
+  download.getBundle("clip.0").putString("uri",downloadUri);
+  download.getBundle("clip.0").putString("vpsName",downloadName);
+  withDownload.flush(download);
+  MontageLibrary fresh=new MontageLibrary(files.prefs);
+  check(clipsAt(fresh,id).equals(downloadUri));
+  check(fresh.read(id).getBundle("clip.0").getString("vpsName").equals(downloadName));
+  String duplicated=fresh.duplicate(id,"Из VPS").id();
+  check(fresh.read(duplicated).getBundle("clip.0").getString("vpsName").equals(downloadName));
   // Migration leaves the original bytes intact; malformed legacy must never become a blank project.
   Fake migrate=new Fake();
   String bytes=MontageDraft.encode(state("legacy",931L));

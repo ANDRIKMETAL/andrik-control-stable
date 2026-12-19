@@ -7,7 +7,18 @@ import java.util.function.LongConsumer;
 
 final class VpsReadPolicy {
  static final long MAX_BYTES=1024L*1024*1024, RATE=4L*1024*1024;
+ private static final java.util.regex.Pattern COPY=java.util.regex.Pattern.compile(".+-VPS-[0-9a-f]{8}\\.[A-Za-z0-9]+");
  private VpsReadPolicy(){}
+ static boolean savedName(String name){
+  return name!=null&&mime(name)!=null&&COPY.matcher(name).matches();
+ }
+ static boolean video(String name){
+  String type=mime(name);return type!=null&&type.startsWith("video/");
+ }
+ static boolean publishedCopy(String owner,String app,String path,String name,String type,long size,boolean pending,boolean trashed){
+  return app!=null&&app.equals(owner)&&"Download/ANDRIK/".equals(path)&&savedName(name)
+   &&mime(name).equals(type)&&size>0&&size<=MAX_BYTES&&!pending&&!trashed;
+ }
  static boolean nameAllowed(String name){
   if(name==null||name.isEmpty()||name.charAt(0)=='.'||!name.equals(name.strip())||name.length()>255)return false;
   if(name.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>255)return false;

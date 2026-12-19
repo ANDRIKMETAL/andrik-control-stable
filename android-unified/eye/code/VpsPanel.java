@@ -23,9 +23,9 @@ final class VpsPanel {
  private final Home h;
  private final SharedPreferences prefs;
  private final EditText host,port,user,secret;
- private final TextView message,badge;
+ private final TextView message,badge,localCopyLabel;
  private TextView passwordTitle;
- private final Button login,send,keyButton,disconnect,browse,stopRemote,openSaved;
+ private final Button login,send,keyButton,disconnect,browse,stopRemote,openSaved,checkSaved,editSaved;
  private final ProgressBar readProgress;
  private CancellationSignal remoteWork;
  private AlertDialog remoteDialog;
@@ -74,6 +74,9 @@ final class VpsPanel {
   readProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(Home.ACCENT));
   h.list.addView(readProgress,new LinearLayout.LayoutParams(-1,Home.px(h,10)));
   stopRemote=add("Отменить операцию",Home.CARD,this::cancelRemoteWork);
+  localCopyLabel=h.line("",14,Home.SUBTLE);
+  checkSaved=add("Проверить в Video Master",Home.MAIN_ACTION,()->useLocalVideo(false));
+  editSaved=add("Добавить копию в монтаж",Home.CARD,()->useLocalVideo(true));
   openSaved=add("Открыть скачанную копию",Home.CARD,this::openLocalCopy);
   disconnect=add("Отключиться",0xff773149,()->stop("Соединение закрыто."));
   keyButton=add("Войти с ключом SSH",Home.CARD,()->{
@@ -96,6 +99,8 @@ final class VpsPanel {
   forget=add("Забыть сохранённый ключ",Home.CARD,this::forgetKey);
   h.line("Выбирай приватный файл OpenSSH, не .pub. После успешного входа приложение запомнит выбранный файл. Биометрия включается по желанию и защищает только парольную фразу на этом телефоне.",13,Home.SUBTLE);
   restoreSaved();
+  String lastCopy=prefs.getString("lastCopyUri",null),lastName=prefs.getString("lastCopyName",null);
+  if(lastCopy!=null&&VpsReadPolicy.savedName(lastName))savedCopy=new VpsMediaDownload.Result(Uri.parse(lastCopy),lastName);
   refresh();
  }
  Button add(String title,int color,Runnable fn){
@@ -129,7 +134,11 @@ final class VpsPanel {
   stopRemote.setVisibility(remoteWork==null?View.GONE:View.VISIBLE);
   stopRemote.setEnabled(remoteWork!=null&&!remoteWork.isCanceled());
   if(remoteWork==null)readProgress.setVisibility(View.GONE);
+  localCopyLabel.setVisibility(savedCopy!=null?View.VISIBLE:View.GONE);
+  if(savedCopy!=null)localCopyLabel.setText("Последняя скачанная копия: "+savedCopy.name());
   openSaved.setVisibility(savedCopy!=null?View.VISIBLE:View.GONE);openSaved.setEnabled(!busy);
+  boolean video=savedCopy!=null&&VpsReadPolicy.video(savedCopy.name());
+  for(Button b:new Button[]{checkSaved,editSaved}){b.setVisibility(video?View.VISIBLE:View.GONE);b.setEnabled(!busy);}
   disconnect.setVisibility(client!=null?View.VISIBLE:View.GONE);
   badge.setText(open?"VPS подключён":busy?"Подключение…":"VPS отключён");
   badge.setTextColor(open?Home.ACCENT:0xff84e5ff);
@@ -491,7 +500,6 @@ final class VpsPanel {
  }
  private void download(PhoneSftp original,PhoneSftp.RemoteFile file){
   if(client!=original||busy||!original.online()||!vpsVisible())return;
-  savedCopy=null;
   CancellationSignal token=beginRead("Скачиваю в «Загрузки / ANDRIK»…");
   readProgress.setProgress(0);readProgress.setVisibility(View.VISIBLE);
   new Thread(()->{
@@ -516,16 +524,31 @@ final class VpsPanel {
    VpsMediaDownload.Result ready=saved;String hint=failure;
    h.runOnUiThread(()->{
     if(client!=original||remoteWork!=token||h.isDestroyed()||h.isFinishing())return;
-    if(ready!=null)savedCopy=ready;
+    if(ready!=null){
+     savedCopy=ready;
+     prefs.edit().putString("lastCopyUri",ready.uri().toString()).putString("lastCopyName",ready.name()).apply();
+    }
     endRead(original,token,ready!=null?"Скачано: Загрузки / ANDRIK / "+ready.name():
      token.isCanceled()?"Скачивание отменено.":hint);
    });
   },"sftp-download-input").start();
  }
+ private VpsMediaDownload.Result currentCopy(){
+  if(savedCopy==null||busy||!vpsVisible())return null;
+  VpsMediaDownload.Result found=VpsMediaDownload.lookup(h,savedCopy.uri());
+  if(found!=null&&savedCopy.name().equals(found.name()))return found;
+  savedCopy=null;prefs.edit().remove("lastCopyUri").remove("lastCopyName").apply();
+  refresh();message.setText("Копия перемещена или недоступна. Её можно скачать заново.");
+  return null;
+ }
+ private void useLocalVideo(boolean edit){
+  VpsMediaDownload.Result found=currentCopy();
+  if(found!=null&&VpsReadPolicy.video(found.name()))h.openDownloadedClip(found,edit);
+ }
  private void openLocalCopy(){
-  if(savedCopy==null||!vpsVisible())return;
-  Uri file=savedCopy.uri();
-  Intent i=new Intent(Intent.ACTION_VIEW).setDataAndType(file,VpsReadPolicy.mime(savedCopy.name()))
+  VpsMediaDownload.Result found=currentCopy();
+  if(found==null)return;
+  Intent i=new Intent(Intent.ACTION_VIEW).setDataAndType(found.uri(),VpsReadPolicy.mime(found.name()))
    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
   try{h.startActivity(Intent.createChooser(i,"Открыть копию"));}
   catch(ActivityNotFoundException|SecurityException unavailable){message.setText("Копия сохранена в «Загрузки / ANDRIK».");}

@@ -16,7 +16,30 @@ import java.util.function.LongConsumer;
 /** Saves a new local media copy; incomplete MediaStore entries are never published. */
 final class VpsMediaDownload {
  record Result(Uri uri,String name){}
+ private static final Uri DOWNLOADS=MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+ private static final String[] COPY_COLUMNS={MediaStore.MediaColumns.OWNER_PACKAGE_NAME,
+  MediaStore.MediaColumns.RELATIVE_PATH,MediaStore.MediaColumns.DISPLAY_NAME,
+  MediaStore.MediaColumns.MIME_TYPE,MediaStore.MediaColumns.SIZE,MediaStore.MediaColumns.IS_PENDING,
+  MediaStore.MediaColumns.IS_TRASHED};
  private VpsMediaDownload(){}
+ /** Accept only an individual published download owned by this app in its VPS output folder. */
+ static Result lookup(Context c,Uri uri){
+  if(uri==null)return null;
+  try{
+   long id=android.content.ContentUris.parseId(uri);
+   if(id<=0||!android.content.ContentUris.withAppendedId(DOWNLOADS,id).equals(uri))return null;
+   try(android.database.Cursor row=c.getContentResolver().query(uri,COPY_COLUMNS,null,null,null)){
+    if(row!=null&&row.moveToFirst()&&VpsReadPolicy.publishedCopy(row.getString(0),c.getPackageName(),
+      row.getString(1),row.getString(2),row.getString(3),row.getLong(4),row.getInt(5)!=0,row.getInt(6)!=0)){
+     return new Result(uri,row.getString(2));
+    }
+   }
+  }catch(RuntimeException inaccessible){}
+  return null;
+ }
+ static boolean matchesVideo(Context c,Uri uri,String name){
+  Result found=lookup(c,uri);return found!=null&&found.name().equals(name)&&VpsReadPolicy.video(name);
+ }
  static Result save(Context c,PhoneSftp transport,PhoneSftp.RemoteFile file,CancellationSignal cancel,LongConsumer progress)throws Exception{
   String mime=VpsReadPolicy.mime(file.name());
   if(mime==null||file.size()<1||file.size()>VpsReadPolicy.MAX_BYTES)throw new IOException("Недоступный формат или размер.");
@@ -33,7 +56,7 @@ final class VpsMediaDownload {
   values.put(MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/ANDRIK");
   values.put(MediaStore.MediaColumns.IS_PENDING,1);
   ContentResolver cr=c.getContentResolver();
-  Uri result=cr.insert(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),values);
+  Uri result=cr.insert(DOWNLOADS,values);
   if(result==null)throw new IOException("Не удалось создать файл в загрузках.");
   boolean committed=false;
   try{
