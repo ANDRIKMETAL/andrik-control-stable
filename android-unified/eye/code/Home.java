@@ -22,10 +22,14 @@ public class Home extends Activity {
   GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(px(c,16));d.setStroke(px(c,1),BORDER);return d;
  }
  static RippleDrawable tapBg(Context c,int color){
-  return new RippleDrawable(ColorStateList.valueOf(0x3370ecdd),bg(c,color),null);
+  int end=Color.rgb(Color.red(color)*4/5,Color.green(color)*4/5,Color.blue(color)*4/5);
+  GradientDrawable fill=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{color,end});
+  fill.setCornerRadius(px(c,14));
+  fill.setStroke(px(c,1),color==MAIN_ACTION?0xff258e86:color==0xff773149?0xffaa5068:BORDER);
+  return new RippleDrawable(ColorStateList.valueOf(0x3370ecdd),fill,null);
  }
  static Button button(Context c,String label,int color,Runnable call){
-  Button b=new Button(c);b.setText(label);b.setTextSize(15);b.setTextColor(Color.WHITE);b.setAllCaps(false);
+  Button b=new Button(c);b.setText(label);b.setTextSize(15);b.setGravity(Gravity.CENTER);b.setIncludeFontPadding(false);b.setSingleLine(false);b.setMaxLines(Integer.MAX_VALUE);b.setTextColor(Color.WHITE);b.setAllCaps(false);
   b.setBackground(tapBg(c,color));b.setFilterTouchesWhenObscured(true);
   b.setMinimumHeight(px(c,48));b.setMinHeight(px(c,48));b.setTypeface(Typeface.DEFAULT_BOLD);
   b.setPadding(px(c,12),px(c,8),px(c,12),px(c,8));
@@ -51,7 +55,7 @@ public class Home extends Activity {
  }
  void go(boolean demo){
   if(modelBusy()){msg("Сначала останови локальную модель.");return;}
-  if(!demo&&!Eye.isCapCutAllowed(this)){msg("CapCut выключен. Открой «Управление экраном» → «Приложения».");return;}
+  if(!demo&&!Eye.isCapCutAllowed(this)){msg("CapCut выключен. Открой «Управление экраном» → «Разрешённые приложения».");return;}
   if(Eye.current==null){msg("Открой «Управление экраном» → «Специальные возможности» и включи «ANDRIK · Управление экраном».");return;}
   Intent target=demo?new Intent(this,Demo.class):getPackageManager().getLaunchIntentForPackage(Eye.CAP);
   if(target==null){status.setText("Не найдена международная версия CapCut. Попробуй тест.");return;}
@@ -64,7 +68,9 @@ public class Home extends Activity {
  LinearLayout body,hub;
  InlineResultPlayer resultPlayer;
  ExportProgress exportProgress;
- TextView diagnostics,history;
+ TextView history;
+ LinearLayout diagnostics;
+ Button navigation;
  final Map<String,LinearLayout> panels=new LinkedHashMap<>();
  final Map<String,Button> actions=new LinkedHashMap<>();
  final Map<String,String> hints=new HashMap<>();
@@ -74,7 +80,7 @@ public class Home extends Activity {
  boolean panelBackRegistered;
  final android.window.OnBackInvokedCallback panelBack=()->showPanel(parentOf(activePanel));
  static String parentOf(String key){
-  return "vps".equals(key)||"computer".equals(key)?"settings":"";
+  return "computer".equals(key)?"settings":"";
  }
  void syncPanelBack(){
   boolean inside=!activePanel.isEmpty();
@@ -143,26 +149,28 @@ public class Home extends Activity {
   TextView info=new TextView(this);connectionBadge=info;info.setText("VPS отключён");info.setTextSize(15);
   info.setTextColor(0xff84e5ff);info.setTypeface(Typeface.DEFAULT_BOLD);
   connect.addView(info,new LinearLayout.LayoutParams(0,-2,1));
-  Button panelLink=button(this,"Открыть  ›",0xff113349,()->showPanel("vps"));
-  connect.addView(panelLink);
+
   capacity=line("",14,Color.WHITE);
   controlState=line("",12,SUBTLE);controlState.setPadding(0,0,0,0);
   list=hub;
-  add("Состояние телефона    ›",0xff0b1927,()->showPanel("phone"));
+  Button state=button(this,"Состояние телефона",0xff0b1927,()->showPanel("phone"));
+  state.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+  state.setCompoundDrawablesRelativeWithIntrinsicBounds(null,null,arrow(this),null);
+  LinearLayout.LayoutParams stateSize=new LinearLayout.LayoutParams(-1,-2);stateSize.topMargin=px(this,8);
+  hub.addView(state,stateSize);
   TextView fast=line("Быстрые действия",16,Color.WHITE);
   fast.setTypeface(Typeface.DEFAULT_BOLD);fast.setAccessibilityHeading(true);
   LinearLayout first=quickRow(),second=quickRow();
-  quick(first,"Shorts","9:16",0xff66deff,0xff0d354b,"M5 2H19V22H5Z M10 8L15 12L10 16Z",()->pick(10,seconds()));
-  quick(first,"Звук","В M4A",0xffc7a6ff,0xff2b2046,"M3 10V14 M7 6V18 M12 2V22 M17 7V17 M21 10V14",()->pick(20,30));
+  quick(first,"Shorts","9:16",0xff66deff,0xff0d354b,"M5 2H19V22H5Z M10 8L15 12L10 16Z",()->showPanel("shorts"));
+  quick(first,"Звук","В M4A",0xffc7a6ff,0xff2b2046,"M3 10V14 M7 6V18 M12 2V22 M17 7V17 M21 10V14",()->showPanel("sound"));
   quick(second,"Фото","В JPG",0xff74e5c4,0xff0c3836,"M2 3H22V21H2Z M2 17L9 10L15 16L18 13L22 17 M16 8H17",this::openPhoto);
   quick(second,"На VPS","SFTP",0xffffaa9b,0xff402330,"M3 15V21H21V15 M12 16V3 M5 10L12 3L19 10",()->showPanel("vps"));
   hubItem("montage","Монтажный стол","Клипы, кадр и музыка");
-  hubItem("video-master","Video Master","Проверка, сцены и просмотр");
+  hubItem("video-master","Video Master","Проверка и просмотр видео");
   hubItem("assistant","ИИ-помощник","Текст и сценарии");
   hubItem("screen","Управление экраном","CapCut и тест нажатия");
   hubItem("files","Файлы","Исходники, текст и дубли");
   hubItem("history","История заданий","Локальные действия");
-  pair("Голос",()->showPanel("voice"),"Настройки",()->showPanel("settings"));
  }
  void dashboardHeader(){
   LinearLayout page=new LinearLayout(this);
@@ -192,13 +200,14 @@ public class Home extends Activity {
 
   service.setPadding(0,px(this,2),0,0);
   header.addView(list,new LinearLayout.LayoutParams(0,-2,1));
-  header.addView(button(this,"Меню",CARD,()->showPanel("")));
+  navigation=button(this,"Настройки",CARD,()->showPanel(activePanel.isEmpty()?"settings":parentOf(activePanel)));
+  header.addView(navigation);
   page.addView(header);
   dashboard=new ScrollView(this);
-  dashboard.setFillViewport(true);
+  dashboard.setFillViewport(true);dashboard.setVerticalFadingEdgeEnabled(false);
   list=new LinearLayout(this);
   list.setOrientation(LinearLayout.VERTICAL);
-  list.setPadding(gap,0,gap,gap);
+  list.setPadding(gap,px(this,4),gap,px(this,24));
   dashboard.addView(list);
   page.addView(dashboard,new LinearLayout.LayoutParams(-1,0,1));
   LinearLayout footer=new LinearLayout(this);
@@ -236,13 +245,7 @@ public class Home extends Activity {
   list.addView(resultPlayer,resultParams);
  }
  void action(String key,String label,String hint,Runnable run){
-  Button b=button(this,label,0xff12314a,run);
-  b.setTextSize(18);
-  b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-  b.setTypeface(Typeface.DEFAULT_BOLD);
-  b.setMinHeight(px(this,60));
-  b.setPadding(px(this,18),px(this,10),px(this,18),px(this,10));
-
+  Button b=button(this,label,MAIN_ACTION,run);
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
   lp.setMargins(0,px(this,4),0,px(this,4));
   list.addView(b,lp);
@@ -252,16 +255,17 @@ public class Home extends Activity {
  void showPanel(String key){
   if(hub==null)return;
   activePanel=panels.containsKey(key)?key:"";
+  navigation.setText(activePanel.isEmpty()?"Настройки":"‹ Назад");
   syncPanelBack();
   if(montage!=null&&!"montage".equals(key))montage.releasePreview();
-  if(resultPlayer!=null){resultPlayer.pause();resultPlayer.section(key.isEmpty()||"assistant".equals(key)||"video-master".equals(key)||"files".equals(key)||"montage".equals(key));}
+  if(resultPlayer!=null){resultPlayer.pause();resultPlayer.section(key.isEmpty()||"shorts".equals(key)||"assistant".equals(key)||"video-master".equals(key)||"files".equals(key)||"montage".equals(key));}
   for(Map.Entry<String,LinearLayout> pane:panels.entrySet())pane.getValue().setVisibility(pane.getKey().equals(key)?View.VISIBLE:View.GONE);
   hub.setVisibility(panels.containsKey(key)?View.GONE:View.VISIBLE);
   if(command!=null&&!"assistant".equals(key)){
    command.clearFocus();
    getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(command.getWindowToken(),0);
   }
-  if("phone".equals(key)&&diagnostics!=null)diagnostics.setText(localDiagnostics());
+  if("phone".equals(key)&&diagnostics!=null)refreshDiagnostics();
   if("history".equals(key)&&history!=null)history.setText(taskHistory());
   dashboard.post(()->dashboard.scrollTo(0,0));
  }
@@ -269,11 +273,16 @@ public class Home extends Activity {
   LinearLayout area=new LinearLayout(this);
   area.setOrientation(LinearLayout.VERTICAL);area.setVisibility(View.GONE);
   body.addView(area);panels.put(key,area);list=area;
-  String parent=parentOf(key);
-  add(parent.isEmpty()?"‹ Главное меню":"‹ Настройки",0xff192d46,()->showPanel(parent));
-  TextView heading=line(title,23,Color.WHITE);
-  heading.setGravity(Gravity.CENTER);
+  TextView heading=line(title,20,Color.WHITE);
+  heading.setGravity(Gravity.START);heading.setPadding(0,px(this,8),0,px(this,12));
   heading.setTypeface(Typeface.DEFAULT_BOLD);heading.setAccessibilityHeading(true);
+ }
+ static android.graphics.drawable.Drawable arrow(Context c){
+  android.graphics.drawable.ShapeDrawable icon=new android.graphics.drawable.ShapeDrawable(
+   new android.graphics.drawable.shapes.PathShape(glyph("M8 5L15 12L8 19"),24,24));
+  Paint pen=icon.getPaint();pen.setColor(0xff83e4fa);pen.setStyle(Paint.Style.STROKE);
+  pen.setStrokeWidth(2);pen.setStrokeCap(Paint.Cap.ROUND);
+  icon.setIntrinsicWidth(px(c,20));icon.setIntrinsicHeight(px(c,20));return icon;
  }
  void hubItem(String key,String label,String subtitle){
   boolean featured="montage".equals(key);
@@ -283,7 +292,8 @@ public class Home extends Activity {
   caption.setSpan(new android.text.style.RelativeSizeSpan(.78f),label.length()+1,text.length(),0);
   caption.setSpan(new android.text.style.ForegroundColorSpan(featured?0xffbaefdf:SUBTLE),label.length()+1,text.length(),0);
   Button card=button(this,label,featured?MAIN_ACTION:CARD,()->showPanel(key));
-  card.setText(caption);card.setTextSize(16);card.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+  card.setCompoundDrawablesRelativeWithIntrinsicBounds(null,null,arrow(this),null);
+  card.setCompoundDrawablePadding(px(this,8));card.setText(caption);card.setTextSize(15);card.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
   card.setPadding(px(this,17),px(this,10),px(this,17),px(this,10));
   card.setMinHeight(px(this,52));
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,px(this,4),0,px(this,4));
@@ -304,7 +314,8 @@ public class Home extends Activity {
  }
  static String destination(String key){
   return switch(key==null?"":key){
-   case "shorts","video" -> "video-master";
+   case "shorts" -> "shorts";
+   case "video" -> "video-master";
    case "capcut" -> "screen";
    case "ocr" -> "files";
    case "settings" -> "settings";
@@ -323,7 +334,7 @@ public class Home extends Activity {
     boolean selected=item.getKey().equals(key);
     Button b=item.getValue();
     b.setSelected(selected);
-    b.setBackground(tapBg(this,selected?0xff00695f:0xff12314a));
+    b.setBackground(tapBg(this,selected?0xff00776b:MAIN_ACTION));
    }
    if(!reading&&!film.busy&&!modelBusy())status.setText(hints.get(key));
    return;
@@ -359,35 +370,37 @@ public class Home extends Activity {
   command=new EditText(this);command.setHint("Сделай шортс на 15 секунд");command.setTextSize(16);command.setSingleLine(true);command.setTextColor(Color.WHITE);
   command.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(151)});
   command.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);command.setOnEditorActionListener((v,i,e)->{parse();return true;});
+  command.setBackground(bg(this,PAGE));command.setPadding(px(this,14),px(this,12),px(this,14),px(this,12));command.setMinHeight(px(this,50));
   list.addView(command);
-  pair("Сказать команду",this::voice,"Разобрать",this::parse);
+  add("Разобрать команду",MAIN_ACTION,this::parse);
   add("Мои сценарии",0xff14364e,this::scenarios);
   if(LocalInference.INCLUDED)add("Модель Qwen · эксперимент",0xff0f4654,this::localChat);
 
-  panel("voice","Голосовое управление");
-  line("Микрофон работает только после нажатия. Если русский язык недоступен офлайн, используй ввод текста.",14,0xffbed9ee);
-  add("Сказать команду",0xff10433f,this::voice);
-  add("Ввести текст вместо голоса",0xff14364e,()->showPanel("assistant"));
-  line("Например: «Андрик, возьми последний клип, проверь качество, исправь дефекты, сделай вертикальный шортс на тридцать секунд и покажи результат».",14,0xffbed9ee);
+  line("Для диктовки нажми «Сказать команду» внизу. Микрофон включается только по нажатию.",14,SUBTLE);
 
   panel("screen","Управление экраном");
-  line("Только локальный тест и несколько действий в разрешённом CapCut. Каждый шаг требует подтверждения.",14,0xffbed9ee);
+  line("Сначала разреши CapCut и включи службу. Каждый шаг требует подтверждения.",14,SUBTLE);
   action("capcut","Открыть CapCut","Нажми «Открыть CapCut» на телефоне. Служба EYE настраивается отдельно.",()->{command.setText("");go(false);});
   add("Проверить на тестовом экране",0xff285478,()->go(true));
-  pair("Приложения",this::permissions,"Журнал",()->new AlertDialog.Builder(this).setTitle("Последние действия EYE").setMessage(Eye.auditSummary(this)).setPositiveButton("Закрыть",null).show());
+  add("Разрешённые приложения",CARD,this::permissions);
   add("Специальные возможности",0xff14344c,()->new AlertDialog.Builder(this).setTitle("Нужно только для управления экраном")
    .setMessage("Служба имеет доступ к интерфейсу. EYE использует его только в CapCut и на тестовом экране. Включай её вручную и только если она нужна.")
    .setPositiveButton("Открыть настройки Android",(d,i)->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))).setNegativeButton("Отмена",null).show());
 
+  panel("shorts","Shorts · 9:16");
+  action("shorts","Выбрать видео","Выбери исходник для вертикального ролика.",()->pick(10,seconds()));
+  add("Собрать по сценам · до 30 с",CARD,()->pick(PICK_SCENE,30));
+  add("Взять последний клип",CARD,()->latestShorts(seconds(),false));
+  add("Настроить длительность",CARD,this::defaults);
+  line("Для последнего клипа выбери папку в разделе «Файлы».",14,SUBTLE);
+
+  panel("sound","Звук · M4A");
+  add("Извлечь звук из видео",MAIN_ACTION,()->pick(20,30));
+  add("Прослушать последний M4A",CARD,this::playAudio);
+
   panel("video-master","Video Master");
-  add("Монтажный стол",MAIN_ACTION,()->showPanel("montage"));
-  action("shorts","Сделать Shorts","Нажми «Сделать Shorts» и выбери видео для ролика 9:16.",()->pick(10,seconds()));
-  add("Shorts по смене кадра · до 30 с",0xff14364e,()->pick(PICK_SCENE,30));
-  add("Shorts из последнего клипа",0xff14364e,()->latestShorts(seconds(),false));
-  action("video","Проверить видео","Нажми «Проверить видео», чтобы узнать размер и длительность ролика.",()->pick(11,30));
-  add("Извлечь звук · M4A",0xff14364e,()->pick(20,30));
-  add("Прослушать последний M4A",0xff14364e,this::playAudio);
-  add("Открыть итог",0xff00645e,this::play);
+  action("video","Проверить видео","Выбери ролик для проверки размера и длительности.",()->pick(11,30));
+  add("Открыть готовое видео",CARD,this::play);
   add("Выбрать видео для просмотра",0xff14364e,()->pick(PICK_PREVIEW,0));
   line("Готовые копии сохраняются в Movies/ANDRIK. Исходники не меняются.",13,0xffabc3dd);
 
@@ -397,17 +410,14 @@ public class Home extends Activity {
   if(b!=null)montage.restore(b.getBundle("montage.project"));
 
   panel("phone","Состояние телефона");
-  diagnostics=line("Проверяю локальную доступность…",15,0xffbde9ff);
-  diagnostics.setTextIsSelectable(true);
-  add("Обновить проверку",0xff14364e,()->diagnostics.setText(localDiagnostics()));
-  add("Самопроверка · без личных файлов",0xff453470,this::selfTest);
+  diagnostics=new LinearLayout(this);diagnostics.setOrientation(1);
+  list.addView(diagnostics,new LinearLayout.LayoutParams(-1,-2));
+  add("Обновить показатели",MAIN_ACTION,this::refreshDiagnostics);
+  add("Самопроверка без личных файлов",0xff453470,this::selfTest);
 
   panel("files","Файлы");
-  line("EYE видит только файлы, которые ты сам выбрал, и одну явно разрешённую папку исходников. Нет доступа ко всей галерее.",14,0xffbed9ee);
-  add("Добавить видео в монтажный стол",MAIN_ACTION,()->{showPanel("montage");pickMontage(false);});
+  line("Выбери папку для команды «Последний клип». Остальные файлы можно открывать по одному.",14,0xffbed9ee);
   action("ocr","Прочитать текст","Нажми «Прочитать текст» и выбери фото или снимок экрана.",()->pick(12,30));
-  add("Открыть последнее готовое видео",0xff00645e,this::play);
-  add("Фото → JPG",0xff14364e,this::openPhoto);
 
   add("Проверить папки старых версий",0xff14364e,this::pickLegacyFolder);
   add("Найти точные дубли",0xff14364e,this::pickDuplicateFolder);
@@ -426,14 +436,10 @@ public class Home extends Activity {
 
   panel("settings","Настройки");
   add("Первый запуск · подсказки",0xff14364e,this::firstRun);
-  add("Длина Shorts по умолчанию",0xff14364e,this::defaults);
   add("Копия настроек",0xff14364e,()->{
    if(film.busy||reading||modelBusy()){msg("Сначала заверши обработку.");return;}
    startActivity(new Intent(this,SettingsTransfer.class));
   });
-  add("Папка исходных клипов",0xff14364e,this::latestFolderSettings);
-  add("Разрешённые приложения",0xff14364e,this::permissions);
-  add("VPS · подключение",CARD,()->showPanel("vps"));
   add("Управление компьютером · недоступно",CARD,()->showPanel("computer"));
   list=body;
   monitor.post(checkPower);
@@ -445,7 +451,7 @@ public class Home extends Activity {
   }
   dashboard.post(()->{
    if(isDestroyed()||isFinishing())return;
-   diagnostics.setText(localDiagnostics());
+   refreshDiagnostics();
    if(!memory().getBoolean("unified-guide-seen",false)&&isLauncher(getIntent()))firstRun();
   });
  }
@@ -524,16 +530,49 @@ public class Home extends Activity {
   return String.format(Locale.getDefault(),"%s · Android %s\nЗаряд: %s%s\nСвободно %.1f ГиБ ОЗУ · %.1f ГиБ места",Build.MODEL,Build.VERSION.RELEASE,battery,temp,r.availMem/1073741824.,getFilesDir().getUsableSpace()/1073741824.)+use+(pause.isEmpty()?"":"\n"+pause);
  }
  void health(){msg(phoneHealth());}
- String localDiagnostics(){
+ private LinearLayout group(String name){
+  TextView title=new TextView(this);title.setText(name);title.setTextSize(14);title.setTextColor(ACCENT);
+  title.setTypeface(Typeface.DEFAULT_BOLD);title.setAccessibilityHeading(true);title.setPadding(0,px(this,8),0,px(this,6));
+  diagnostics.addView(title);
+  LinearLayout box=new LinearLayout(this);box.setOrientation(1);box.setBackground(bg(this,0xff0a1c2a));
+  box.setPadding(px(this,12),px(this,4),px(this,12),px(this,4));
+  diagnostics.addView(box,new LinearLayout.LayoutParams(-1,-2));return box;
+ }
+ private void metric(LinearLayout box,String name,String value){
+  if(box.getChildCount()>0){View rule=new View(this);rule.setBackgroundColor(0xff223e50);box.addView(rule,new LinearLayout.LayoutParams(-1,1));}
+  LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,px(this,9),0,px(this,9));
+  TextView k=new TextView(this),v=new TextView(this);k.setText(name);v.setText(value);
+  k.setTextSize(14);v.setTextSize(14);k.setTextColor(SUBTLE);v.setTextColor(Color.WHITE);
+  v.setGravity(Gravity.END);v.setTypeface(Typeface.DEFAULT_BOLD);
+  row.addView(k,new LinearLayout.LayoutParams(0,-2,1));row.addView(v,new LinearLayout.LayoutParams(0,-2,1.15f));
+  box.addView(row,new LinearLayout.LayoutParams(-1,-2));
+ }
+ void refreshDiagnostics(){
+  diagnostics.removeAllViews();
+  ActivityManager.MemoryInfo mem=new ActivityManager.MemoryInfo();getSystemService(ActivityManager.class).getMemoryInfo(mem);
+  BatteryManager bm=getSystemService(BatteryManager.class);
+  int pct=bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+  int current=bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
+  Intent battery=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+  LinearLayout box=group("Устройство");
+  metric(box,"Модель",Build.MODEL);metric(box,"Android",Build.VERSION.RELEASE);
+  metric(box,"Заряд",pct>=0&&pct<=100?pct+" %":"—");
+  metric(box,"Температура АКБ",battery!=null&&battery.hasExtra(BatteryManager.EXTRA_TEMPERATURE)?
+   String.format(Locale.getDefault(),"%.1f °C",battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,0)/10.0):"—");
+  metric(box,"Ток батареи",current==0||current==Integer.MIN_VALUE?"—":String.format(Locale.getDefault(),"%+.1f мА",current/1000.));
+  metric(box,"Свободно ОЗУ",String.format(Locale.getDefault(),"%.1f ГиБ",mem.availMem/1073741824.));
+  metric(box,"Свободно на диске",String.format(Locale.getDefault(),"%.1f ГиБ",getFilesDir().getUsableSpace()/1073741824.));
+  String pause=powerLimit();if(!pause.isEmpty())metric(box,"Ограничение",pause);
   boolean speech=false,cap=false;
   try{speech=SpeechRecognizer.isOnDeviceRecognitionAvailable(this);}catch(RuntimeException ignored){}
   try{cap=getPackageManager().getLaunchIntentForPackage(Eye.CAP)!=null;}catch(RuntimeException ignored){}
-  return phoneHealth()+
-   "\n\nОфлайн-речь Android: "+(speech?"служба найдена; русский пакет проверяется при записи":"служба недоступна, можно ввести текст")+
-   "\nУправление экраном: "+(Eye.current==null?"выключено":"служба подключена; тест отдельно")+
-   "\nCapCut: "+(cap?(Eye.isCapCutAllowed(this)?"приложение найдено, разрешено":"приложение найдено, выключено"):"приложение не найдено")+
-   "\nПапка исходников: "+(clipFolder()==null?"не выбрана":"локальное чтение разрешено")+
-   "\n"+connectionBadge.getText()+" · ПК недоступен.";
+  box=group("Службы и подключения");
+  metric(box,"Офлайн-речь",speech?"Служба найдена":"Недоступна");
+  metric(box,"Управление экраном",Eye.current==null?"Выключено":"Подключено");
+  metric(box,"Доступ к CapCut",!cap?"Не установлен":Eye.isCapCutAllowed(this)?"Разрешён":"Выключен");
+  metric(box,"Папка клипов",clipFolder()==null?"Не выбрана":"Выбрана");
+  metric(box,"Сервер",connectionBadge.getText().toString());
+  metric(box,"Компьютер","Недоступен");
  }
  boolean isLauncher(Intent in){return in!=null&&Intent.ACTION_MAIN.equals(in.getAction())&&in.hasCategory(Intent.CATEGORY_LAUNCHER);}
  void firstRun(){ guideStep(0); }
@@ -544,7 +583,7 @@ public class Home extends Activity {
     "Проверим заряд, память, офлайн-голос и доступные компоненты. Личные файлы не читаются.",
     "Для команды «Последний клип» можно один раз выбрать отдельную папку. Это необязательно.",
     "Дай доступ к микрофону только если хочешь говорить. Управление экраном включается отдельно вручную; для студии оно не нужно."};
-  String[] panelsToOpen={"phone","files","voice"};
+  String[] panelsToOpen={"phone","files","assistant"};
   new AlertDialog.Builder(this).setTitle("Первый запуск · "+(step+1)+"/3 · "+names[step])
    .setMessage(desc[step]).setNeutralButton("Открыть раздел",(d,i)->{showPanel(panelsToOpen[step]);memory().edit().putBoolean("unified-guide-seen",true).apply();})
    .setPositiveButton(step==2?"Готово":"Дальше",(d,i)->{if(step<2)guideStep(step+1);else memory().edit().putBoolean("unified-guide-seen",true).apply();})
@@ -1011,7 +1050,7 @@ public class Home extends Activity {
    (localModel!=null&&localModel.isReady()?"  ·  Qwen готова":""));
 
  }
- protected void onResume(){super.onResume();updateHeaderStatus();}
+ protected void onResume(){super.onResume();updateHeaderStatus();if("phone".equals(activePanel)&&diagnostics!=null)refreshDiagnostics();}
  @Override protected void onSaveInstanceState(Bundle out){
   super.onSaveInstanceState(out);
   out.putString("active.panel",activePanel);
