@@ -22,6 +22,8 @@ final class VpsPanel {
  private final Button login,send,keyButton,disconnect;
  private final Handler timer=new Handler(Looper.getMainLooper());
  private Uri identity;
+ private boolean fromTermux;
+ private static final String TERMUX="com.termux.documents";
  private PhoneSftp client;
  private boolean busy;
  private final Runnable expire=()->stop("Сеанс завершён после 15 минут бездействия.");
@@ -46,7 +48,12 @@ final class VpsPanel {
   disconnect=add("Отключиться",0xff773149,()->stop("Соединение закрыто."));
   keyButton=add("Войти с ключом SSH",Home.CARD,()->{
    secret.setText("");
-   if(identity==null)choose(KEY);else resetKey();
+   if(identity!=null){resetKey();return;}
+   new AlertDialog.Builder(h).setTitle("Где хранится ключ?")
+    .setItems(new String[]{"Termux · папка .ssh","Другой файл на телефоне"},(d,index)->{
+     fromTermux=index==0;
+     choose(KEY);
+    }).show();
   });
   h.line("Если сервер принимает только ключи, выбери свой зашифрованный файл OpenSSH на телефоне. Файл .pub не подходит. Пароль от панели OVH здесь не нужен.",13,Home.SUBTLE);
   refresh();
@@ -85,7 +92,13 @@ final class VpsPanel {
  }
  private void choose(int code){
   Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
-  if(code==KEY)i.putExtra(Intent.EXTRA_LOCAL_ONLY,true);
+  if(code==KEY){
+   // Termux does not advertise FLAG_LOCAL_ONLY. Restrict its result by authority instead.
+   if(fromTermux){
+    Uri folder=android.provider.DocumentsContract.buildDocumentUri(TERMUX,"/data/data/com.termux/files/home/.ssh");
+    i.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI,folder);
+   }else i.putExtra(Intent.EXTRA_LOCAL_ONLY,true);
+  }
   try{h.startActivityForResult(i,code);}catch(ActivityNotFoundException e){message.setText("Файловый менеджер недоступен.");}
  }
  private byte[] readIdentity(Uri uri)throws IOException{
@@ -156,6 +169,9 @@ final class VpsPanel {
   Uri selected=data.getData();
   if(!"content".equals(selected.getScheme()))return;
   if(code==KEY&&client==null){
+   if(fromTermux&&!TERMUX.equals(selected.getAuthority())){
+    message.setText("В меню ☰ выбери Termux и найди andrik_phone без .pub.");return;
+   }
    identity=selected;passwordTitle.setText("Парольная фраза ключа");secret.setContentDescription(passwordTitle.getText());keyButton.setText("Вернуться к входу по паролю");secret.setHint("Парольная фраза ключа");
    message.setText("Ключ выбран. Введи его парольную фразу.");return;
   }
