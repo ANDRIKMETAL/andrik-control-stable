@@ -1,8 +1,8 @@
 package com.andrikmetal.eyelocal;
 
+import android.app.AlertDialog;
 import android.content.ContentResolver;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.drawable.BitmapDrawable;
 import android.media.MediaMetadataRetriever;
@@ -33,15 +33,18 @@ final class MontageProject extends LinearLayout {
  private SeekBar sourceSeek;
  private Button playToggle;
  private boolean scrubbing, previewReady, restoring;
- private final SharedPreferences draft;
- private final ArrayDeque<Bundle> undoStack=new ArrayDeque<>();
+ private MontageLibrary library;
+ private boolean durableReady;
+ private final HashSet<String> readable=new HashSet<>(), sessionReadable=new HashSet<>();
+ private static final String STORE_NAME="montage_draft";
+ private final ArrayDeque<Bundle> undoStack=new ArrayDeque<>(), redoStack=new ArrayDeque<>();
  private final LruCache<Uri,Bitmap> thumbnails=new LruCache<>(12);
  private final HashSet<Uri> loadingThumbs=new HashSet<>(), missingThumbs=new HashSet<>();
- private final TextView notice, time, musicStatus, previewClock;
+ private final TextView notice, time, musicStatus, previewClock, projectName;
  private final LinearLayout strip, edit, sourcePlayer;
  private final HorizontalScrollView stripScroll;
  private final Spinner aspect, quality, framing, transition;
- private final Button export, add, undo;
+ private final Button export, add, undo, redo, projects;
  private final LinearLayout musicVolume;
  private VideoView video;
  private final Handler timer=new Handler(Looper.getMainLooper());
@@ -72,13 +75,20 @@ final class MontageProject extends LinearLayout {
  }
  MontageProject(Home home){
   super(home);this.home=home;setOrientation(VERTICAL);
-  draft=home.getSharedPreferences("montage_draft",android.content.Context.MODE_PRIVATE);
+  projectName=label(this,"",17,Home.ACCENT);
+  projectName.setAccessibilityHeading(true);
+  projects=addButton(this,"Мои проекты",Home.CARD,this::showProjects);
   label(this,"Порядок клипов слева направо. Монтаж сохраняется новой копией, исходники не меняются.",15,Home.SUBTLE);
   add=addButton(this,"+ Добавить видео",Home.MAIN_ACTION,()->home.pickMontage(false));
   time=label(this,"",15,Home.ACCENT);time.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
   stripScroll=new HorizontalScrollView(home);stripScroll.setHorizontalScrollBarEnabled(true);
   strip=new LinearLayout(home);stripScroll.addView(strip);addView(stripScroll);
-  undo=addButton(this,"↶ Отменить правку",Home.CARD,this::undo);
+  LinearLayout edits=new LinearLayout(home);
+  undo=Home.button(home,"↶ Отменить",Home.CARD,this::undo);
+  redo=Home.button(home,"↷ Повторить",Home.CARD,this::redo);
+  LayoutParams undoSize=new LayoutParams(0,-2,1);undoSize.setMarginEnd(px(6));
+  edits.addView(undo,undoSize);edits.addView(redo,new LayoutParams(0,-2,1));addView(edits);
+
   sourcePlayer=new LinearLayout(home);sourcePlayer.setOrientation(VERTICAL);addView(sourcePlayer);
   previewClock=label(this,"",13,Home.SUBTLE);previewClock.setVisibility(GONE);
   edit=new LinearLayout(home);edit.setOrientation(VERTICAL);addView(edit);
@@ -148,24 +158,30 @@ final class MontageProject extends LinearLayout {
  }
  void refresh(){
   long total=0;boolean valid=!clips.isEmpty();
+  int missing=0;for(Segment s:clips)if(!available(s.uri))missing++;
+  boolean missingMusic=music!=null&&!available(music);
   for(Segment seg:clips){try{total+=seg.end()-seg.begin();}catch(IllegalArgumentException ex){valid=false;}}
   time.setText(clips.isEmpty()?"Добавь клип для экспорта":clips.size()+" / "+CAP+" · "+durationText(total)+(valid?"":" · проверь границы"));
-  export.setEnabled(valid&&!importing&&total<=600_000);
+  if(missing>0)time.append(" · недоступно: "+missing);
+  if(missingMusic)time.append(" · музыка недоступна");
+  export.setEnabled(valid&&missing==0&&!missingMusic&&!importing&&total<=600_000);
   export.setAlpha(export.isEnabled()?1f:.55f);
   add.setEnabled(!full()&&!importing);add.setAlpha(add.isEnabled()?1f:.60f);
   if(total>600_000)time.append(" · максимум 10 мин");
   undo.setEnabled(!undoStack.isEmpty()&&!importing);undo.setAlpha(undo.isEnabled()?1f:.55f);
+  redo.setEnabled(!redoStack.isEmpty()&&!importing);redo.setAlpha(redo.isEnabled()?1f:.55f);
+  projects.setEnabled(library!=null&&!importing);projects.setAlpha(projects.isEnabled()?1f:.55f);
   strip.removeAllViews();
   long position=0;boolean known=true;
   for(int index=0;index<clips.size();index++){
    int i=index;Segment seg=clips.get(i);long len=0;try{len=seg.end()-seg.begin();}catch(IllegalArgumentException ignored){}
    String when=known?MontagePolicy.clock(position):"—";
    if(len==0)known=false;else position+=len;
-   Button card=Home.button(home,"Клип "+(i+1)+" · "+when+"\n"+(len==0?"Проверь время":durationText(len)),i==selected?Home.MAIN_ACTION:Home.CARD,
+   Button card=Home.button(home,"Клип "+(i+1)+" · "+when+"\n"+(!available(seg.uri)?"Файл недоступен":len==0?"Проверь время":durationText(len)),i==selected?Home.MAIN_ACTION:Home.CARD,
     ()->select(i));
    card.setSelected(i==selected);
    card.setTag(seg.uri);
-   Bitmap thumb=thumbnails.get(seg.uri);if(thumb!=null)thumbnail(card,thumb);else requestThumbnail(seg.uri);
+   Bitmap thumb=thumbnails.get(seg.uri);if(thumb!=null)thumbnail(card,thumb);else if(available(seg.uri))requestThumbnail(seg.uri);
    LayoutParams lp=new LayoutParams(px(148+(int)Math.min(84,len/500)),-2);lp.setMarginEnd(px(5));strip.addView(card,lp);
   }
  }
@@ -178,13 +194,15 @@ final class MontageProject extends LinearLayout {
   rowField(times,"Начало, с",seg.from,v->{seg.from=v;refreshPreviewBounds();});
   rowField(times,"Конец, с",seg.to,v->{seg.to=v;refreshPreviewBounds();});
   edit.addView(times);
-  addButton(edit,"Предпросмотр клипа",Home.MAIN_ACTION,()->preview(seg));
+  if(available(seg.uri))addButton(edit,"Предпросмотр клипа",Home.MAIN_ACTION,()->preview(seg));
+  else label(edit,"Источник недоступен. Черновик сохранён. Можно добавить файл заново и убрать недоступный фрагмент только из проекта.",14,Home.SUBTLE);
   row(edit,"Начало здесь",()->applyMark(true),"Конец здесь",()->applyMark(false));
   addButton(edit,"Разделить у указателя",Home.CARD,this::split);
+  addButton(edit,"Дублировать фрагмент",Home.CARD,this::duplicateSegment);
   Spinner rotate=choice(edit,"Поворот",new String[]{"Без поворота","90° вправо","180°","90° влево"});
-  rotate.setSelection(seg.turn);watch(rotate,i->{if(i!=seg.turn){checkpoint();seg.turn=i;persist();}});
+  rotate.setSelection(seg.turn);watch(rotate,i->{if(validSelection()&&clips.get(selected)==seg&&i!=seg.turn){checkpoint();seg.turn=i;persist();}});
   Spinner tint=choice(edit,"Цвет",new String[]{"Без изменений","Слегка светлее","Слегка контрастнее"});
-  tint.setSelection(seg.color);watch(tint,i->{if(i!=seg.color){checkpoint();seg.color=i;persist();}});
+  tint.setSelection(seg.color);watch(tint,i->{if(validSelection()&&clips.get(selected)==seg&&i!=seg.color){checkpoint();seg.color=i;persist();}});
   CheckBox muted=new CheckBox(home);muted.setText(seg.audio?"Убрать звук этого клипа":"В клипе нет звука");
   muted.setChecked(seg.mute);muted.setEnabled(seg.audio);muted.setMinHeight(px(48));edit.addView(muted);
   muted.setOnCheckedChangeListener((w,set)->{checkpoint();seg.mute=set;persist();rebuildEdit();});
@@ -201,12 +219,15 @@ final class MontageProject extends LinearLayout {
   checkpoint();java.util.Collections.swap(clips,selected,next);selected=next;rebuildEdit();refresh();persist();
  }
  void updateMusic(){
-  musicStatus.setText(music==null?"Звук клипов сохранится, если не выключен в настройках клипа.":"Музыка заменяет звук клипов. Длинная дорожка обрежется, короткая повторится.");
+  musicStatus.setText(music==null?"Звук клипов сохранится, если не выключен в настройках клипа.":!available(music)?"Файл музыки недоступен. Выбери его заново или убери музыку из этого проекта.":"Музыка заменяет звук клипов. Длинная дорожка обрежется, короткая повторится.");
   musicVolume.removeAllViews();musicVolume.setVisibility(music==null?GONE:VISIBLE);
   if(music!=null)volume(musicVolume,"Громкость музыки",musicGain,i->{checkpoint();musicGain=i;persist();});
  }
  private void export(){
   if(home.film.busy||home.reading||home.modelBusy()){message("Сначала заверши обработку.");return;}
+  if(clips.stream().anyMatch(s->!available(s.uri))||music!=null&&!available(music)){
+   message("В проекте есть недоступные файлы.");return;
+  }
   ArrayList<Film.Clip> req=new ArrayList<>();
   try{for(Segment seg:clips)req.add(new Film.Clip(seg.uri,seg.begin(),seg.end(),seg.turn,seg.color,seg.mute,seg.gain));}
   catch(IllegalArgumentException ex){message("Проверь границы фрагментов.");return;}
@@ -237,7 +258,7 @@ final class MontageProject extends LinearLayout {
  }
  private boolean validSelection(){return selected>=0&&selected<clips.size();}
  private void split(){
-  if(!validSelection())return;
+  if(!validSelection()||importing)return;
   if(full()){message("В проекте уже 12 клипов. Убери один, чтобы разделить другой.");return;}
   Segment a=clips.get(selected);
   try{
@@ -255,15 +276,25 @@ final class MontageProject extends LinearLayout {
    rebuildEdit();refresh();persist();message("");
   }catch(IllegalArgumentException ex){message("Сначала исправь границы клипа.");}
  }
+ private void duplicateSegment(){
+  if(!validSelection()||importing)return;
+  if(full()){message("В проекте уже 12 клипов.");return;}
+  checkpoint();clips.add(selected+1,clips.get(selected).copy());
+  select(selected+1);message("Фрагмент добавлен повторно без копирования исходника.");
+ }
  private void checkpoint(){
   if(restoring)return;
-  undoStack.push(save());
+  undoStack.push(save());redoStack.clear();redo.setEnabled(false);redo.setAlpha(.55f);
   if(undoStack.size()>20)undoStack.removeLast();
   undo.setEnabled(true);undo.setAlpha(1f);
  }
  private void undo(){
   if(undoStack.isEmpty()||importing)return;
-  restore(undoStack.pop());persist();message("Правка отменена.");
+  redoStack.push(save());restore(undoStack.pop());persist();message("Правка отменена.");
+ }
+ private void redo(){
+  if(redoStack.isEmpty()||importing)return;
+  undoStack.push(save());restore(redoStack.pop());persist();message("Правка повторена.");
  }
  void releasePreview(){
   timer.removeCallbacks(tick);
@@ -334,7 +365,7 @@ final class MontageProject extends LinearLayout {
      }
     }else if(missingThumbs.size()<64)missingThumbs.add(uri);
     for(Segment seg:clips){
-     if(thumbnails.get(seg.uri)==null&&!missingThumbs.contains(seg.uri)){
+     if(available(seg.uri)&&thumbnails.get(seg.uri)==null&&!missingThumbs.contains(seg.uri)){
       if(missingThumbs.size()<64)requestThumbnail(seg.uri);break;
      }
     }
@@ -342,35 +373,143 @@ final class MontageProject extends LinearLayout {
   },"andrik-timeline-thumbnail").start();
  }
  private void retain(Uri uri){
-  try{home.getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}
+  sessionReadable.add(uri.toString());
+  try{home.getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);readable.add(uri.toString());}
   catch(SecurityException ignored){}
  }
+ private boolean available(Uri uri){return readable.contains(uri.toString())||sessionReadable.contains(uri.toString());}
+ private void refreshGrants(){
+  readable.clear();
+  for(android.content.UriPermission permission:home.getContentResolver().getPersistedUriPermissions())
+   if(permission.isReadPermission())readable.add(permission.getUri().toString());
+ }
+ void recheckMedia(){
+  HashSet<String> previous=new HashSet<>(readable);
+  refreshGrants();
+  if(!previous.equals(readable)){rebuildEdit();refresh();}
+ }
  private void loadDraft(){
-  String saved=draft.getString("project",null);
-  if(saved==null)return;
+  refreshGrants();
+  var prefs=home.getSharedPreferences(STORE_NAME,android.content.Context.MODE_PRIVATE);
   try{
-   Bundle state=MontageDraft.decode(saved);
-   HashSet<String> readable=new HashSet<>();
-   for(android.content.UriPermission permission:home.getContentResolver().getPersistedUriPermissions())
-    if(permission.isReadPermission())readable.add(permission.getUri().toString());
-   int n=state.getInt("count"),kept=0;boolean skipped=false;
-   for(int i=0;i<Math.min(n,CAP);i++){
-    Bundle clip=state.getBundle("clip."+i);
-    if(clip!=null&&readable.contains(clip.getString("uri"))){state.putBundle("clip."+kept++,clip);}
-    else skipped=true;
+   library=new MontageLibrary(prefs);
+   Bundle saved=library.read(library.active().id());
+   if(saved!=null)restore(saved);
+   durableReady=true;
+   projectHeading();
+  }catch(Exception e){
+   durableReady=false;
+   if(library!=null){
+    projectHeading();
+    notice.setText("Этот черновик не открылся. Открой другой через «Мои проекты». Этот не будет перезаписан.");
+   }else{
+    projectName.setText("Черновики недоступны");
+    try{String original=prefs.getString("project",null);if(original!=null)restore(MontageDraft.decode(original));}catch(Exception ignored){}
+    notice.setText("Не удалось открыть хранилище проектов. Существующие данные не перезаписаны; новые правки не сохраняются.");
    }
-   state.putInt("count",kept);
-   if(kept>0)state.putInt("selected",Math.max(0,Math.min(state.getInt("selected",-1),kept-1)));
-   String soundtrack=state.getString("music");
-   if(soundtrack!=null&&!readable.contains(soundtrack)){state.remove("music");skipped=true;}
-   restore(state);
-   if(skipped)notice.setText("Некоторые файлы черновика недоступны. Добавь их снова.");
-  }catch(Exception ignored){}
+  }
+ }
+ private void projectHeading(){
+  projectName.setText(library.active().name());
  }
  private void persist(){
-  if(restoring||export==null)return;
-  try{draft.edit().putString("project",MontageDraft.encode(save())).apply();}
-  catch(Exception ignored){}
+  if(restoring||export==null||!durableReady||library==null)return;
+  try{library.save(save());}
+  catch(Exception ignored){notice.setText("Не удалось сохранить черновик. Не закрывай проект, пока не освободишь место.");}
+ }
+ private boolean projectIdle(){
+  if(home.film.busy||importing){message("Сначала дождись завершения импорта или экспорта.");return false;}
+  return library!=null;
+ }
+ private void activatedProject()throws Exception{
+  // Fail closed until the newly active project has been loaded successfully.
+  durableReady=false;
+  Bundle state=library.read(library.active().id());
+  if(state==null)state=new Bundle();
+  refreshGrants();
+  home.clearMontagePicker();
+  cancelImport();
+  redoStack.clear();undoStack.clear();
+  restore(state);
+  durableReady=true;
+  projectHeading();
+  if(home.resultPlayer!=null)home.resultPlayer.hidePreview();
+  stripScroll.scrollTo(0,0);
+  refresh();
+  home.dashboard.post(()->{if("montage".equals(home.activePanel))home.dashboard.scrollTo(0,0);});
+ }
+ private void projectError(){
+  Toast.makeText(home,"Не удалось изменить проект. Проверь имя, свободное место и лимит проектов.",Toast.LENGTH_LONG).show();
+ }
+ private void showProjects(){
+  if(!projectIdle())return;
+  AlertDialog d=new AlertDialog.Builder(home).setTitle("Мои проекты")
+   .setPositiveButton("Новый проект",(dialog,w)->editName(null,0))
+   .setNegativeButton("Закрыть",null).create();
+  ScrollView scroll=new ScrollView(home);
+  LinearLayout box=new LinearLayout(home);box.setOrientation(VERTICAL);box.setPadding(px(16),px(6),px(16),px(10));
+  scroll.addView(box);d.setView(scroll);
+  String active=library.active().id();
+  for(var entry:library.entries()){
+   boolean current=entry.id().equals(active);
+   LinearLayout row=new LinearLayout(home);
+   Button name=Home.button(home,(current?"✓  ":"")+entry.name(),current?Home.MAIN_ACTION:Home.CARD,()->{
+    if(!projectIdle())return;
+    if(current){d.dismiss();return;}
+    try{if(durableReady)library.flush(save());library.open(entry.id());activatedProject();d.dismiss();}
+    catch(Exception failure){projectError();}
+   });
+   name.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
+   LayoutParams nameSize=new LayoutParams(0,-2,1);nameSize.setMarginEnd(px(6));row.addView(name,nameSize);
+   Button manage=Home.button(home,"⋯",Home.CARD,()->{d.dismiss();projectOptions(entry);});
+   manage.setContentDescription("Действия с проектом "+entry.name());row.addView(manage,new LayoutParams(px(52),-2));
+   LayoutParams lp=new LayoutParams(-1,-2);lp.bottomMargin=px(6);box.addView(row,lp);
+  }
+  d.show();
+ }
+ private void projectOptions(MontageLibrary.Entry entry){
+  if(!projectIdle())return;
+  boolean current=entry.id().equals(library.active().id());
+  String[] choices=current?new String[]{"Переименовать","Сделать копию"}:new String[]{"Переименовать","Сделать копию","Удалить черновик"};
+  new AlertDialog.Builder(home).setTitle(entry.name()).setItems(choices,(d,i)->{
+   if(i<2)editName(entry,i+1);
+   else new AlertDialog.Builder(home).setTitle("Удалить черновик?")
+    .setMessage("«"+entry.name()+"». Удалятся только правки этого проекта. Исходники и готовые видео останутся.")
+    .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(dialog,w)->{
+     if(!projectIdle())return;
+     try{library.delete(entry.id());showProjects();}catch(Exception failure){projectError();}
+    }).show();
+  }).setNegativeButton("Назад",(d,w)->showProjects()).show();
+ }
+ private void editName(MontageLibrary.Entry entry,int action){
+  if(!projectIdle())return;
+  LinearLayout box=new LinearLayout(home);box.setOrientation(VERTICAL);box.setPadding(px(20),px(8),px(20),0);
+  EditText input=new EditText(home);input.setSingleLine(true);input.setContentDescription("Название проекта");
+  input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(MontageLibrary.NAME_MAX)});
+  input.setText(action==0?"Проект "+(library.entries().size()+1):action==1?entry.name():"Копия · "+entry.name());
+  input.setHint("До "+MontageLibrary.NAME_MAX+" символов");
+  input.selectAll();box.addView(input,new LayoutParams(-1,-2));
+  TextView error=label(box,"",14,0xffffd6aa);
+  AlertDialog d=new AlertDialog.Builder(home)
+   .setTitle(action==0?"Новый монтажный проект":action==1?"Переименовать проект":"Копия проекта")
+   .setView(box).setNegativeButton("Отмена",(dialog,w)->showProjects()).setPositiveButton("Сохранить",null).create();
+  d.show();
+  d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+   if(!projectIdle())return;
+   String name=input.getText().toString().strip();
+   if(name.isEmpty()){error.setText("Введи название.");return;}
+   try{
+    if(action==1){library.rename(entry.id(),name);projectHeading();}
+    else{
+     if(durableReady)library.flush(save());
+     if(action==0)library.create(name);else library.duplicate(entry.id(),name);
+     activatedProject();
+    }
+    d.dismiss();
+   }catch(org.json.JSONException failure){
+    error.setText(failure.getMessage()!=null?failure.getMessage():"Не удалось сохранить проект.");
+   }catch(Exception failure){error.setText("Не удалось открыть хранилище проектов.");}
+  });
  }
  Bundle save(){
   Bundle state=new Bundle();state.putInt("selected",selected);
@@ -394,12 +533,12 @@ final class MontageProject extends LinearLayout {
    Bundle c=state.getBundle("clip."+i);if(c==null||c.getString("uri")==null)continue;
    Uri uri=Uri.parse(c.getString("uri"));if(!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme()))continue;
    Segment seg=new Segment(uri,c.getLong("duration"),c.getInt("width"),c.getInt("height"),c.getBoolean("audio"));
-   seg.from=c.getString("from","0");seg.to=c.getString("to",seg.to);seg.turn=c.getInt("turn");seg.color=c.getInt("color");seg.gain=Math.max(0,Math.min(100,c.getInt("gain",100)));seg.mute=c.getBoolean("mute");
+   seg.from=c.getString("from","0");seg.to=c.getString("to",seg.to);seg.turn=Math.max(0,Math.min(3,c.getInt("turn")));seg.color=Math.max(0,Math.min(2,c.getInt("color")));seg.gain=Math.max(0,Math.min(100,c.getInt("gain",100)));seg.mute=c.getBoolean("mute");
    clips.add(seg);
   }
-  selected=Math.min(state.getInt("selected",-1),clips.size()-1);
-  aspect.setSelection(state.getInt("aspect"));quality.setSelection(state.getInt("quality"));
-  framing.setSelection(state.getInt("framing"));transition.setSelection(state.getInt("transition"));
+  selected=clips.isEmpty()?-1:Math.max(0,Math.min(state.getInt("selected",0),clips.size()-1));
+  aspect.setSelection(Math.max(0,Math.min(3,state.getInt("aspect"))));quality.setSelection(Math.max(0,Math.min(1,state.getInt("quality"))));
+  framing.setSelection(Math.max(0,Math.min(1,state.getInt("framing"))));transition.setSelection(Math.max(0,Math.min(1,state.getInt("transition"))));
   musicGain=Math.max(0,Math.min(100,state.getInt("musicGain",100)));
   String savedMusic=state.getString("music");if(savedMusic!=null){Uri uri=Uri.parse(savedMusic);if(ContentResolver.SCHEME_CONTENT.equals(uri.getScheme()))music=uri;}
   updateMusic();select(selected);restoring=false;

@@ -1,0 +1,95 @@
+package com.andrikmetal.eyelocal;
+
+import android.content.SharedPreferences;
+import android.os.Bundle;
+import java.lang.reflect.Proxy;
+import java.util.HashMap;
+import java.util.Map;
+import org.json.JSONException;
+
+public final class MontageLibraryTest {
+ private static final String LEGACY="project", INDEX="library.index.v1", BODY="library.project.v1.";
+ public static void main(String[] args)throws Exception{
+  Fake fake=new Fake();
+  MontageLibrary library=new MontageLibrary(fake.prefs);
+  String first=library.active().id();
+  check(library.read(first).getInt("count")==0);
+  Bundle original=state("one",123456789012L);
+  library.save(original);
+  check(fake.applies==1);
+  library.flush(original);
+  check(fake.commits==2);
+  MontageLibrary.Entry second=library.create("Второй проект");
+  check(!second.id().equals(first)&&library.read(second.id()).getInt("count")==0&&library.active().equals(second));
+  library.save(state("two",20000L));
+  MontageLibrary.Entry third=library.duplicate(first,"Копия");
+  check(clipsAt(library,first).equals(clipsAt(library,third.id())));
+  library.open(first);
+  library.rename(first,"Главный");
+  rejects(()->library.rename(second.id()," ГЛАВНЫЙ "));
+  rejects(()->library.delete(first));
+  library.delete(third.id());
+  check(!fake.data.containsKey(BODY+third.id()));
+  check(new MontageLibrary(fake.prefs).active().name().equals("Главный"));
+  check(clipsAt(library,second.id()).equals("content://fixture/two"));
+  check(library.read(first).getBundle("clip.0").getLong("duration")==123456789012L);
+  while(library.entries().size()<MontageLibrary.CAP)library.create("Проект #"+library.entries().size());
+  rejects(()->library.create("Слишком много"));
+  // Corrupt an inactive draft: neither selecting it nor duplicating it mutates the selected project.
+  String before=library.active().id();
+  String index=(String)fake.data.get(INDEX);fake.data.put(BODY+first,"{bad");
+  rejects(()->library.open(first));rejects(()->library.duplicate(first,"Не создавать"));
+  check(fake.data.get(INDEX).equals(index)&&library.active().id().equals(before));
+  // Migration leaves the original bytes intact; malformed legacy must never become a blank project.
+  Fake migrate=new Fake();
+  String bytes=MontageDraft.encode(state("legacy",931L));
+  migrate.data.put(LEGACY,bytes);
+  MontageLibrary moved=new MontageLibrary(migrate.prefs);
+  check(clipsAt(moved,moved.active().id()).endsWith("/legacy")&&migrate.data.get(LEGACY).equals(bytes));
+  moved.create("Новый");
+  check(migrate.data.get(LEGACY).equals(bytes));
+  Fake corrupt=new Fake();corrupt.data.put(LEGACY,"{}");
+  rejects(()->new MontageLibrary(corrupt.prefs));
+  check(!corrupt.data.containsKey(INDEX)&&corrupt.data.get(LEGACY).equals("{}"));
+  Fake corruptIndex=new Fake();corruptIndex.data.put(LEGACY,bytes);corruptIndex.data.put(INDEX,"{}");
+  rejects(()->new MontageLibrary(corruptIndex.prefs));
+  check(corruptIndex.data.get(INDEX).equals("{}")&&corruptIndex.data.get(LEGACY).equals(bytes));
+  Fake writeFail=new Fake();writeFail.data.put(LEGACY,bytes);writeFail.fail=true;
+  rejects(()->new MontageLibrary(writeFail.prefs));check(writeFail.data.get(LEGACY).equals(bytes));
+  System.out.println("MONTAGE LIBRARY PASS");
+ }
+ private static Bundle state(String uri,long duration){
+  Bundle all=new Bundle(),clip=new Bundle();
+  all.putInt("count",1);all.putInt("selected",0);
+  clip.putString("uri","content://fixture/"+uri);clip.putLong("duration",duration);all.putBundle("clip.0",clip);
+  return all;
+ }
+ private static String clipsAt(MontageLibrary lib,String id)throws Exception{return lib.read(id).getBundle("clip.0").getString("uri");}
+ private static void check(boolean ok){if(!ok)throw new AssertionError();}
+ interface Action {void run()throws Exception;}
+ private static void rejects(Action run)throws Exception{
+  try{run.run();throw new AssertionError("Unexpected success");}catch(JSONException expected){}
+ }
+ static final class Fake {
+  final Map<String,Object> data=new HashMap<>();
+  boolean fail;int commits,applies;
+  final SharedPreferences prefs=(SharedPreferences) Proxy.newProxyInstance(SharedPreferences.class.getClassLoader(),
+   new Class<?>[]{SharedPreferences.class}, (proxy,m,args)->switch(m.getName()){
+    case "getString"->(String)data.getOrDefault((String)args[0],args[1]);
+    case "edit"->edit();
+    default->throw new UnsupportedOperationException(m.getName());
+   });
+  private SharedPreferences.Editor edit(){
+   Map<String,Object> changes=new HashMap<>();
+   return (SharedPreferences.Editor)Proxy.newProxyInstance(SharedPreferences.Editor.class.getClassLoader(),
+    new Class<?>[]{SharedPreferences.Editor.class},(proxy,m,args)->switch(m.getName()){
+     case "putString"->{changes.put((String)args[0],args[1]);yield proxy;}
+     case "remove"->{changes.put((String)args[0],null);yield proxy;}
+     case "commit"->{commits++;if(fail)yield false;apply(changes);yield true;}
+     case "apply"->{applies++;apply(changes);yield null;}
+     default->throw new UnsupportedOperationException(m.getName());
+    });
+  }
+  private void apply(Map<String,Object> changes){changes.forEach((key,value)->{if(value==null)data.remove(key);else data.put(key,value);});}
+ }
+}

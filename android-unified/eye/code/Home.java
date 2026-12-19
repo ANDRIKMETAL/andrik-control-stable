@@ -448,7 +448,6 @@ public class Home extends Activity {
   panel("montage","Монтажный стол");
   montage=new MontageProject(this);
   list.addView(montage);
-  if(b!=null)montage.restore(b.getBundle("montage.project"));
 
   panel("phone","Состояние телефона");
   diagnostics=new LinearLayout(this);diagnostics.setOrientation(1);
@@ -847,6 +846,7 @@ public class Home extends Activity {
   if(isFinishing()||isDestroyed()||resultPlayer==null||!result.equals(last))return;
   resultPlayer.setDetails(report);
  }
+ void clearMontagePicker(){montagePickerGeneration=-1;}
  void pickMontage(boolean music){
   if(montage==null)return;
   if(film.busy||reading||modelBusy()){montage.message("Сначала заверши обработку.");return;}
@@ -1137,13 +1137,12 @@ public class Home extends Activity {
    (localModel!=null&&localModel.isReady()?"  ·  Qwen готова":""));
 
  }
- protected void onResume(){super.onResume();updateHeaderStatus();if("phone".equals(activePanel)&&diagnostics!=null)refreshDiagnostics();}
+ protected void onResume(){super.onResume();updateHeaderStatus();if(montage!=null&&"montage".equals(activePanel))montage.recheckMedia();if("phone".equals(activePanel)&&diagnostics!=null)refreshDiagnostics();}
  @Override protected void onSaveInstanceState(Bundle out){
   super.onSaveInstanceState(out);
   out.putString("active.panel",activePanel);
   out.putInt("montage.picker-generation",montagePickerGeneration);
   if(montage!=null){
-   out.putBundle("montage.project",montage.save());
    out.putBoolean("montage.shown",montage.isShown());
   }
   out.putInt("task.generation",generation);
