@@ -165,7 +165,7 @@ final class ProjectPreview {
    java.io.File gap=PreviewSilence.create(app.getCacheDir(),delay,audioSource.rate(),audioSource.channels());
    try{
     sequences.add(TimelineAudio.delayed(music,musicUs,plan.durationMs(),delay,mix.musicGain(),Uri.fromFile(gap)));
-    return new CompositionInfo(new Composition.Builder(sequences).setEffects(TimedTitleOverlay.effects(titles)).build(),ProjectPreviewPolicy.cuts(durations),plan.width(),plan.height(),delay,gap);
+    return new CompositionInfo(new Composition.Builder(sequences).setEffects(ReframeEffect.withTitles(clips,titles)).build(),ProjectPreviewPolicy.cuts(durations),plan.width(),plan.height(),delay,gap);
    }catch(RuntimeException|LinkageError bad){gap.delete();throw bad;}
   }else if(music!=null){
    MediaItem.Builder source=new MediaItem.Builder().setUri(music);
@@ -174,7 +174,7 @@ final class ProjectPreview {
     .setEffects(new Effects(MontageGain.processors(mix.musicGain()),List.of())).build();
    sequences.add(new EditedMediaItemSequence.Builder(List.of(sound)).setIsLooping(plan.loopMusic()).build());
   }
-  return new CompositionInfo(new Composition.Builder(sequences).setEffects(TimedTitleOverlay.effects(titles)).build(),ProjectPreviewPolicy.cuts(durations),plan.width(),plan.height(),0,null);
+  return new CompositionInfo(new Composition.Builder(sequences).setEffects(ReframeEffect.withTitles(clips,titles)).build(),ProjectPreviewPolicy.cuts(durations),plan.width(),plan.height(),0,null);
  }
  private void prepare(CompositionInfo info){
   silence=info.silence();effectiveDelay=info.delay();

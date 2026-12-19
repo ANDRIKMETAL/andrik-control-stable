@@ -92,13 +92,14 @@ final class MontageProject extends LinearLayout {
  private static final class Segment {
   final Uri uri; final long duration; final int width,height; final boolean audio;
   String vpsName;
+  List<ReframePolicy.Key> reframes=List.of();
   String from="0",to; int turn,color,gain=100,rate=100; boolean mute;
   Segment(Uri uri,long duration,int width,int height,boolean audio){
    this.uri=uri;this.duration=duration;this.width=width;this.height=height;this.audio=audio;
    to=MontagePolicy.seconds(Math.min(duration,600_000));
   }
   Segment copy(){
-   Segment c=new Segment(uri,duration,width,height,audio);c.vpsName=vpsName;c.from=from;c.to=to;c.turn=turn;c.color=color;c.gain=gain;c.rate=rate;c.mute=mute;return c;
+   Segment c=new Segment(uri,duration,width,height,audio);c.vpsName=vpsName;c.from=from;c.to=to;c.turn=turn;c.color=color;c.gain=gain;c.rate=rate;c.mute=mute;c.reframes=reframes;return c;
   }
   long begin(){return MontagePolicy.milliseconds(from);}
   long end(){long a=begin(),b=MontagePolicy.milliseconds(to);if(b>duration||!ClipRatePolicy.valid(b-a,rate))throw new IllegalArgumentException();return b;}
@@ -396,6 +397,7 @@ final class MontageProject extends LinearLayout {
   row(edit,"Начало здесь",()->applyMark(true),"Конец здесь",()->applyMark(false));
   addButton(edit,"Разделить у указателя",Home.CARD,this::split);
   addButton(edit,"Дублировать фрагмент",Home.CARD,this::duplicateSegment);
+  addButton(edit,"Кадр и зум"+(seg.reframes.isEmpty()?"":" · "+seg.reframes.size()),Home.CARD,()->showReframe(seg));
   Spinner rotate=choice(edit,"Поворот",new String[]{"Без поворота","90° вправо","180°","90° влево"});
   rotate.setSelection(seg.turn);watch(rotate,i->{if(validSelection()&&clips.get(selected)==seg&&i!=seg.turn){checkpoint();seg.turn=i;persist();}});
   Spinner tint=choice(edit,"Цвет",new String[]{"Без изменений","Слегка светлее","Слегка контрастнее"});
@@ -595,7 +597,7 @@ final class MontageProject extends LinearLayout {
    message("В проекте есть недоступные файлы.");return;
   }
   ArrayList<Film.Clip> req=new ArrayList<>();
-  try{for(Segment seg:clips)req.add(new Film.Clip(seg.uri,seg.begin(),seg.end(),seg.turn,seg.color,seg.mute,seg.gain,seg.rate));}
+  try{for(Segment seg:clips)req.add(new Film.Clip(seg.uri,seg.begin(),seg.end(),seg.turn,seg.color,seg.mute,seg.gain,seg.rate,seg.reframes));}
   catch(IllegalArgumentException ex){message("Проверь границы фрагментов.");return;}
   releasePreview();
   cancelAccents();
@@ -682,7 +684,7 @@ final class MontageProject extends LinearLayout {
   try{
    for(Segment seg:clips){
     if(!available(seg)){message("Не найден исходный файл клипа.");return;}
-    sequence.add(new Film.Clip(seg.uri,seg.begin(),seg.end(),seg.turn,seg.color,seg.mute,seg.gain,seg.rate));
+    sequence.add(new Film.Clip(seg.uri,seg.begin(),seg.end(),seg.turn,seg.color,seg.mute,seg.gain,seg.rate,seg.reframes));
    }
    if(music!=null&&!available(music)){message("Выбери музыку заново.");return;}
   }catch(IllegalArgumentException problem){message("Проверь границы клипов.");return;}
@@ -868,6 +870,90 @@ final class MontageProject extends LinearLayout {
  private void projectError(){
   Toast.makeText(home,"Не удалось изменить проект. Проверь имя, свободное место и лимит проектов.",Toast.LENGTH_LONG).show();
  }
+ private boolean canEditReframe(Segment seg){
+  return validSelection()&&clips.get(selected)==seg&&!importing&&!home.film.busy&&!home.isFinishing();
+ }
+ private void showReframe(Segment seg){
+  if(!canEditReframe(seg))return;
+  long begin,end;
+  try{begin=seg.begin();end=seg.end();}catch(IllegalArgumentException ex){message("Сначала исправь границы клипа.");return;}
+  if(video!=null&&video.isPlaying()){video.pause();if(playToggle!=null)playToggle.setText("Воспроизвести");}
+  ScrollView scroll=new ScrollView(home);
+  LinearLayout box=new LinearLayout(home);box.setOrientation(VERTICAL);box.setPadding(px(16),px(6),px(16),px(10));scroll.addView(box);
+  label(box,"Задай минимум две точки для движения. Одна точка задаёт постоянный кадр. Результат смотри в предпросмотре всего проекта.",14,Home.SUBTLE);
+  AlertDialog d=new AlertDialog.Builder(home).setTitle("Кадр и зум · клип "+(selected+1))
+   .setView(scroll).setNegativeButton("Закрыть",null).create();
+  for(ReframePolicy.Key k:seg.reframes){
+   String where=k.ms()<begin||k.ms()>end?"Исходник "+MontagePolicy.clock(k.ms())+" · за обрезкой":MontagePolicy.clock(ClipRatePolicy.duration(k.ms()-begin,seg.rate));
+   addButton(box,where+" · "+k.zoom()+"%\nСмещение: "+k.x()+" / "+k.y(),Home.CARD,()->{d.dismiss();editReframe(seg,k);});
+  }
+  if(seg.reframes.size()<ReframePolicy.CAP)
+   addButton(box,"+ Добавить ключевой кадр",Home.MAIN_ACTION,()->{d.dismiss();editReframe(seg,null);});
+  else label(box,"Добавлено 8 из 8 точек.",14,Home.SUBTLE);
+  if(previewProject.isEnabled())
+   addButton(box,"Предпросмотр всего проекта",Home.CARD,()->{d.dismiss();openProjectPreview();});
+  d.show();
+ }
+ private SeekBar reframeSlider(LinearLayout box,String description,int min,int max,int value){
+  TextView info=label(box,description+": "+value+"%",14,Home.SUBTLE);
+  SeekBar bar=new SeekBar(home);bar.setId(View.generateViewId());info.setLabelFor(bar.getId());
+  bar.setContentDescription(description);bar.setMax(max-min);bar.setProgress(value-min);bar.setMinimumHeight(px(48));
+  bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+   @Override public void onProgressChanged(SeekBar s,int progress,boolean user){info.setText(description+": "+(progress+min)+"%");}
+   @Override public void onStartTrackingTouch(SeekBar s){}
+   @Override public void onStopTrackingTouch(SeekBar s){}
+  });
+  box.addView(bar,new LayoutParams(-1,-2));return bar;
+ }
+ private void editReframe(Segment seg,ReframePolicy.Key old){
+  if(!canEditReframe(seg))return;
+  final long begin,end;
+  try{begin=seg.begin();end=seg.end();}catch(IllegalArgumentException ex){return;}
+  long length=seg.timelineLength();
+  boolean hidden=old!=null&&(old.ms()<begin||old.ms()>end);
+  long source=old!=null?old.ms():Math.max(begin,Math.min(end,playhead));
+  long clipMs=ClipRatePolicy.duration(Math.max(0,Math.min(end,source)-begin),seg.rate);
+  if(old==null&&seg.reframes.stream().anyMatch(k->k.ms()==source)){
+   clipMs=length;
+   if(seg.reframes.stream().anyMatch(k->k.ms()==end)){
+    clipMs=0;
+    for(int n=1;n<=ReframePolicy.CAP;n++){
+     long candidate=length*n/(ReframePolicy.CAP+1);
+     long at=ReframePolicy.sourceAt(begin,end,seg.rate,candidate);
+     if(seg.reframes.stream().noneMatch(k->k.ms()==at)){clipMs=candidate;break;}
+    }
+   }
+  }
+  final long initialMs=clipMs;
+  ScrollView scroll=new ScrollView(home);
+  LinearLayout box=new LinearLayout(home);box.setOrientation(VERTICAL);box.setPadding(px(18),px(6),px(18),px(12));scroll.addView(box);
+  if(hidden)label(box,"Точка за обрезкой. Сохранение перенесёт её внутрь фрагмента.",14,Home.SUBTLE);
+  EditText time=titleNumber(box,"Время от начала клипа, до "+MontagePolicy.seconds(length)+" с",initialMs);
+  SeekBar scale=reframeSlider(box,"Приближение",100,300,old!=null?old.zoom():seg.reframes.isEmpty()?100:150);
+  SeekBar x=reframeSlider(box,"Горизонталь: влево − / вправо +",-100,100,old==null?0:old.x());
+  SeekBar y=reframeSlider(box,"Вертикаль: вверх − / вниз +",-100,100,old==null?0:old.y());
+  label(box,"При 100% смещение не применяется. На большем зуме положение ограничено краями кадра.",14,Home.SUBTLE);
+  TextView status=label(box,"",14,0xffffd6aa);
+  AlertDialog.Builder builder=new AlertDialog.Builder(home).setTitle(old==null?"Новый ключевой кадр":"Изменить ключевой кадр")
+   .setView(scroll).setNegativeButton("Назад",(d,w)->showReframe(seg)).setPositiveButton("Сохранить",null);
+  if(old!=null)builder.setNeutralButton("Убрать",(d,w)->{
+   if(canEditReframe(seg)){checkpoint();seg.reframes=ReframePolicy.edit(seg.reframes,old,null);rebuildEdit();refresh();persist();showReframe(seg);}
+  });
+  AlertDialog d=builder.create();d.show();
+  d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+   if(!canEditReframe(seg))return;
+   try{
+    long local=MontagePolicy.milliseconds(time.getText().toString());
+    long at=old!=null&&!hidden&&local==initialMs?old.ms():ReframePolicy.sourceAt(begin,end,seg.rate,local);
+    ReframePolicy.Key next=new ReframePolicy.Key(at,scale.getProgress()+100,x.getProgress()-100,y.getProgress()-100);
+    if(!next.equals(old)){
+     List<ReframePolicy.Key> changed=ReframePolicy.edit(seg.reframes,old,next);
+     checkpoint();seg.reframes=changed;rebuildEdit();refresh();persist();
+    }
+    d.dismiss();showReframe(seg);
+   }catch(IllegalArgumentException ex){status.setText(ex.getMessage()==null?"Проверь время и положение кадра.":ex.getMessage());}
+  });
+ }
  private void showTitles(){
   if(importing||home.film.busy||home.isFinishing())return;
   long total=projectLength();
@@ -1019,6 +1105,7 @@ final class MontageProject extends LinearLayout {
   for(int i=0;i<clips.size();i++){
    Segment seg=clips.get(i);Bundle clip=new Bundle();
    clip.putString("uri",seg.uri.toString());if(seg.vpsName!=null)clip.putString("vpsName",seg.vpsName);clip.putLong("duration",seg.duration);
+   if(!seg.reframes.isEmpty())clip.putString("reframe",ReframePolicy.encode(seg.reframes));
    clip.putInt("rate",seg.rate);clip.putInt("width",seg.width);clip.putInt("height",seg.height);clip.putBoolean("audio",seg.audio);
    clip.putString("from",seg.from);clip.putString("to",seg.to);clip.putInt("turn",seg.turn);clip.putInt("color",seg.color);clip.putInt("gain",seg.gain);clip.putBoolean("mute",seg.mute);
    state.putBundle("clip."+i,clip);
@@ -1040,6 +1127,7 @@ final class MontageProject extends LinearLayout {
    Uri uri=Uri.parse(c.getString("uri"));if(!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme()))continue;
    Segment seg=new Segment(uri,c.getLong("duration"),c.getInt("width"),c.getInt("height"),c.getBoolean("audio"));
    seg.rate=ClipRatePolicy.sanitize(c.getInt("rate",100));seg.vpsName=c.getString("vpsName");seg.from=c.getString("from","0");seg.to=c.getString("to",seg.to);seg.turn=Math.max(0,Math.min(3,c.getInt("turn")));seg.color=Math.max(0,Math.min(2,c.getInt("color")));seg.gain=Math.max(0,Math.min(100,c.getInt("gain",100)));seg.mute=c.getBoolean("mute");
+   seg.reframes=ReframePolicy.decode(c.getString("reframe"),seg.duration);
    clips.add(seg);
   }
   selected=clips.isEmpty()?-1:Math.max(0,Math.min(state.getInt("selected",0),clips.size()-1));

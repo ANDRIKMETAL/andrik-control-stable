@@ -313,7 +313,7 @@ final class Film {
    tr.start(edit,file.getAbsolutePath());tick();
   }catch(Exception e){finish("Экспорт недоступен для этого видео.");}
  }
- record Clip(Uri uri,long startMs,long endMs,int turn,int color,boolean mute,int gain,int rate){}
+ record Clip(Uri uri,long startMs,long endMs,int turn,int color,boolean mute,int gain,int rate,List<ReframePolicy.Key> reframes){}
  record TimelineExport(TimelinePolicy.Plan plan,int clipCount,boolean replacement,boolean dipToBlack,int videoBps,int targetFps){}
  record ExportNumbers(int averageVideoBps,int frames,long durationMs){}
  boolean exportTimeline(List<Clip> sequence,Uri music,int aspect,int quality,boolean crop,boolean dipToBlack,int musicGain,long musicDelay,boolean mixOriginal,int originalGain,List<TitleTrackPolicy.Cue> titles,int bitrateLevel,int fpsChoice){
@@ -428,7 +428,7 @@ final class Film {
      .setEffects(new Effects(MontageGain.processors(mix.musicGain()),Collections.emptyList())).build();
     sequences.add(new EditedMediaItemSequence.Builder(soundtrack).setIsLooping(plan.loopMusic()).build());
    }
-   Effects titleEffects=TimedTitleOverlay.effects(titles);
+   Effects titleEffects=ReframeEffect.withTitles(clips,titles);
    ArrayList<Effect> outputEffects=new ArrayList<>(titleEffects.videoEffects);
    if(project.targetFps()>0)outputEffects.add(FrameDropEffect.createDefaultFrameDropEffect(project.targetFps()));
    Composition composition=new Composition.Builder(sequences)
