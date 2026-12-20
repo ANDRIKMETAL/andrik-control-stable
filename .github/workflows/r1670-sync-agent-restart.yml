@@ -1,0 +1,80 @@
+name: ANDRIK Radio - owner requested one restart with 1330 ms
+on:
+  push:
+    branches: [radio/check-sync-agent-1670]
+    paths: [.github/workflows/r1670-sync-agent-restart.yml]
+permissions:
+  contents: read
+concurrency:
+  group: andrik-radio-production
+  cancel-in-progress: false
+jobs:
+  restart-radio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Configure existing verified SSH connection
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do test -n "${!v}" || exit 1; done
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
+      - name: Restart the broadcast once and verify both ingest connections
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' <<'PY'
+          import fcntl, json, os, subprocess, time, urllib.request
+          from pathlib import Path
+          assert os.geteuid()==0
+          RADIO='andrik-radio.service'
+          run=lambda *args: subprocess.check_output(args, text=True, timeout=100).strip()
+          def status():
+              with urllib.request.urlopen('http://127.0.0.1:8080/status',timeout=5) as res:
+                  s=json.load(res)
+              m=s.get('runtimeMetricsR1160K',{})
+              phase=m.get('musicClipR1480',{})
+              return {
+                  'node':int(m.get('nodePid') or 0),'publisher':int(m.get('publisherPid') or 0),
+                  'live':s.get('publisherRunning') is True,'healthy':s.get('transportHealthy') is True,
+                  'established':int(s.get('rtmpsEstablishedConnectionsR792') or 0),
+                  'expected':int(s.get('rtmpsExpectedConnectionsR792') or 0),
+                  'configured':phase.get('advanceMs'),'last_clip':(phase.get('lastApplied') or {}).get('advanceMs'),
+              }
+          lock=os.open('/run/lock/andrik-radio-deploy.lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+          fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+          before=status()
+          path=Path('/etc/andrik-radio/clip-sync-ms')
+          assert path.is_file() and not path.is_symlink() and path.read_text().strip()=='1330', 'Sync file not verified; no restart'
+          assert before['configured']==1330 and before['live'] and before['healthy'] and before['publisher']>0 and before['node']>0 and before['expected']==2 and before['established']>=2, 'Initial broadcast health not verified; no restart'
+          assert run('systemctl','is-active',RADIO)=='active'
+          print('Verified before restart',before,flush=True)
+          run('systemctl','restart',RADIO)
+          deadline=time.monotonic()+175
+          ready=0
+          last=None
+          while time.monotonic()<deadline:
+              try:
+                  last=status()
+                  good=(last['live'] and last['healthy'] and last['node']>0 and last['node']!=before['node'] and last['publisher']>0 and last['publisher']!=before['publisher'] and last['expected']==2 and last['established']>=2 and last['configured']==1330)
+                  ready=ready+1 if good else 0
+                  if ready==3:
+                      print('VERIFIED after one restart',last,flush=True)
+                      break
+              except Exception:
+                  ready=0
+              time.sleep(5)
+          else:
+              raise RuntimeError('No verified stable health after single authorized restart: '+str(last))
+          
+          PY
