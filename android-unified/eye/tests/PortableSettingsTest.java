@@ -19,6 +19,8 @@ final class PortableSettingsTest {
   byte[] good=PortableSettings.write(a);
   expect(PortableSettings.read(new ByteArrayInputStream(good)).equals(a));
   expect(a.count()==2);
+  var sixty=new PortableSettings.Snapshot(60,List.of("Сделай шортс на 60 секунд","",""));
+  expect(PortableSettings.read(new ByteArrayInputStream(PortableSettings.write(sixty))).equals(sixty));
   expect(PortableSettings.mergedSlots(List.of("Неизвестный старый сценарий", "", "прочитай текст со скриншота"), a)
     .equals(List.of("Неизвестный старый сценарий", "Сделай шортс на 30 секунд", "прочитай текст со скриншота")));
   expect(PortableSettings.mergedSlots(List.of("мой 1","мой 2","мой 3"),a).equals(List.of("мой 1","мой 2","мой 3")));

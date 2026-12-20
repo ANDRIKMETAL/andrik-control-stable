@@ -37,7 +37,7 @@ final class SmartShorts extends LinearLayout {
   analyze=Home.button(h,"Подобрать варианты",Home.MAIN_ACTION,()->{if(scanning==null)start();else cancelScan(true);});addView(analyze);analyze.setEnabled(false);
   progress=new ProgressBar(h,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);
   progress.setContentDescription("Ход подбора Shorts");addView(progress,new LayoutParams(-1,px(8)));progress.setVisibility(GONE);
-  status=text(this,"Выбери исходный клип. Подбор ориентируется на смены кадров, не распознаёт лица.");
+  status=text(this,"Выбери исходный клип. Подбор вариантов по сменам кадров. При экспорте кадр следует за найденными лицами, если не выбран весь кадр.");
   status.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
   cards=new LinearLayout(home);cards.setOrientation(VERTICAL);addView(cards);
  }
@@ -112,12 +112,13 @@ final class SmartShorts extends LinearLayout {
    LinearLayout card=new LinearLayout(home);card.setOrientation(VERTICAL);card.setPadding(px(9),px(6),px(9),px(8));card.setBackground(Home.bg(home,Home.CARD));
    text(card,MontagePolicy.clock(option.from())+" → "+MontagePolicy.clock(option.to())+
     "\n"+(option.scene()?"Начало у вероятной смены кадра":"Предложение по времени"));
-   card.addView(Home.button(home,"Предпросмотр 9:16",Home.CARD,()->preview(uri,option)));
+   card.addView(Home.button(home,"Предпросмотр фрагмента",Home.CARD,()->preview(uri,option)));
    card.addView(Home.button(home,"Экспортировать этот вариант",Home.MAIN_ACTION,()->{
     if(!visible()||!uri.equals(input)||!idle()){home.msg("Дождись завершения текущей обработки.");return;}
     if(!home.powerReady())return;
     closePreview();
-    home.film.render(uri,meta,option.from(),option.to(),true,fit.isChecked(),1,0,false);
+    if(fit.isChecked())home.film.run(uri,meta,option.from(),option.to(),true);
+    else home.film.renderAutoShort(uri,meta,option.from(),option.to(),0,false,null);
    }));
    LayoutParams lp=new LayoutParams(-1,-2);lp.bottomMargin=px(8);cards.addView(card,lp);
   }
@@ -126,7 +127,7 @@ final class SmartShorts extends LinearLayout {
   if(!visible()||!uri.equals(input)||!idle())return;
   closePreview();if(home.resultPlayer!=null)home.resultPlayer.hidePreview();
   var clip=new Film.Clip(uri,plan.from(),plan.to(),0,0,false,100,100,List.of());
-  preview=new ProjectPreview(home,List.of(clip),null,MontagePolicy.VERTICAL,!fit.isChecked(),false,100,0,false,100,List.of(),List.of());
+  preview=new ProjectPreview(home,List.of(clip),null,MontagePolicy.VERTICAL,false,false,100,0,false,100,List.of(),List.of());
   preview.show();
  }
  private void cancelScan(boolean note){

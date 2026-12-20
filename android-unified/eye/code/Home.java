@@ -451,7 +451,7 @@ public class Home extends Activity {
 
   panel("shorts","Shorts · 9:16");
   action("shorts","Выбрать видео","Выбери исходник для вертикального ролика.",()->pick(10,seconds()));
-  add("Собрать по сценам · до 30 с",CARD,()->pick(PICK_SCENE,30));
+  add("Собрать по сценам · 9:16",CARD,()->pick(PICK_SCENE,seconds()));
   add("Взять последний клип",CARD,()->latestShorts(seconds(),false));
   add("Настроить длительность",CARD,this::defaults);
   line("Для последнего клипа выбери папку в разделе «Файлы».",14,SUBTLE);
@@ -704,7 +704,8 @@ public class Home extends Activity {
  SharedPreferences memory(){return getSharedPreferences("eye8_local",MODE_PRIVATE);}
  int seconds(){return memory().getInt("seconds",30);}
  void defaults(){
-  String[] labels={"5 с","10 с","15 с","20 с","25 с","30 с"};
+  String[] labels=new String[ShortsFraming.MAX_SECONDS/5];
+  for(int i=0;i<labels.length;i++)labels[i]=5*(i+1)+" с";
   new AlertDialog.Builder(this).setTitle("Длина Shorts по умолчанию").setSingleChoiceItems(labels,seconds()/5-1,(d,i)->{
    memory().edit().putInt("seconds",5*(i+1)).apply();d.dismiss();msg("Shorts по умолчанию · "+seconds()+" с");
   }).setNegativeButton("Отмена",null).show();
@@ -768,7 +769,7 @@ public class Home extends Activity {
   if(kind==Brain.Kind.CAPCUT){go(false);return;}
   if(kind==Brain.Kind.UNKNOWN){msg("Неизвестная или запрещённая команда. Выбери действие в студии.");return;}
   int n=Brain.duration(q,seconds());
-  if((kind==Brain.Kind.SHORTS||kind==Brain.Kind.LATEST_CLIP)&&n==0){msg("Укажи длительность от 1 до 30 секунд.");return;}
+  if((kind==Brain.Kind.SHORTS||kind==Brain.Kind.LATEST_CLIP)&&n==0){msg("Укажи длительность от 1 до 60 секунд.");return;}
   if(kind==Brain.Kind.LATEST_CLIP){latestShorts(n,LatestClipPolicy.repairsRequested(Brain.clean(q)));return;}
   // These local commands read only a user-selected file, or display phone diagnostics.
   // Selecting a file and tapping the existing export action remain separate decisions.
@@ -818,7 +819,7 @@ public class Home extends Activity {
    text.substring(0,text.offsetByCodePoints(0,100))+"…":text;
  }
  void latestShorts(int seconds,boolean repair){
-  if(seconds<1||seconds>30){msg("Укажи длительность от 1 до 30 секунд.");return;}
+  if(seconds<1||seconds>ShortsFraming.MAX_SECONDS){msg("Укажи длительность от 1 до 60 секунд.");return;}
   if(film.busy||reading||modelBusy()){msg("Сначала заверши обработку.");return;}
   if(!powerReady())return;
   Uri folder=clipFolder();
@@ -849,10 +850,10 @@ public class Home extends Activity {
      String length=String.format(Locale.ROOT,"%.1f",end/1000.);
      boolean brighten=FilmChecks.mildBrightening(repair,report.frames(),report.dimWithDetail());
      String summary=safeDisplay(clip.name())+" · "+when+"\n\n"+report.description()+
-       "\n\nКопия: первые "+length+" с, 9:16 с сохранением всего кадра, H.264/AAC. "+
+       "\n\nКопия: первые "+length+" с, 9:16 с авто-кадрированием по лицам, H.264/AAC. "+
        (brighten?"Слегка осветлил: все проверенные кадры были тёмными, но с деталями.":"Яркость не менял.")+
        " Липсинк, испорченные кадры и шум автоматически не исправлялись.";
-     film.render(clip.uri(),meta,0,end,true,true,1,brighten?1:0,false,out->{
+     film.renderAutoShort(clip.uri(),meta,0,end,brighten?1:0,false,out->{
       if(token==generation)previewLatest(out,summary);
      });
     });
@@ -1084,7 +1085,7 @@ public class Home extends Activity {
   if(n==10||n==11)film.open(uri,n==10,length);
   if(n==12)ocr(uri,null);
   if(n==20){if(!reading&&!modelBusy())film.audioOnly(uri);else msg("Сначала заверши обработку.");}
-  if(n==PICK_SCENE){if(!reading&&!modelBusy())film.chooseScene(uri);else msg("Сначала заверши обработку.");}
+  if(n==PICK_SCENE){if(!reading&&!modelBusy())film.chooseScene(uri,length);else msg("Сначала заверши обработку.");}
  }
  void ocr(Uri uri,Bitmap src){
   new AlertDialog.Builder(this).setTitle("Что прочитать?").setItems(new String[]{"Русский и английский","Только числа"},(d,i)->scan(uri,src,i==1)).setNegativeButton("Отмена",null).show();

@@ -57,7 +57,8 @@ final class Film {
    }catch(Exception e){ui.runOnUiThread(()->{busy=false;if(!canceled&&!ui.isDestroyed())ui.msg("Не удалось прочитать видео. Выбери локальный MP4.");});}
   },"eye-video-inspect").start();
  }
- void chooseScene(Uri uri){
+ void chooseScene(Uri uri,int seconds){
+  final long targetMs=1000L*Math.max(1,Math.min(seconds,ShortsFraming.MAX_SECONDS));
   if(busy||!ui.powerReady())return;
   final int requested=ui.generation;
   busy=true;canceled=false;committed=false;
@@ -66,7 +67,7 @@ final class Film {
    try{
     Meta m=new Meta(ui,uri);
     if(m.ms<SceneSelection.MIN_MS)throw new IOException();
-    SceneSelection.Choice plan=SceneSampler.analyze(ui,uri,m.ms,()->canceled||tooHot());
+    SceneSelection.Choice plan=SceneSampler.analyze(ui,uri,m.ms,targetMs,()->canceled||tooHot());
     ui.runOnUiThread(()->{
      busy=false;
      if(canceled||requested!=ui.generation||!uiAlive())return;
@@ -76,12 +77,12 @@ final class Film {
      ui.recordTask(plan.transition()?"Подобран старт Shorts":"Переход для Shorts не подтверждён");
      ui.msg("Предложенный фрагмент · "+from+"–"+to+" с");
      new AlertDialog.Builder(ui).setTitle("Shorts по смене кадра")
-      .setMessage((plan.transition()?"Нашёл заметную смену изображения около "+from+" с. Точку выбрал по редкой выборке, не по музыке или сюжету.":m.ms<=SceneSelection.TARGET_MS?"Клип не длиннее 30 секунд. Предлагаю весь клип.":"Уверенной смены нет. Предлагаю начать с нуля.")+
-       "\n\nФрагмент: "+from+"–"+to+" с. Кадр целиком в 9:16 с полями. Если в исходнике есть звук, он попадёт в копию. Исходник не меняется.")
+      .setMessage((plan.transition()?"Нашёл заметную смену изображения около "+from+" с. Точку выбрал по редкой выборке, не по музыке или сюжету.":m.ms<=targetMs?"Исходник не длиннее выбранной длительности. Предлагаю весь клип.":"Уверенной смены нет. Предлагаю начать с нуля.")+
+       "\n\nФрагмент: "+from+"–"+to+" с. Автокадрирование 9:16 по найденным лицам. Если лица не найдены или стоят широко, кадр расширяется. Если в исходнике есть звук, он попадёт в копию. Исходник не меняется.")
       .setPositiveButton("Собрать копию",(d,i)->{
-       if(requested==ui.generation&&uiAlive()&&ui.powerReady())run(uri,m,plan.from(),plan.to(),true);
+       if(requested==ui.generation&&uiAlive()&&ui.powerReady())renderAutoShort(uri,m,plan.from(),plan.to(),0,false,null);
       }).setNeutralButton("Выбрать вручную",(d,i)->{
-       if(requested==ui.generation&&uiAlive())editOptions(uri,m,30,true);
+       if(requested==ui.generation&&uiAlive())editOptions(uri,m,seconds,true);
       }).setNegativeButton("Отмена",null).show();
     });
    }catch(java.util.concurrent.CancellationException e){
@@ -163,24 +164,31 @@ final class Film {
  void editOptions(Uri uri,Meta m,int len,boolean shorts){
   LinearLayout l=new LinearLayout(ui);l.setOrientation(1);int pad=Home.px(ui,22);l.setPadding(pad,0,pad,0);
   CheckBox fit=new CheckBox(ui);fit.setText("Весь кадр с полями");
-  EditText a=shorts?num(l,"Начало, с","0"):null,b=shorts?num(l,"Длительность, до 30 с",""+len):null;
-  Spinner alignment=shorts?choice(l,"Кадрирование",new String[]{"По центру","Левая часть","Правая часть"}):null;
-  if(shorts)l.addView(fit);
+  EditText a=shorts?num(l,"Начало, с","0"):null,b=shorts?num(l,"Длительность, до 60 с",""+len):null;
+  Spinner alignment=shorts?choice(l,"Кадрирование",new String[]{"Авто · по лицам","По центру","Левая часть","Правая часть"}):null;
+  if(shorts){l.addView(fit);TextView help=new TextView(ui);
+   help.setText("Авто: ищет лица на телефоне. Когда они не видны или далеко друг от друга, сохраняет широкий план с полями. Маски и рисованные лица могут не распознаться.");l.addView(help);}
   Spinner color=choice(l,"Цвет",new String[]{"Без изменений","Слегка светлее","Слегка контрастнее"});
   CheckBox blur=new CheckBox(ui);blur.setText("Размыть левый верхний угол (фиксированная зона)");l.addView(blur);
+  ScrollView form=new ScrollView(ui);form.addView(l);
   new AlertDialog.Builder(ui).setTitle(shorts?"Shorts · 9:16":"Копия без кадрирования")
    .setMessage(m+"\nИсходник не меняется. Результат сохраню в Movies/ANDRIK. Размытие использует область 19 × 12% исходного кадра; логотипы автоматически не ищет.")
-   .setView(l).setNegativeButton("Отмена",null).setPositiveButton("Собрать",(d,i)->{
+   .setView(form).setNegativeButton("Отмена",null).setPositiveButton("Собрать",(d,i)->{
     try{
      long start=shorts?Long.parseLong(a.getText().toString()):0;
      long sec=shorts?Long.parseLong(b.getText().toString()):0;
-     if(shorts&&(start<0||start>m.ms/1000||sec<1||sec>30||m.ms-start*1000<350))throw new NumberFormatException();
+     if(shorts&&(start<0||start>m.ms/1000||sec<1||sec>ShortsFraming.MAX_SECONDS||m.ms-start*1000<350))throw new NumberFormatException();
      if(!shorts&&(m.ms>600000||m.w>3840||m.h>3840)){ui.msg("Для полной копии выбери видео до 10 минут и 4K.");return;}
      if(!shorts&&color.getSelectedItemPosition()==0&&!blur.isChecked()){ui.msg("Выбери коррекцию цвета или размытие.");return;}
      int position=shorts?alignment.getSelectedItemPosition():0;
-     render(uri,m,start*1000,shorts?Math.min(m.ms,(start+sec)*1000):m.ms,shorts,fit.isChecked(),
-      position==0?1:position==1?0:2,color.getSelectedItemPosition(),blur.isChecked());
-    }catch(NumberFormatException e){ui.msg("Проверь время старта и длину от 1 до 30 секунд.");}
+     long end=shorts?Math.min(m.ms,(start+sec)*1000):m.ms;
+     if(shorts&&position==0&&!fit.isChecked()){
+      renderAutoShort(uri,m,start*1000,end,color.getSelectedItemPosition(),blur.isChecked(),null);
+     }else{
+      render(uri,m,start*1000,end,shorts,fit.isChecked(),
+       position==2?0:position==3?2:1,color.getSelectedItemPosition(),blur.isChecked());
+     }
+    }catch(NumberFormatException e){ui.msg("Проверь время старта и длину от 1 до 60 секунд.");}
    }).show();
  }
  void openMontage(Uri uri){
@@ -276,10 +284,45 @@ final class Film {
  void render(Uri uri,Meta orig,long start,long end,boolean shorts,boolean fit,int align,int color,boolean blur,java.util.function.Consumer<Uri> completion){
   render(uri,orig,start,end,shorts,fit,align,color,blur,completion,null);
  }
+ void renderAutoShort(Uri uri,Meta orig,long start,long end,int color,boolean blur,java.util.function.Consumer<Uri> completion){
+  if(busy||!ui.powerReady())return;
+  if(orig.w/(double)orig.h<=ShortsFraming.ASPECT){render(uri,orig,start,end,true,true,1,color,blur,completion);return;}
+  if(end-start<350||end-start>ShortsFraming.MAX_SECONDS*1000L)return;
+  final int requested=ui.generation;
+  busy=true;canceled=false;committed=false;
+  ui.msg("Ищу лица в выбранном фрагменте…");progress("Поиск лиц");
+  ui.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+  new Thread(()->{
+   ShortsAutoFrame.Scan scan=null;
+   try{
+    scan=ShortsAutoFrame.analyze(ui.getApplicationContext(),uri,orig,start,end,()->canceled||tooHot(),percent->{
+     if(percent%5==0||percent==100)ui.runOnUiThread(()->{
+      if(!canceled&&requested==ui.generation&&uiAlive()&&ui.exportProgress!=null)ui.exportProgress.value(percent);
+     });
+    });
+   }catch(java.util.concurrent.CancellationException|OutOfMemoryError ignored){}
+   final ShortsAutoFrame.Scan result=scan;
+   ui.runOnUiThread(()->{
+    busy=false;
+    ui.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    if(canceled||requested!=ui.generation||!uiAlive()){if(ui.exportProgress!=null)ui.exportProgress.clear();return;}
+    if(!ui.powerReady()){if(ui.exportProgress!=null)ui.exportProgress.clear();return;}
+    var framing=result==null||result.found()==0?null:new ShortsAutoFrame(result);
+    java.util.function.Consumer<Uri> done=out->{
+     if(completion!=null)completion.accept(out);
+     if(framing==null&&uiAlive())android.widget.Toast.makeText(ui,"Лица не найдены уверенно: сохранён весь кадр с полями.",android.widget.Toast.LENGTH_LONG).show();
+    };
+    render(uri,orig,start,end,true,framing==null,1,color,blur,done,null,framing);
+   });
+  },"eye-short-face-scan").start();
+ }
  private void render(Uri uri,Meta orig,long start,long end,boolean shorts,boolean fit,int align,int color,boolean blur,java.util.function.Consumer<Uri> completion,MontagePolicy.Plan montage){
+  render(uri,orig,start,end,shorts,fit,align,color,blur,completion,montage,null);
+ }
+ private void render(Uri uri,Meta orig,long start,long end,boolean shorts,boolean fit,int align,int color,boolean blur,java.util.function.Consumer<Uri> completion,MontagePolicy.Plan montage,ShortsAutoFrame framing){
   if(busy)return;
-  if(tooHot()){test=false;ui.msg("Телефон перегрет. Дай ему остыть перед экспортом.");return;}
-  if(ui.getCacheDir().getUsableSpace()<400000000L){test=false;ui.msg("Освободи хотя бы 400 МБ.");return;}
+  if(tooHot()){if(ui.exportProgress!=null)ui.exportProgress.clear();test=false;ui.msg("Телефон перегрет. Дай ему остыть перед экспортом.");return;}
+  if(ui.getCacheDir().getUsableSpace()<400000000L){if(ui.exportProgress!=null)ui.exportProgress.clear();test=false;ui.msg("Освободи хотя бы 400 МБ.");return;}
   file=new File(ui.getCacheDir(),"eye-"+UUID.randomUUID()+".mp4");
   busy=true;canceled=false;committed=false;ui.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);ui.msg("Экспорт MP4… Оставь приложение открытым.");progress("Экспорт MP4");
   try{
@@ -289,7 +332,8 @@ final class Film {
    if(blur)filters.add(new CornerBlur());
    if(color==1)filters.add(new Brightness(0.035f));
    if(color==2)filters.add(new Contrast(0.12f));
-   if(shorts){
+   if(framing!=null)filters.add(framing);
+   else if(shorts){
     if(!fit&&align!=1){
      float[] c=FilmChecks.crop(orig.w,orig.h,align);
      filters.add(new Crop(c[0],c[1],c[2],c[3]));

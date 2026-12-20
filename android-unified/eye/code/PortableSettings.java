@@ -17,7 +17,7 @@ final class PortableSettings {
 
  record Snapshot(int seconds,List<String> slots) {
   Snapshot {
-   if(seconds<5||seconds>30||seconds%5!=0||slots.size()!=SLOTS)throw new IllegalArgumentException("Invalid settings");
+   if(seconds<5||seconds>ShortsFraming.MAX_SECONDS||seconds%5!=0||slots.size()!=SLOTS)throw new IllegalArgumentException("Invalid settings");
    slots=List.copyOf(slots);
    for(String command:slots)if(!command.isEmpty()&&!exportable(command))throw new IllegalArgumentException("Invalid scenario");
   }

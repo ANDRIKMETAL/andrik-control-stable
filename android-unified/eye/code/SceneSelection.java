@@ -15,15 +15,21 @@ final class SceneSelection {
  private SceneSelection(){}
 
  static long[] samplingTimes(long totalMs){
-  if(totalMs<TARGET_MS+STEP_MS)return new long[0];
-  long limit=Math.min(LOOK_MS,totalMs-TARGET_MS)+STEP_MS;
+  return samplingTimes(totalMs,TARGET_MS);
+ }
+ static long[] samplingTimes(long totalMs,long targetMs){
+  if(totalMs<targetMs+STEP_MS)return new long[0];
+  long limit=Math.min(LOOK_MS,totalMs-targetMs)+STEP_MS;
   int slots=(int)(limit/STEP_MS)+1;
   long[] times=new long[slots];
   for(int i=0;i<times.length;i++)times[i]=i*STEP_MS;
   return times;
  }
  static Choice choose(long totalMs,List<Frame> frames){
-  long filterEnd=Math.min(LOOK_MS,Math.max(0,totalMs-TARGET_MS));
+  return choose(totalMs,TARGET_MS,frames);
+ }
+ static Choice choose(long totalMs,long targetMs,List<Frame> frames){
+  long filterEnd=Math.min(LOOK_MS,Math.max(0,totalMs-targetMs));
   int found=0;
   for(Frame f:frames)if(informative(f))found++;
   int best=Integer.MIN_VALUE;
@@ -38,7 +44,7 @@ final class SceneSelection {
    int score=4*edge-2*after-(int)(b.ms/STEP_MS);
    if(score>best){best=score;start=b.ms;}
   }
-  long end=start+Math.min(TARGET_MS,Math.max(0,totalMs-start));
+  long end=start+Math.min(targetMs,Math.max(0,totalMs-start));
   return new Choice(start,end,best!=Integer.MIN_VALUE,found);
  }
  static boolean informative(Frame f){

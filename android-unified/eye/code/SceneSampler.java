@@ -9,10 +9,10 @@ import java.util.function.BooleanSupplier;
 
 final class SceneSampler {
  private SceneSampler(){}
- static SceneSelection.Choice analyze(Context context,Uri uri,long duration,BooleanSupplier stopped)throws Exception{
-  long[] times=SceneSelection.samplingTimes(duration);
+ static SceneSelection.Choice analyze(Context context,Uri uri,long duration,long target,BooleanSupplier stopped)throws Exception{
+  long[] times=SceneSelection.samplingTimes(duration,target);
   ArrayList<SceneSelection.Frame> frames=new ArrayList<>(times.length);
-  if(times.length==0)return SceneSelection.choose(duration,frames);
+  if(times.length==0)return SceneSelection.choose(duration,target,frames);
   try(MediaMetadataRetriever decoder=new MediaMetadataRetriever()){
    decoder.setDataSource(context,uri);
    for(long ms:times){
@@ -41,6 +41,6 @@ final class SceneSampler {
    }
   }
   if(stopped.getAsBoolean())throw new java.util.concurrent.CancellationException();
-  return SceneSelection.choose(duration,frames);
+  return SceneSelection.choose(duration,target,frames);
  }
 }

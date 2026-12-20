@@ -11,7 +11,10 @@ public class CoreTest {
    String q="Андрик, сделай шортс на "+word+" секунд!";
    expect(Brain.parse(q),Brain.Kind.SHORTS);expect(Brain.duration(q),i);
   }
-  for(String q:new String[]{"31 секунду","сорок секунд","-5 секунд","1.5 с","9999 с","2 минуты","0 секунд","тридцать одну секунду"})expect(Brain.duration("шортс на "+q),0);
+  for(String q:new String[]{"61 секунду","шестьдесят одну секунду","-5 секунд","1.5 с","9999 с","2 минуты","0 секунд"})expect(Brain.duration("шортс на "+q),0);
+  for(String sixty:new String[]{"60 секунд","60с","шестьдесят секунд"})expect(Brain.duration("Сделай шортс на "+sixty),60);
+  expect(Brain.duration("сорок пять секунд"),45);
+  expect(Brain.duration("тридцать одну секунду"),31);
   expect(Brain.duration("Сделай шортс",15),15);
   expect(Brain.parse("прочитай текст с фото"),Brain.Kind.OCR);
   expect(Brain.parse("проверь параметры ролика"),Brain.Kind.VIDEO);

@@ -46,9 +46,9 @@ final class Brain {
  static int duration(String raw,int fallback){
   String t=clean(raw);
   if(raw.matches(".*([−-] *[0-9]|[0-9][.,:][0-9]).*")||t.matches(".*(минут|час|миллисек).*"))return 0;
-  t=(" "+t+" ").replace(" одну "," один ").replace(" одна "," один ").replace(" две "," два ").replace(" тридцать "," 30 ");
+  t=(" "+t+" ").replace(" одну "," один ").replace(" одна "," один ").replace(" две "," два ").replace(" тридцать "," 30 ").replace(" сорок "," 40 ").replace(" пятьдесят "," 50 ").replace(" шестьдесят "," 60 ");
   for(int i=0;i<NUM.length;i++)t=t.replace(" "+NUM[i]+" "," "+i+" ");
-  t=t.trim().replaceAll("(?<![а-яa-z0-9])20 ([1-9])(?= |$)","2$1");
+  t=t.trim().replaceAll("(?<![а-яa-z0-9])([2-5])0 ([1-9])(?= |$)","$1$2");
   java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?:^| )([0-9]+) *(?:секунд[аыу]?|сек|с|s)(?= |$)").matcher(t);
   if(!m.find()){
    if(t.matches(".*(?:^| )(секунд[аыу]?|сек|с|s)(?: |$).*"))return 0;
@@ -57,7 +57,7 @@ final class Brain {
    if(!m.find())return 0;
   }
   if(m.group(1).length()>2||t.substring(0,m.start()).matches(".*([0-9]|сорок|пятьдесят|сто)$")||t.substring(m.end()).matches(".*[0-9].*"))return 0;
-  int i=Integer.parseInt(m.group(1));return i>=1&&i<=30?i:0;
+  int i=Integer.parseInt(m.group(1));return i>=1&&i<=ShortsFraming.MAX_SECONDS?i:0;
  }
  static String limit(int percent,int tenths,int thermal){
   if(thermal>=3)return "Пауза · телефон перегрет. Дай ему остыть.";

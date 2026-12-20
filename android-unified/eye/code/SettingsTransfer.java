@@ -43,7 +43,7 @@ public final class SettingsTransfer extends Activity {
  }
  private PortableSettings.Snapshot current(){
   int n=prefs().getInt("seconds",30);
-  if(n<5||n>30||n%5!=0)n=30;
+  if(n<5||n>ShortsFraming.MAX_SECONDS||n%5!=0)n=30;
   var result=new ArrayList<String>(PortableSettings.SLOTS);
   for(int i=0;i<PortableSettings.SLOTS;i++){
    String saved=prefs().getString("cmd"+i,"");
