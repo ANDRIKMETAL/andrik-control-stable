@@ -48,7 +48,12 @@ final class TimedTitleOverlay extends BitmapOverlay {
  }
  @Override public OverlaySettings getOverlaySettings(long timeUs){
   TitleTrackPolicy.Cue cue=TitleTrackPolicy.active(cues,timeUs);
-  return POS[cue==null?1:cue.position()];
+  if(cue==null)return POS[1];
+  if(cue.motion()==TitleMotion.NONE)return POS[cue.position()];
+  TitleMotion.Pose p=TitleMotion.pose(cue,timeUs);
+  float anchor=cue.position()==0?-.71f:cue.position()==2?.71f:0f;
+  return new StaticOverlaySettings.Builder().setBackgroundFrameAnchor(p.x(),anchor+p.y())
+   .setScale(p.scale(),p.scale()).setAlphaScale(p.alpha()).build();
  }
  private Bitmap draw(TitleTrackPolicy.Cue cue){
   int shortEdge=Math.max(16,Math.min(frameWidth,frameHeight)), width=Math.max(2,Math.round(frameWidth*.88f));
@@ -64,7 +69,7 @@ final class TimedTitleOverlay extends BitmapOverlay {
   Bitmap bitmap=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
   Canvas canvas=new Canvas(bitmap);Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
   p.setColor(0xd91a2d3e);canvas.drawRoundRect(0,0,width,height,pad,pad,p);
-  p.setColor(0xff78eadb);canvas.drawRoundRect(width*.4f,1,width*.6f,1+line,line,line,p);
+  p.setColor(TitleMotion.color(cue.color()));canvas.drawRoundRect(width*.4f,1,width*.6f,1+line,line,line,p);
   canvas.save();canvas.translate(pad,pad);layout.draw(canvas);canvas.restore();
   return bitmap;
  }

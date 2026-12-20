@@ -54,9 +54,11 @@ public class Montage123LayoutTest {
    for(int i=0;i<2;i++){
     Bundle clip=new Bundle();clip.putString("uri","content://fixture/clip"+i);clip.putLong("duration",5000L);
     clip.putString("from","1");clip.putString("to","4");clip.putInt("width",1920);clip.putInt("height",1080);
+    if(i==0){clip.putString("sceneName","Лира");clip.putString("sceneNote","Крупный план");clip.putBoolean("sceneLocked",true);}
     clip.putInt("rate",i==0?150:100);project.putBundle("clip."+i,clip);
    }
    Bundle title=new Bundle();title.putString("text","ANDRIK");title.putInt("from",1000);title.putInt("to",2000);title.putInt("position",1);
+   title.putInt("motion",2);title.putInt("accentColor",3);
    project.putInt("titleCount",1);project.putBundle("title.0",title);
    m.restore(project);
    LinearLayout buttons=(LinearLayout)m.dock().getChildAt(0);
@@ -80,6 +82,11 @@ public class Montage123LayoutTest {
    assertEquals("content://fixture/music",saved.getString("music"));
    assertEquals(150,saved.getBundle("clip.0").getInt("rate"));
    assertEquals("ANDRIK",saved.getBundle("title.0").getString("text"));
+   assertEquals("Лира",saved.getBundle("clip.0").getString("sceneName"));
+   assertEquals("Крупный план",saved.getBundle("clip.0").getString("sceneNote"));
+   assertTrue(saved.getBundle("clip.0").getBoolean("sceneLocked"));
+   assertEquals(2,saved.getBundle("title.0").getInt("motion"));
+   assertEquals(3,saved.getBundle("title.0").getInt("accentColor"));
    assertEquals(2,saved.getInt("fpsChoice"));assertEquals(1,saved.getInt("bitrateLevel"));
   }
  }

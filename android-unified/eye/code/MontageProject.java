@@ -112,6 +112,7 @@ final class MontageProject extends LinearLayout {
  static final class Segment {
   final Uri uri; final long duration; final int width,height; final boolean audio;
   String vpsName;
+  String sceneName="",sceneNote=""; boolean sceneLocked;
   List<ReframePolicy.Key> reframes=List.of();
   String from="0",to; int turn,color,gain=100,rate=100; boolean mute;
   Segment(Uri uri,long duration,int width,int height,boolean audio){
@@ -119,7 +120,7 @@ final class MontageProject extends LinearLayout {
    to=MontagePolicy.seconds(Math.min(duration,600_000));
   }
   Segment copy(){
-   Segment c=new Segment(uri,duration,width,height,audio);c.vpsName=vpsName;c.from=from;c.to=to;c.turn=turn;c.color=color;c.gain=gain;c.rate=rate;c.mute=mute;c.reframes=reframes;return c;
+   Segment c=new Segment(uri,duration,width,height,audio);c.vpsName=vpsName;c.from=from;c.to=to;c.turn=turn;c.color=color;c.gain=gain;c.rate=rate;c.mute=mute;c.reframes=reframes;c.sceneName=sceneName;c.sceneNote=sceneNote;c.sceneLocked=sceneLocked;return c;
   }
   long begin(){return MontagePolicy.milliseconds(from);}
   long end(){long a=begin(),b=MontagePolicy.milliseconds(to);if(b>duration||!ClipRatePolicy.valid(b-a,rate))throw new IllegalArgumentException();return b;}
@@ -159,7 +160,7 @@ final class MontageProject extends LinearLayout {
     else if(user)shiftMusic(progress);
    }
   });
-  titlesPanel=new MontageTitlesPanel(home,this::editTitle);
+  titlesPanel=new MontageTitlesPanel(home,this::editTitle,this::textDraft);
   exportPanel=new MontageExportPanel(home,this,()->pickExportTuning(false),()->pickExportTuning(true),()->export(false),()->export(true));
   aspect=exportPanel.aspect;quality=exportPanel.quality;framing=exportPanel.framing;transition=exportPanel.transition;
   exportBitrate=exportPanel.bitrate;exportFps=exportPanel.fps;exportEstimate=exportPanel.estimate;
@@ -290,7 +291,7 @@ final class MontageProject extends LinearLayout {
    String when=known?MontagePolicy.clock(position):"—";
    if(len==0)known=false;else position+=len;
    boolean present=available(seg);
-   Button card=MontageUi.button(home,"Клип "+(i+1)+" · "+when+"\n"+(!present?"Файл недоступен":len==0?"Проверь время":durationText(len)+(seg.rate==100?"":" · "+ClipRatePolicy.labels()[ClipRatePolicy.index(seg.rate)])),i==selected,
+   Button card=MontageUi.button(home,(seg.sceneName.isEmpty()?"Клип "+(i+1):seg.sceneName)+" · "+when+"\n"+(!present?"Файл недоступен":len==0?"Проверь время":durationText(len)+(seg.rate==100?"":" · "+ClipRatePolicy.labels()[ClipRatePolicy.index(seg.rate)])),i==selected,
     ()->select(i));
    card.setSelected(i==selected);
    card.setTag(seg.uri);
@@ -1084,6 +1085,100 @@ final class MontageProject extends LinearLayout {
   e.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
   e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(12)});box.addView(e);return e;
  }
+ void editScene(Segment current){
+  if(importing||home.film.busy||!validSelection()||clips.get(selected)!=current)return;
+  ScrollView scroll=new ScrollView(home);
+  LinearLayout box=MontageUi.column(home);box.setPadding(px(18),px(6),px(18),px(12));scroll.addView(box);
+  label(box,"Название и план видны только в проекте. Текст в видео добавляется на вкладке «Текст».",14,Home.SUBTLE);
+  EditText name=sceneInput(box,"Название сцены",current.sceneName,SceneDraftPolicy.NAME_LIMIT,false);
+  EditText note=sceneInput(box,"Заметка: действие, ракурс, промпт",current.sceneNote,SceneDraftPolicy.NOTE_LIMIT,true);
+  CheckBox lock=new CheckBox(home);lock.setText("Защитить от массовой смены цвета");lock.setTextColor(MontageUi.INK);
+  lock.setChecked(current.sceneLocked);lock.setMinHeight(px(48));box.addView(lock);
+  TextView error=label(box,"",14,0xffffd6aa);
+  AlertDialog dialog=new AlertDialog.Builder(home).setTitle("План сцены").setView(scroll)
+   .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).show();
+  dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+   if(importing||home.film.busy||!validSelection()||clips.get(selected)!=current){dialog.dismiss();return;}
+   try{
+    String n=SceneDraftPolicy.name(name.getText().toString()),d=SceneDraftPolicy.note(note.getText().toString());
+    boolean protectedScene=lock.isChecked();
+    if(!n.equals(current.sceneName)||!d.equals(current.sceneNote)||protectedScene!=current.sceneLocked){
+     checkpoint();current.sceneName=n;current.sceneNote=d;current.sceneLocked=protectedScene;rebuildEdit();refresh();persist();
+    }
+    dialog.dismiss();
+   }catch(IllegalArgumentException failure){error.setText(failure.getMessage());}
+  });
+ }
+ void gradeScenes(){
+  if(importing||home.film.busy||clips.isEmpty())return;
+  new AlertDialog.Builder(home).setTitle("Цвет всех незакреплённых сцен")
+   .setItems(new String[]{"Без изменений цвета","Слегка светлее","Слегка контрастнее"},(dialog,look)->{
+    if(importing||home.film.busy)return;
+    long count=clips.stream().filter(c->!c.sceneLocked&&c.color!=look).count();
+    if(count==0){message("Нет сцен, в которых изменится цвет.");return;}
+    checkpoint();
+    for(Segment c:clips)if(!c.sceneLocked)c.color=look;
+    rebuildEdit();refresh();persist();message("Цвет обновлён. Закреплённые сцены не изменены.");
+   }).setNegativeButton("Отмена",null).show();
+ }
+ private EditText sceneInput(LinearLayout box,String title,String value,int limit,boolean multiline){
+  label(box,title,14,Home.SUBTLE);
+  EditText input=new EditText(home);input.setTextColor(Color.WHITE);input.setContentDescription(title);
+  input.setInputType(InputType.TYPE_CLASS_TEXT|(multiline?InputType.TYPE_TEXT_FLAG_MULTI_LINE:0));
+  input.setMaxLines(multiline?6:1);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(limit)});
+  input.setText(value);box.addView(input);return input;
+ }
+ private void textDraft(){
+  if(importing||home.film.busy||!titles.isEmpty()||projectLength()<MontagePolicy.MIN_MS)return;
+  ScrollView scroll=new ScrollView(home);LinearLayout box=MontageUi.column(home);
+  box.setPadding(px(18),px(6),px(18),px(12));scroll.addView(box);
+  label(box,"До восьми строк. Равномерно разложу их по таймлайну. Это шаблон, не распознавание слов из музыки.",14,Home.SUBTLE);
+  EditText lines=sceneInput(box,"Текст песни или сценарий по строкам","",2048,true);
+  Spinner motion=choice(box,"Анимация всех титров",TitleMotion.styles());motion.setSelection(1);
+  EditText description=home.localModel!=null&&home.localModel.isReady()
+   ?sceneInput(box,"Описание для Qwen (необязательно)","",420,true):null;
+  if(description==null&&LocalInference.INCLUDED)
+   label(box,"Для генерации титров по описанию сначала импортируй Qwen в разделе «ИИ-помощник».",14,Home.SUBTLE);
+  TextView error=label(box,"",14,0xffffd6aa);
+  AlertDialog dialog=new AlertDialog.Builder(home).setTitle("Lyric Video · текст по таймлайну").setView(scroll)
+   .setNegativeButton("Закрыть",null).setPositiveButton("Добавить титры",null).show();
+  if(description!=null){
+   final LocalInference inference=home.localModel;
+   final boolean[] requested={false};
+   Button ai=MontageUi.button(home,"Создать титры с ИИ",false,()->{});
+   box.addView(ai,box.indexOfChild(error));
+   ai.setOnClickListener(v->{
+    if(requested[0]){inference.cancel();return;}
+    if(importing||home.film.busy||home.reading||inference.isBusy()||!home.powerReady())return;
+    String brief=description.getText().toString().strip();
+    if(brief.isEmpty()){error.setText("Введи описание ролика.");return;}
+    requested[0]=true;lines.setEnabled(false);description.setEnabled(false);
+    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+    ai.setText("Остановить генерацию");error.setText("Qwen генерирует четыре титра на телефоне…");
+    inference.ask("Напиши четыре коротких титра для музыкального видео по описанию ниже. Только титры, отдельными строками, без номеров, кавычек, пояснений и Markdown. До 45 символов на строку. Описание: "+brief,
+     (ok,generated)->{
+      requested[0]=false;
+      if(!dialog.isShowing()||home.isFinishing()||home.isDestroyed())return;
+      ai.setText("Создать титры с ИИ");lines.setEnabled(true);description.setEnabled(true);
+      dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+      if(!ok){error.setText(generated);return;}
+      try{
+       var text=SceneDraftPolicy.modelLines(generated);
+       SceneDraftPolicy.distribute(text,projectLength(),motion.getSelectedItemPosition());
+       lines.setText(text);error.setText("Проверь строки перед добавлением на таймлайн.");
+      }catch(IllegalArgumentException ex){error.setText(ex.getMessage());}
+     });
+   });
+   dialog.setOnDismissListener(d->{if(requested[0])inference.cancel();});
+  }
+  dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+   if(importing||home.film.busy||!titles.isEmpty()){dialog.dismiss();return;}
+   try{
+    var generated=SceneDraftPolicy.distribute(lines.getText().toString(),projectLength(),motion.getSelectedItemPosition());
+    checkpoint();titles=generated;refresh();persist();dialog.dismiss();
+   }catch(IllegalArgumentException failure){error.setText(failure.getMessage());}
+  });
+ }
  private void editTitle(TitleTrackPolicy.Cue original){
   if(importing||home.film.busy||home.isFinishing())return;
   long total=projectLength();
@@ -1100,6 +1195,16 @@ final class MontageProject extends LinearLayout {
   EditText to=titleNumber(box,"Убрать в, секунды",end);
   Spinner place=choice(box,"Положение в кадре",TitleTrackPolicy.positions());
   place.setSelection(original==null?0:original.position());
+  Spinner motion=choice(box,"Анимация",TitleMotion.styles());
+  Spinner motionSpeed=choice(box,"Скорость",TitleMotion.speedLabels());
+  Spinner intensity=choice(box,"Интенсивность",TitleMotion.strengthLabels());
+  Spinner direction=choice(box,"Направление въезда",TitleMotion.directions());
+  Spinner color=choice(box,"Цвет акцента",TitleMotion.colors());
+  motion.setSelection(original==null?0:original.motion());
+  motionSpeed.setSelection(original==null?1:original.speed());
+  intensity.setSelection(original==null?1:original.strength());
+  direction.setSelection(original==null?0:original.direction());
+  color.setSelection(original==null?0:original.color());
   TextView status=label(box,"",14,0xffffd6aa);
   AlertDialog.Builder builder=new AlertDialog.Builder(home).setTitle(original==null?"Новый титр":"Редактировать титр").setView(scroll)
     .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null);
@@ -1112,7 +1217,8 @@ final class MontageProject extends LinearLayout {
    try{
     if(importing||home.film.busy)return;
     TitleTrackPolicy.Cue next=TitleTrackPolicy.checked(words.getText().toString(),MontagePolicy.milliseconds(from.getText().toString()),
-       MontagePolicy.milliseconds(to.getText().toString()),place.getSelectedItemPosition(),projectLength());
+       MontagePolicy.milliseconds(to.getText().toString()),place.getSelectedItemPosition(),projectLength(),motion.getSelectedItemPosition(),motionSpeed.getSelectedItemPosition(),
+       intensity.getSelectedItemPosition(),direction.getSelectedItemPosition(),color.getSelectedItemPosition());
     List<TitleTrackPolicy.Cue> changed=TitleTrackPolicy.edit(titles,original,next);
     if(!changed.equals(titles)){checkpoint();titles=changed;refresh();persist();}
     dialog.dismiss();
@@ -1206,12 +1312,19 @@ final class MontageProject extends LinearLayout {
   for(int n=0;n<titles.size();n++){
    TitleTrackPolicy.Cue item=titles.get(n);Bundle title=new Bundle();
    title.putString("text",item.text());title.putInt("from",item.from());title.putInt("to",item.to());title.putInt("position",item.position());
+   if(item.motion()!=0||item.color()!=0||item.speed()!=1||item.strength()!=1||item.direction()!=0){
+    title.putInt("motion",item.motion());title.putInt("speed",item.speed());title.putInt("strength",item.strength());
+    title.putInt("direction",item.direction());title.putInt("accentColor",item.color());
+   }
    state.putBundle("title."+n,title);
   }
   state.putInt("count",clips.size());
   for(int i=0;i<clips.size();i++){
    Segment seg=clips.get(i);Bundle clip=new Bundle();
    clip.putString("uri",seg.uri.toString());if(seg.vpsName!=null)clip.putString("vpsName",seg.vpsName);clip.putLong("duration",seg.duration);
+   if(!seg.sceneName.isEmpty())clip.putString("sceneName",seg.sceneName);
+   if(!seg.sceneNote.isEmpty())clip.putString("sceneNote",seg.sceneNote);
+   if(seg.sceneLocked)clip.putBoolean("sceneLocked",true);
    if(!seg.reframes.isEmpty())clip.putString("reframe",ReframePolicy.encode(seg.reframes));
    clip.putInt("rate",seg.rate);clip.putInt("width",seg.width);clip.putInt("height",seg.height);clip.putBoolean("audio",seg.audio);
    clip.putString("from",seg.from);clip.putString("to",seg.to);clip.putInt("turn",seg.turn);clip.putInt("color",seg.color);clip.putInt("gain",seg.gain);clip.putBoolean("mute",seg.mute);
@@ -1226,7 +1339,8 @@ final class MontageProject extends LinearLayout {
   for(int n=0;n<Math.min(TitleTrackPolicy.CAP,state.getInt("titleCount"));n++){
    Bundle title=state.getBundle("title."+n);if(title==null)continue;
    try{titles=TitleTrackPolicy.edit(titles,null,TitleTrackPolicy.checked(title.getString("text"),title.getInt("from"),
-        title.getInt("to"),title.getInt("position"),MontagePolicy.MAX_MS));}
+        title.getInt("to"),title.getInt("position"),MontagePolicy.MAX_MS,title.getInt("motion"),
+        title.getInt("speed",1),title.getInt("strength",1),title.getInt("direction"),title.getInt("accentColor")));}
    catch(IllegalArgumentException ignored){}
   }
   for(int i=0;i<Math.min(CAP,state.getInt("count"));i++){
@@ -1234,6 +1348,9 @@ final class MontageProject extends LinearLayout {
    Uri uri=Uri.parse(c.getString("uri"));if(!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme()))continue;
    Segment seg=new Segment(uri,c.getLong("duration"),c.getInt("width"),c.getInt("height"),c.getBoolean("audio"));
    seg.rate=ClipRatePolicy.sanitize(c.getInt("rate",100));seg.vpsName=c.getString("vpsName");seg.from=c.getString("from","0");seg.to=c.getString("to",seg.to);seg.turn=Math.max(0,Math.min(3,c.getInt("turn")));seg.color=Math.max(0,Math.min(2,c.getInt("color")));seg.gain=Math.max(0,Math.min(100,c.getInt("gain",100)));seg.mute=c.getBoolean("mute");
+   try{seg.sceneName=SceneDraftPolicy.name(c.getString("sceneName"));}catch(IllegalArgumentException ignored){}
+   try{seg.sceneNote=SceneDraftPolicy.note(c.getString("sceneNote"));}catch(IllegalArgumentException ignored){}
+   seg.sceneLocked=c.getBoolean("sceneLocked");
    seg.reframes=ReframePolicy.decode(c.getString("reframe"),seg.duration);
    clips.add(seg);
   }

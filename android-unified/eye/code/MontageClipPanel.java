@@ -8,6 +8,8 @@ final class MontageClipPanel extends LinearLayout {
   removeAllViews();
   if(s==null){MontageUi.label(this,"Выбери клип на таймлайне.",14,MontageUi.SUB);return;}
   MontageUi.label(this,"Клип "+(index+1)+" · "+p.durationText(s.duration)+" · "+s.width+"×"+s.height,17,MontageUi.INK).setAccessibilityHeading(true);
+  MontageUi.add(this,s.sceneName.isEmpty()?"План сцены":s.sceneName+(s.sceneLocked?" · закреплена":""),false,()->p.editScene(s));
+  if(!s.sceneNote.isEmpty())MontageUi.label(this,s.sceneNote,14,MontageUi.SUB);
   p.installTrim(s,new LinearLayout(getContext()));
   p.row(this,"Начало здесь",()->p.applyMark(true),"Конец здесь",()->p.applyMark(false));
   MontageUi.add(this,"Разделить у указателя",false,p::split);
@@ -20,6 +22,7 @@ final class MontageClipPanel extends LinearLayout {
   turn.setSelection(s.turn);p.watch(turn,i->p.changeLook(s,true,i));
   Spinner color=p.choice(extra,"Цвет",new String[]{"Без изменений","Слегка светлее","Слегка контрастнее"});
   color.setSelection(s.color);p.watch(color,i->p.changeLook(s,false,i));
+  MontageUi.add(extra,"Цвет всех сцен",false,p::gradeScenes);
   CheckBox muted=new CheckBox(getContext());muted.setText(s.audio?"Убрать звук этого клипа":"В клипе нет звука");
   muted.setTextColor(MontageUi.SUB);muted.setChecked(s.mute);muted.setEnabled(s.audio);
   muted.setMinHeight(MontageUi.dp(getContext(),48));extra.addView(muted);

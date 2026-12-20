@@ -6,9 +6,12 @@ import java.util.List;
 
 final class TitleTrackPolicy {
  static final int CAP=8, TEXT_LIMIT=140;
- record Cue(String text,int from,int to,int position){}
+ record Cue(String text,int from,int to,int position,int motion,int speed,int strength,int direction,int color){}
  static String[] positions(){return new String[]{"Снизу","По центру","Сверху"};}
  static Cue checked(String raw,long from,long to,int position,long total){
+  return checked(raw,from,to,position,total,0,1,1,0,0);
+ }
+ static Cue checked(String raw,long from,long to,int position,long total,int motion,int speed,int strength,int direction,int color){
   String text=raw==null?"":raw.strip();
   if(text.isEmpty()||text.length()>TEXT_LIMIT||text.lines().count()>3||
      text.codePoints().anyMatch(c->c!='\n'&&(Character.isISOControl(c)||c==0x2028||c==0x2029)))
@@ -16,7 +19,8 @@ final class TitleTrackPolicy {
   if(from<0||to-from<MontagePolicy.MIN_MS||to>Math.min(total,MontagePolicy.MAX_MS))
    throw new IllegalArgumentException("Титр должен быть внутри проекта и длиться не меньше 0,35 с.");
   if(position<0||position>=3)throw new IllegalArgumentException("Выбери положение текста.");
-  return new Cue(text,(int)from,(int)to,position);
+  return new Cue(text,(int)from,(int)to,position,TitleMotion.safe(motion,3,0),
+   TitleMotion.safe(speed,2,1),TitleMotion.safe(strength,2,1),TitleMotion.safe(direction,3,0),TitleMotion.safe(color,3,0));
  }
  static List<Cue> edit(List<Cue> existing,Cue prior,Cue next){
   ArrayList<Cue> copy=new ArrayList<>(existing);
