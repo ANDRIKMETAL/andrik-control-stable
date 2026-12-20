@@ -1,0 +1,18 @@
+android {
+ sourceSets { test { java.srcDirs=['tests/robolectric'] } }
+ testOptions {
+  unitTests {
+   includeAndroidResources = true
+   all {
+    if (System.getenv('ROBOLECTRIC_DEPENDENCY_DIR'))
+     systemProperty 'robolectric.dependency.dir', System.getenv('ROBOLECTRIC_DEPENDENCY_DIR')
+    else if (System.getenv('EYE_BUILD_REPO_BASE'))
+     systemProperty 'robolectric.dependency.repo.url', System.getenv('EYE_BUILD_REPO_BASE') + '/central/'
+   }
+  }
+ }
+}
+dependencies {
+ testImplementation 'junit:junit:4.13.2'
+ testImplementation 'org.robolectric:robolectric:4.14.1'
+}

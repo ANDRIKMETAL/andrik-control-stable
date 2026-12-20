@@ -73,6 +73,8 @@ public class Home extends Activity {
  }
  ScrollView dashboard;
  LinearLayout body,hub,bottomActions;
+ private LinearLayout productHeader,dashboardPage;
+ private boolean dashboardIme;
  InlineResultPlayer resultPlayer;
  VideoMaster master;
  MediaLibrary mediaLibrary;
@@ -197,7 +199,7 @@ public class Home extends Activity {
   hubItem("history","История заданий","Локальные действия");
  }
  void dashboardHeader(){
-  LinearLayout page=new LinearLayout(this);
+  LinearLayout page=new LinearLayout(this);dashboardPage=page;
   page.setOrientation(LinearLayout.VERTICAL);
   page.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff0a2b3d,0xff071824,0xff050e1a}));
   int gap=px(this,14);
@@ -206,10 +208,11 @@ public class Home extends Activity {
    Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
    int keyboard=insets.getInsets(WindowInsets.Type.ime()).bottom;
    view.setPadding(bars.left,bars.top,bars.right,Math.max(bars.bottom,keyboard));
-   if(bottomActions!=null)bottomActions.setVisibility(keyboard>bars.bottom?View.GONE:View.VISIBLE);
+   dashboardIme=keyboard>bars.bottom;
+   updateMontageChrome();
    return insets;
   });
-  LinearLayout header=new LinearLayout(this);
+  LinearLayout header=new LinearLayout(this);productHeader=header;
   header.setGravity(Gravity.CENTER);
   GradientDrawable headerFill=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
     new int[]{0xff0e2634,PAGE});
@@ -284,7 +287,8 @@ public class Home extends Activity {
   activePanel=panels.containsKey(key)?key:"";
   navigation.setText(activePanel.isEmpty()?"Настройки":"‹ Назад");
   syncPanelBack();
-  if(montage!=null&&!"montage".equals(key)){montage.cancelAccents();montage.releasePreview();}
+  if(montage!=null&&!"montage".equals(key)){montage.cancelAccents();montage.leaveMontage();}
+  updateMontageChrome();
   if(smartShorts!=null&&!"shorts".equals(key))smartShorts.stop();
   if(master!=null&&!"video-master".equals(key)){master.releasePreview();master.cancelDiagnosis(false);}
   if(mediaLibrary!=null&&!"media-library".equals(key))mediaLibrary.cancel();
@@ -302,6 +306,13 @@ public class Home extends Activity {
   if("phone".equals(key)&&diagnostics!=null)refreshDiagnostics();
   if("history".equals(key)&&history!=null)history.setText(taskHistory());
   dashboard.post(()->dashboard.scrollTo(0,0));
+ }
+ private void updateMontageChrome(){
+  boolean open="montage".equals(activePanel);
+  if(productHeader!=null)productHeader.setVisibility(open?View.GONE:View.VISIBLE);
+  if(body!=null)body.setBackgroundColor(open?MontageUi.PAGE:Color.TRANSPARENT);
+  if(bottomActions!=null)bottomActions.setVisibility(open||dashboardIme?View.GONE:View.VISIBLE);
+  if(montage!=null)montage.dock().setVisibility(open&&!dashboardIme?View.VISIBLE:View.GONE);
  }
  void panel(String key,String title){
   LinearLayout area=new LinearLayout(this);
@@ -456,8 +467,12 @@ public class Home extends Activity {
 
 
   panel("montage","Монтажный стол");
+  list.setBackgroundColor(MontageUi.PAGE);
+  list.getChildAt(0).setVisibility(View.GONE);
   montage=new MontageProject(this);
   list.addView(montage);
+  dashboardPage.addView(montage.dock(),new LinearLayout.LayoutParams(-1,-2));
+  updateMontageChrome();
 
   panel("phone","Состояние телефона");
   diagnostics=new LinearLayout(this);diagnostics.setOrientation(1);
@@ -1193,6 +1208,6 @@ public class Home extends Activity {
   out.putBoolean("latest.repair-after-folder",latestRepairAfterFolder);
  }
  @Override protected void onPause(){if(smartShorts!=null)smartShorts.closePreview();if(master!=null)master.releasePreview();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(true);super.onPause();}
- protected void onStop(){if(smartShorts!=null)smartShorts.stop();if(montage!=null){montage.closeProjectPreview();montage.cancelAccents();}if(mediaLibrary!=null)mediaLibrary.cancel();if(master!=null)master.cancelDiagnosis(false);if(vps!=null){vps.cancelBiometric();vps.cancelRemoteWork();}if(playerDialog!=null)playerDialog.dismiss();super.onStop();if(localModel!=null)localModel.cancel();}
+ protected void onStop(){if(montage!=null)montage.flushPending();if(smartShorts!=null)smartShorts.stop();if(montage!=null){montage.closeProjectPreview();montage.cancelAccents();}if(mediaLibrary!=null)mediaLibrary.cancel();if(master!=null)master.cancelDiagnosis(false);if(vps!=null){vps.cancelBiometric();vps.cancelRemoteWork();}if(playerDialog!=null)playerDialog.dismiss();super.onStop();if(localModel!=null)localModel.cancel();}
  protected void onDestroy(){if(smartShorts!=null)smartShorts.close();if(mediaLibrary!=null)mediaLibrary.close();if(master!=null){master.cancelDiagnosis(false);master.closeQc();}if(vps!=null)vps.stop("Остановлено.");activePanel="";syncPanelBack();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(false);if(inventoryCancel!=null)inventoryCancel.cancel();if(latestCancel!=null)latestCancel.cancel();if(localModel!=null)localModel.close();monitor.removeCallbacks(checkPower);film.stop();if(mic!=null)mic.destroy();super.onDestroy();}
 }

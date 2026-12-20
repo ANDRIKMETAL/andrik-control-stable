@@ -65,10 +65,26 @@ final class MontageProject extends LinearLayout {
  private final LruCache<Uri,Bitmap> thumbnails=new LruCache<>(12);
  private final HashSet<Uri> loadingThumbs=new HashSet<>(), missingThumbs=new HashSet<>();
  private final TextView notice, time, musicStatus, previewClock, projectName;
- private final LinearLayout strip, edit, sourcePlayer;
+ private final LinearLayout strip,sourcePlayer;
+ private final MontageClipPanel edit;
+ private final MontageHeader header;
+ private final MontageTimelinePanel timeline;
+ private final MontageMediaPanel mediaPanel;
+ private final MontageAudioPanel audioPanel;
+ private final MontageTitlesPanel titlesPanel;
+ private final MontageExportPanel exportPanel;
+ private final MontageUi.Dock dock;
+ private final View[] panes;
+ private int activeTab;
+ private boolean unsaved;
+ private final Runnable saveLater=this::flushPending;
+ private FastProbe checkedFast,pendingFast;
+ private boolean fastCompatible;
+ private int fastTicket;
+ private record FastProbe(Uri uri,long start,long end,int quality){}
  private final HorizontalScrollView stripScroll;
  private final Spinner aspect, quality, framing, transition;
- private final Button export, fastExport, add, undo, redo, projects,previewProject,titleButton;
+ private final Button export, fastExport, add, undo, redo, projects,previewProject;
  private final Button exportBitrate, exportFps;
  private final TextView exportEstimate;
  private int bitrateLevel, fpsChoice;
@@ -92,7 +108,7 @@ final class MontageProject extends LinearLayout {
    timer.postDelayed(this,65);
   }
  };
- private static final class Segment {
+ static final class Segment {
   final Uri uri; final long duration; final int width,height; final boolean audio;
   String vpsName;
   List<ReframePolicy.Key> reframes=List.of();
@@ -109,98 +125,86 @@ final class MontageProject extends LinearLayout {
   long timelineLength(){return ClipRatePolicy.duration(end()-begin(),rate);}
  }
  MontageProject(Home home){
-  super(home);this.home=home;setOrientation(VERTICAL);
-  projectName=label(this,"",17,Home.ACCENT);
-  projectName.setAccessibilityHeading(true);
-  projects=addButton(this,"Мои проекты",Home.CARD,this::showProjects);
-  label(this,"Удерживай клип и перетащи к другому. Исходники не меняются.",15,Home.SUBTLE);
-  add=addButton(this,"+ Добавить видео",Home.MAIN_ACTION,()->home.pickMontage(false));
-  time=label(this,"",15,Home.ACCENT);time.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
-  stripScroll=new HorizontalScrollView(home);stripScroll.setHorizontalScrollBarEnabled(true);
-  strip=new LinearLayout(home);stripScroll.addView(strip);addView(stripScroll);
-  musicShiftClock=label(this,"",14,Home.SUBTLE);
-  musicShift=new AudioShiftBar(home);musicShift.setPadding(px(16),0,px(16),0);
-  musicShift.setMinimumHeight(px(48));musicShift.setKeyProgressIncrement(100);
-  addView(musicShift,new LayoutParams(-1,px(48)));
-  musicShift.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-   @Override public void onStartTrackingTouch(SeekBar bar){shiftingMusic=true;}
-   @Override public void onStopTrackingTouch(SeekBar bar){shiftingMusic=false;if(musicShift.wasCanceled())refreshShift(projectLength());else shiftMusic(bar.getProgress());}
-   @Override public void onProgressChanged(SeekBar bar,int progress,boolean user){
-    if(user&&shiftingMusic)musicShiftClock.setText("Музыка с "+MontagePolicy.clock(progress));
-    else if(user)shiftMusic(progress);
-   }
-  });
-  previewProject=addButton(this,"Предпросмотр всей склейки",Home.MAIN_ACTION,this::openProjectPreview);
-  titleButton=addButton(this,"Титры",Home.CARD,this::showTitles);
-  LinearLayout edits=new LinearLayout(home);
-  undo=Home.button(home,"↶ Отменить",Home.CARD,this::undo);
-  redo=Home.button(home,"↷ Повторить",Home.CARD,this::redo);
-  LayoutParams undoSize=new LayoutParams(0,-2,1);undoSize.setMarginEnd(px(6));
-  edits.addView(undo,undoSize);edits.addView(redo,new LayoutParams(0,-2,1));addView(edits);
+  super(home);this.home=home;setOrientation(VERTICAL);setBackgroundColor(MontageUi.PAGE);
+  int outer=px(8);setPadding(outer,px(6),outer,px(18));
+  header=new MontageHeader(home,this::openSelectedSource,this::openProjectPreview,this::undo,this::redo);
+  addView(header);projectName=header.name;previewClock=header.clock;sourcePlayer=header.player;
+  previewProject=header.project;undo=header.undo;redo=header.redo;
+  timeline=new MontageTimelinePanel(home);addView(timeline);
+  time=timeline.summary;stripScroll=timeline.scroll;strip=timeline.strip;
+  notice=label(this,"",14,0xffffd6aa);notice.setVisibility(GONE);notice.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
 
-  label(this,"Музыкальные акценты",17,Home.ACCENT).setAccessibilityHeading(true);
-  accentStatus=label(this,"",14,Home.SUBTLE);
-  accentProgress=new ProgressBar(home,null,android.R.attr.progressBarStyleHorizontal);
-  accentProgress.setIndeterminate(true);
-  accentProgress.setContentDescription("Поиск акцентов в музыке");
-  addView(accentProgress,new LayoutParams(-1,px(8)));
-  accentScan=addButton(this,"Найти акценты",Home.CARD,()->scanAccents(true));
-  waveScan=addButton(this,"Построить звуковую волну",Home.CARD,()->scanAccents(false));
-  beatScan=addButton(this,"Beat Sync · Оценить BPM",Home.CARD,()->scanAccents(false,true));
-  beatInfo=label(this,"",14,Home.ACCENT);
-  beatTools=new LinearLayout(home);beatTools.setOrientation(VERTICAL);addView(beatTools);
-  row(beatTools,"Сетка −20 мс",()->shiftBeatGrid(-20),"Сетка +20 мс",()->shiftBeatGrid(20));
-  addButton(beatTools,"Скрыть и убрать сетку",Home.CARD,this::clearBeatGrid);
-  waveView=new MusicWaveView(home,time->{pickWavePoint(time);});
-  addView(waveView,new LayoutParams(-1,px(58)));
-  auditionButton=addButton(this,"Прослушать здесь",Home.CARD,this::playAudition);
-  auditionLabel=label(this,"",14,Home.SUBTLE);
+  mediaPanel=new MontageMediaPanel(home,this::showProjects,()->home.pickMontage(false),()->move(-1),()->move(1),this::duplicateSegment,this::removeSelected);
+  projects=mediaPanel.projects;add=mediaPanel.add;
+  edit=new MontageClipPanel(home);
+  audioPanel=new MontageAudioPanel(home,()->home.pickMontage(true),this::removeMusic,this::toggleMix,
+   ()->scanAccents(true),()->scanAccents(false),()->scanAccents(false,true),()->shiftBeatGrid(-20),()->shiftBeatGrid(20),
+   this::clearBeatGrid,this::pickWavePoint,this::playAudition,this::addAccent,this::removeAccent);
+  musicShift=audioPanel.shift;musicShiftClock=audioPanel.shiftClock;
+  accentStatus=audioPanel.status;accentProgress=audioPanel.progress;accentScan=audioPanel.accentScan;
+  waveScan=audioPanel.waveScan;beatScan=audioPanel.beatScan;beatInfo=audioPanel.beatInfo;beatTools=audioPanel.beatTools;
+  waveView=audioPanel.wave;auditionButton=audioPanel.audition;auditionLabel=audioPanel.auditionLabel;
+  accentScroll=audioPanel.accentScroll;accentStrip=audioPanel.accentStrip;accentAdd=audioPanel.accentAdd;accentRemove=audioPanel.accentRemove;
+  mixMode=audioPanel.mixMode;musicStatus=audioPanel.musicStatus;musicVolume=audioPanel.musicVolume;mixLevels=audioPanel.mixLevels;
   audition=new MusicAudition(home,body->{
    auditionLabel.setText(body);auditionButton.setText(auditionActive()?"Остановить прослушивание":"Прослушать здесь");
   });
-  accentScroll=new HorizontalScrollView(home);
-  accentStrip=new LinearLayout(home);accentScroll.addView(accentStrip);addView(accentScroll);
-  LinearLayout accentActions=new LinearLayout(home);
-  accentAdd=Home.button(home,"+ Метка у указателя",Home.CARD,this::addAccent);
-  accentRemove=Home.button(home,"Убрать метку",Home.CARD,this::removeAccent);
-  LayoutParams a=new LayoutParams(0,-2,1);a.setMarginEnd(px(6));
-  accentActions.addView(accentAdd,a);accentActions.addView(accentRemove,new LayoutParams(0,-2,1));addView(accentActions);
-
-  sourcePlayer=new LinearLayout(home);sourcePlayer.setOrientation(VERTICAL);addView(sourcePlayer);
-  previewClock=label(this,"",13,Home.SUBTLE);previewClock.setVisibility(GONE);
-  edit=new LinearLayout(home);edit.setOrientation(VERTICAL);addView(edit);
-  label(this,"Экспорт и звук",17,Color.WHITE).setAccessibilityHeading(true);
-  aspect=choice(this,"Формат",new String[]{"Как у первого клипа","Вертикальный 9:16","Горизонтальный 16:9","Квадрат 1:1"});
-  quality=choice(this,"Разрешение",new String[]{"До 1080p","До 720p"});
-  exportBitrate=addButton(this,"Видеобитрейт · Авто",Home.CARD,()->pickExportTuning(false));
-  exportFps=addButton(this,"Частота кадров · Авто",Home.CARD,()->pickExportTuning(true));
-  exportEstimate=label(this,"",14,Home.SUBTLE);
-  framing=choice(this,"Заполнение",new String[]{"Весь кадр · с полями","Заполнить · обрезка по центру"});
-  TextView reason=label(this,"Заполнение доступно для форматов 9:16, 16:9 и 1:1.",13,Home.SUBTLE);
-  framing.setEnabled(false);framing.setAlpha(.62f);
-  watch(aspect,i->{framing.setEnabled(i!=0);framing.setAlpha(i!=0?1f:.62f);reason.setVisibility(i==0?VISIBLE:GONE);persist();});
-  transition=choice(this,"Переход между клипами",new String[]{"Обычная склейка","Затемнение между клипами"});
-  row(this,"Выбрать музыку",()->home.pickMontage(true),"Убрать музыку",()->{
-   if(music!=null){checkpoint();resetAccents();music=null;musicDelay=0;updateMusic();rebuildEdit();persist();}
+  musicShift.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+   @Override public void onStartTrackingTouch(SeekBar bar){shiftingMusic=true;}
+   @Override public void onStopTrackingTouch(SeekBar bar){shiftingMusic=false;if(musicShift.wasCanceled()){refreshShift(projectLength());timeline.music(music!=null,musicDelay,projectLength());}else shiftMusic(bar.getProgress());}
+   @Override public void onProgressChanged(SeekBar bar,int progress,boolean user){
+    if(user&&shiftingMusic){musicShiftClock.setText("Музыка с "+MontagePolicy.clock(progress));timeline.music(true,progress,projectLength());}
+    else if(user)shiftMusic(progress);
+   }
   });
-  mixMode=addButton(this,"Смешать музыку со звуком клипов",Home.CARD,()->{
-   if(music==null||importing||home.film.busy)return;
-   checkpoint();mixOriginal=!mixOriginal;updateMusic();rebuildEdit();refresh();persist();
-  });
-  musicVolume=new LinearLayout(home);musicVolume.setOrientation(VERTICAL);addView(musicVolume);
-  musicStatus=label(this,"",14,Home.SUBTLE);
-  mixLevels=label(this,"",14,Home.SUBTLE);
-  export=addButton(this,"Сохранить видео в MP4",Home.MAIN_ACTION,()->export(false));
-  fastExport=addButton(this,"Обрезать MP4 без перекодирования",Home.CARD,()->export(true));
-  notice=label(this,"",14,0xffffd6aa);notice.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
-  watch(quality,i->{refreshExportTuning(projectLength());persist();});watch(framing,i->persist());watch(transition,i->persist());
+  titlesPanel=new MontageTitlesPanel(home,this::editTitle);
+  exportPanel=new MontageExportPanel(home,this,()->pickExportTuning(false),()->pickExportTuning(true),()->export(false),()->export(true));
+  aspect=exportPanel.aspect;quality=exportPanel.quality;framing=exportPanel.framing;transition=exportPanel.transition;
+  exportBitrate=exportPanel.bitrate;exportFps=exportPanel.fps;exportEstimate=exportPanel.estimate;
+  export=exportPanel.save;fastExport=exportPanel.fast;
+  panes=new View[]{mediaPanel,edit,audioPanel,titlesPanel,exportPanel};
+  for(View pane:panes)addView(pane,new LayoutParams(-1,-2));
+  dock=new MontageUi.Dock(home,n->tab(n,true));
+  watch(aspect,i->{showFraming(i);persist();checkFast();});
+  watch(quality,i->{refreshExportTuning(projectLength());persist();checkFast();});
+  watch(framing,i->persist());watch(transition,i->persist());
+  showFraming(0);
   loadDraft();
-  updateMusic();rebuildEdit();refresh();
+  updateMusic();rebuildEdit();refresh();header.saved(unsaved,durableReady);tab(0,false);
+ }
+ MontageUi.Dock dock(){return dock;}
+ private void tab(int next,boolean jump){
+  activeTab=Math.max(0,Math.min(panes.length-1,next));
+  for(int n=0;n<panes.length;n++)panes[n].setVisibility(n==activeTab?VISIBLE:GONE);
+  dock.mark(activeTab);
+  if(activeTab!=4)invalidateFast();else checkFast();
+  if(jump){
+   View target=panes[activeTab];
+   post(()->target.requestRectangleOnScreen(new android.graphics.Rect(0,0,target.getWidth(),Math.min(target.getHeight(),px(170))),false));
+  }
+ }
+ private void showFraming(int i){
+  framing.setEnabled(i!=0);framing.setAlpha(i!=0?1f:.62f);exportPanel.framingReason.setVisibility(i==0?VISIBLE:GONE);
+ }
+ private void openSelectedSource(){
+  if(validSelection()&&available(clips.get(selected))&&!importing&&!home.film.busy)preview(clips.get(selected));
+ }
+ private void removeSelected(){
+  if(!validSelection()||importing||home.film.busy)return;
+  checkpoint();clips.remove(selected);select(Math.min(selected,clips.size()-1));persist();
+ }
+ private void removeMusic(){
+  if(music==null||importing||home.film.busy)return;
+  checkpoint();resetAccents();music=null;musicDelay=0;updateMusic();rebuildEdit();refresh();persist();
+ }
+ private void toggleMix(){
+  if(music==null||importing||home.film.busy)return;
+  checkpoint();mixOriginal=!mixOriginal;updateMusic();rebuildEdit();refresh();persist();
  }
  int slots(){return CAP-clips.size();}
  boolean full(){return slots()==0;}
  boolean loading(){return importing;}
- void message(String text){notice.setText(text);if(!text.isEmpty())notice.post(()->{if(notice.isShown())notice.requestRectangleOnScreen(new android.graphics.Rect(0,0,notice.getWidth(),notice.getHeight()));});}
+ void message(String text){notice.setText(text);notice.setVisibility(text.isEmpty()?GONE:VISIBLE);if(!text.isEmpty())notice.post(()->{if(notice.isShown())notice.requestRectangleOnScreen(new android.graphics.Rect(0,0,notice.getWidth(),notice.getHeight()));});}
  String durationText(long ms){return MontagePolicy.seconds(ms)+" с";}
  void cancelImport(){cancelAccents();++fileRequest;importing=false;releasePreview();message("");refresh();}
  void addFiles(List<Uri> uris,boolean soundtrack,int generation){
@@ -263,10 +267,11 @@ final class MontageProject extends LinearLayout {
   refreshExportTuning(valid?total:0);
   export.setEnabled(valid&&missing==0&&!missingMusic&&!importing&&total<=600_000);
   previewProject.setEnabled(export.isEnabled());
-  fastExport.setVisibility(clips.size()==1?VISIBLE:GONE);
-  fastExport.setEnabled(export.isEnabled());
-  titleButton.setEnabled(!importing&&(!titles.isEmpty()||valid&&total>=MontagePolicy.MIN_MS&&total<=MontagePolicy.MAX_MS));
-  titleButton.setText(titles.isEmpty()?"Титры на шкале":"Титры на шкале · "+titles.size());
+  titlesPanel.show(titles,valid?total:0,importing||home.film.busy);
+  mediaPanel.selection(selected,clips.size(),importing||home.film.busy);
+  header.sourceReady(validSelection()&&available(clips.get(selected))&&!importing,playable!=null);
+  timeline.music(music!=null,TimelineDragPolicy.offset(valid?total:0,musicDelay),total);
+  checkFast();
   export.setAlpha(export.isEnabled()?1f:.55f);
   add.setEnabled(!full()&&!importing);add.setAlpha(add.isEnabled()?1f:.60f);
   refreshAccents(valid?total:0);
@@ -283,7 +288,7 @@ final class MontageProject extends LinearLayout {
    String when=known?MontagePolicy.clock(position):"—";
    if(len==0)known=false;else position+=len;
    boolean present=available(seg);
-   Button card=Home.button(home,"Клип "+(i+1)+" · "+when+"\n"+(!present?"Файл недоступен":len==0?"Проверь время":durationText(len)+(seg.rate==100?"":" · "+ClipRatePolicy.labels()[ClipRatePolicy.index(seg.rate)])),i==selected?Home.MAIN_ACTION:Home.CARD,
+   Button card=MontageUi.button(home,"Клип "+(i+1)+" · "+when+"\n"+(!present?"Файл недоступен":len==0?"Проверь время":durationText(len)+(seg.rate==100?"":" · "+ClipRatePolicy.labels()[ClipRatePolicy.index(seg.rate)])),i==selected,
     ()->select(i));
    card.setSelected(i==selected);
    card.setTag(seg.uri);
@@ -342,7 +347,7 @@ final class MontageProject extends LinearLayout {
  private static TimelineDragPolicy.Range trimRange(Segment clip){
   try{return new TimelineDragPolicy.Range(clip.begin(),clip.end());}catch(IllegalArgumentException ex){return null;}
  }
- private void installTrim(Segment clip,LinearLayout times){
+ void installTrim(Segment clip,LinearLayout times){
   TextView info=label(edit,"Потяни бирюзовые границы. Верхняя ручка — начало, нижняя — конец.",14,Home.SUBTLE);
   EditText[] number=new EditText[2];
   ClipTrimBar bar=new ClipTrimBar(home,clip.duration,clip.rate,new ClipTrimBar.Changes(){
@@ -361,7 +366,7 @@ final class MontageProject extends LinearLayout {
     long now=android.os.SystemClock.uptimeMillis();if(now-lastMove>=100){lastMove=now;at(time);}
    }
    @Override public void finish(TimelineDragPolicy.Range draft,long frame){
-    info.setText(MontagePolicy.clock(draft.from())+" → "+MontagePolicy.clock(draft.to()));
+    info.setText(MontagePolicy.clock(draft.from())+" – "+MontagePolicy.clock(draft.to()));
     if(!validSelection()||clips.get(selected)!=clip||importing||home.film.busy||draft.equals(trimRange(clip))){at(previousPlay);return;}
     checkpoint();clip.from=MontagePolicy.seconds(draft.from());clip.to=MontagePolicy.seconds(draft.to());
     synchronizingTrimFields=true;
@@ -376,53 +381,42 @@ final class MontageProject extends LinearLayout {
    Button zoom=addButton(edit,"Масштаб: весь клип",Home.CARD,()->{});
    zoom.setOnClickListener(v->{mode[0]=(mode[0]+1)%3;bar.zoom(mode[0]);zoom.setText(mode[0]==0?"Масштаб: весь клип":mode[0]==1?"Масштаб: начало":"Масштаб: конец");});
   }
+  if(home.getResources().getConfiguration().fontScale>=1.35f)times.setOrientation(VERTICAL);
   number[0]=rowField(times,"Начало, с",clip.from,v->{clip.from=v;bar.range(trimRange(clip));refreshPreviewBounds();});
   number[1]=rowField(times,"Конец, с",clip.to,v->{clip.to=v;bar.range(trimRange(clip));refreshPreviewBounds();});
   edit.addView(times);
  }
  void rebuildEdit(){
-  releasePreview();edit.removeAllViews();
-  if(selected<0||selected>=clips.size())return;
-  Segment seg=clips.get(selected);
-  label(edit,"Клип "+(selected+1)+" · "+durationText(seg.duration)+" · "+seg.width+"×"+seg.height,18,Color.WHITE).setAccessibilityHeading(true);
-  LinearLayout times=new LinearLayout(home);
-  installTrim(seg,times);
-  Spinner rate=choice(edit,"Скорость клипа",ClipRatePolicy.labels());
-  rate.setSelection(ClipRatePolicy.index(seg.rate));
-  watch(rate,i->{
-   if(restoring||importing||!validSelection()||clips.get(selected)!=seg)return;
-   int value=ClipRatePolicy.at(i);if(value==seg.rate)return;
-   long length;
-   try{length=seg.end()-seg.begin();}catch(IllegalArgumentException ex){length=-1;}
-   if(!ClipRatePolicy.valid(length,value)){
-    rate.setSelection(ClipRatePolicy.index(seg.rate));message("Сначала обрежь клип. Длительность после смены скорости должна быть от 0,35 с до 10 минут.");return;
-   }
-   long next=projectLength()-seg.timelineLength()+ClipRatePolicy.duration(length,value);
-   if(next>MontagePolicy.MAX_MS){
-    rate.setSelection(ClipRatePolicy.index(seg.rate));message("С этой скоростью проект выйдет за 10 минут. Сначала сократи клипы.");return;
-   }
-   checkpoint();seg.rate=value;rebuildEdit();refresh();persist();
-  });
-  if(available(seg))addButton(edit,"Предпросмотр клипа",Home.MAIN_ACTION,()->preview(seg));
-  else label(edit,"Источник недоступен. Черновик сохранён. Можно добавить файл заново и убрать недоступный фрагмент только из проекта.",14,Home.SUBTLE);
-  row(edit,"Начало здесь",()->applyMark(true),"Конец здесь",()->applyMark(false));
-  addButton(edit,"Разделить у указателя",Home.CARD,this::split);
-  if(beatGrid!=null)addButton(edit,"Разделить по ближайшему удару",Home.CARD,this::splitOnBeat);
-  addButton(edit,"Дублировать фрагмент",Home.CARD,this::duplicateSegment);
-  addButton(edit,"Кадр и зум"+(seg.reframes.isEmpty()?"":" · "+seg.reframes.size()),Home.CARD,()->showReframe(seg));
-  Spinner rotate=choice(edit,"Поворот",new String[]{"Без поворота","90° вправо","180°","90° влево"});
-  rotate.setSelection(seg.turn);watch(rotate,i->{if(validSelection()&&clips.get(selected)==seg&&i!=seg.turn){checkpoint();seg.turn=i;persist();}});
-  Spinner tint=choice(edit,"Цвет",new String[]{"Без изменений","Слегка светлее","Слегка контрастнее"});
-  tint.setSelection(seg.color);watch(tint,i->{if(validSelection()&&clips.get(selected)==seg&&i!=seg.color){checkpoint();seg.color=i;persist();}});
-  CheckBox muted=new CheckBox(home);muted.setText(seg.audio?"Убрать звук этого клипа":"В клипе нет звука");
-  muted.setChecked(seg.mute);muted.setEnabled(seg.audio);muted.setMinHeight(px(48));edit.addView(muted);
-  muted.setOnCheckedChangeListener((w,set)->{checkpoint();seg.mute=set;persist();rebuildEdit();refresh();});
-  if(seg.audio&&!seg.mute&&(music==null||mixOriginal))
-   volume(edit,"Громкость клипа",seg.gain,i->{checkpoint();seg.gain=i;refreshMixLevels();persist();});
-  row(edit,"← Раньше",()->move(-1),"Позже →",()->move(1));
-  addButton(edit,"Убрать только из проекта",Home.CARD,()->{
-   checkpoint();clips.remove(selected);select(Math.min(selected,clips.size()-1));persist();
-  });
+  releasePreview();
+  Segment seg=validSelection()?clips.get(selected):null;
+  edit.show(this,seg,selected,beatGrid!=null,seg!=null&&seg.audio&&!seg.mute&&(music==null||mixOriginal));
+  header.sourceReady(seg!=null&&available(seg),false);
+ }
+ void changeRate(Segment seg,Spinner rate,int index){
+  if(restoring||importing||home.film.busy||!validSelection()||clips.get(selected)!=seg)return;
+  int value=ClipRatePolicy.at(index);if(value==seg.rate)return;
+  long length;
+  try{length=seg.end()-seg.begin();}catch(IllegalArgumentException ex){length=-1;}
+  if(!ClipRatePolicy.valid(length,value)){
+   rate.setSelection(ClipRatePolicy.index(seg.rate));message("Сначала обрежь клип. Длительность после смены скорости должна быть от 0,35 с до 10 минут.");return;
+  }
+  long next=projectLength()-seg.timelineLength()+ClipRatePolicy.duration(length,value);
+  if(next>MontagePolicy.MAX_MS){
+   rate.setSelection(ClipRatePolicy.index(seg.rate));message("С этой скоростью проект выйдет за 10 минут. Сначала сократи клипы.");return;
+  }
+  checkpoint();seg.rate=value;rebuildEdit();refresh();persist();
+ }
+ void changeLook(Segment seg,boolean rotation,int value){
+  if(restoring||importing||home.film.busy||!validSelection()||clips.get(selected)!=seg||value==(rotation?seg.turn:seg.color))return;
+  checkpoint();if(rotation)seg.turn=value;else seg.color=value;persist();checkFast();
+ }
+ void changeMute(Segment seg,boolean value){
+  if(restoring||importing||home.film.busy||!validSelection()||clips.get(selected)!=seg||seg.mute==value)return;
+  checkpoint();seg.mute=value;persist();rebuildEdit();refresh();
+ }
+ void changeClipGain(Segment seg,int value){
+  if(restoring||importing||home.film.busy||!validSelection()||clips.get(selected)!=seg||seg.gain==value)return;
+  checkpoint();seg.gain=value;refreshMixLevels();persist();checkFast();
  }
  void move(int delta){
   int next=selected+delta;
@@ -456,7 +450,7 @@ final class MontageProject extends LinearLayout {
   if(beatGrid==null||importing||accentCancel!=null||home.film.busy)return;
   checkpoint();beatGrid=null;rebuildEdit();refresh();persist();
  }
- private void splitOnBeat(){
+ void splitOnBeat(){
   if(beatGrid==null||!previewReady||!validSelection()||playable!=clips.get(selected)||home.film.busy||importing){
    message("Открой предпросмотр клипа и поставь указатель рядом с ударом.");return;
   }
@@ -494,7 +488,7 @@ final class MontageProject extends LinearLayout {
    displayedAccents=List.copyOf(shown);
    accentStrip.removeAllViews();
    for(long t:shown){
-    Button marker=Home.button(home,MontagePolicy.clock(t),Home.CARD,()->jumpAccent(t));
+    Button marker=MontageUi.button(home,MontagePolicy.clock(t),false,()->jumpAccent(t));
     marker.setTag(t);marker.setContentDescription("Метка проекта "+MontagePolicy.clock(t));
     LayoutParams lp=new LayoutParams(-2,-2);lp.setMarginEnd(px(6));accentStrip.addView(marker,lp);
    }
@@ -617,10 +611,53 @@ final class MontageProject extends LinearLayout {
    mixOriginal?"Музыка играет поверх оригинала. Её сдвиг не меняет звук клипов.":"Музыка заменяет звук клипов.");
   refreshAccents(projectLength());
   musicVolume.removeAllViews();musicVolume.setVisibility(VISIBLE);
-  if(music==null||mixOriginal)volume(musicVolume,"Общая громкость звука клипов",originalGain,i->{checkpoint();originalGain=i;refreshMixLevels();persist();});
+  if(music==null||mixOriginal)volume(musicVolume,"Общая громкость звука клипов",originalGain,i->{checkpoint();originalGain=i;refreshMixLevels();persist();checkFast();});
   if(music!=null)volume(musicVolume,"Громкость музыки",musicGain,i->{checkpoint();musicGain=i;refreshMixLevels();persist();});
   refreshMixLevels();
  }
+ private void invalidateFast(){
+  fastTicket++;checkedFast=null;fastCompatible=false;
+  exportPanel.fastState(false,false);
+ }
+ private FastProbe fastRequest(){
+  if(activeTab!=4||!"montage".equals(home.activePanel)||clips.size()!=1||!export.isEnabled()||home.film.busy)return null;
+  Segment s=clips.get(0);
+  try{
+   var box=MontagePolicy.plan(1000,s.width,s.height,"0","1",aspect.getSelectedItemPosition(),s.turn,false,outputLimit(),false);
+   if(!FastTrimPolicy.plain(aspect.getSelectedItemPosition()==MontagePolicy.FIT_SOURCE,box.width()==s.width&&box.height()==s.height,
+      s.rate,s.turn,s.color,s.mute,s.gain,originalGain,music!=null||!titles.isEmpty()||!s.reframes.isEmpty(),bitrateLevel!=0||fpsChoice!=0))
+    return null;
+   long start=s.begin(),end=s.end();
+   return start==0&&end==s.duration?null:new FastProbe(s.uri,start,end,outputLimit());
+  }catch(IllegalArgumentException ex){return null;}
+ }
+ private void checkFast(){
+  FastProbe probe=fastRequest();
+  if(probe==null){exportPanel.fastState(false,false);return;}
+  if(probe.equals(checkedFast)){exportPanel.fastState(fastCompatible,false);return;}
+  exportPanel.fastState(false,true);
+  // One metadata extraction at a time; a changed trim is checked after the current read.
+  if(pendingFast!=null)return;
+  pendingFast=probe;
+  int ticket=fastTicket;
+  new Thread(()->{
+   boolean compatible=false;
+   try{
+    Film.Meta meta=new Film.Meta(home.getApplicationContext(),probe.uri());
+    FastTrim.inspect(home.getApplicationContext(),probe.uri(),meta,probe.start(),probe.end());
+    compatible=true;
+   }catch(Exception|OutOfMemoryError ignored){}
+   boolean result=compatible;
+   home.runOnUiThread(()->{
+    if(!probe.equals(pendingFast))return;
+    pendingFast=null;
+    if(home.isDestroyed()||home.isFinishing())return;
+    if(fastTicket==ticket&&probe.equals(fastRequest())){checkedFast=probe;fastCompatible=result;}
+    checkFast();
+   });
+  },"andrik-fast-trim-check").start();
+ }
+ void leaveMontage(){flushPending();invalidateFast();releasePreview();}
  private int outputLimit(){return quality.getSelectedItemPosition()==1?720:1080;}
  private String rateLabel(int level){
   if(level==0)return "Авто";
@@ -651,6 +688,7 @@ final class MontageProject extends LinearLayout {
    }).setNegativeButton("Отмена",null).show();
  }
  private void export(boolean fast){
+  if(fast&&(!fastCompatible||checkedFast==null||!checkedFast.equals(fastRequest()))){checkFast();return;}
   if(home.film.busy||home.reading||home.modelBusy()){message("Сначала заверши обработку.");return;}
   if(clips.stream().anyMatch(s->!available(s))||music!=null&&!available(music)){
    message("В проекте есть недоступные файлы.");return;
@@ -685,7 +723,7 @@ final class MontageProject extends LinearLayout {
   rebuildEdit();refresh();persist();
  }
  private boolean validSelection(){return selected>=0&&selected<clips.size();}
- private void split(){splitAt(playhead,"Клип разделён. Исходник не изменён.");}
+ void split(){splitAt(playhead,"Клип разделён. Исходник не изменён.");}
  private void splitAt(long pointer,String success){
   if(!validSelection()||importing)return;
   if(full()){message("В проекте уже 12 клипов. Убери один, чтобы разделить другой.");return;}
@@ -696,7 +734,7 @@ final class MontageProject extends LinearLayout {
    select(selected+1);persist();message(success);
   }catch(IllegalArgumentException ex){message("Сначала исправь границы клипа.");}
  }
- private void applyMark(boolean start){
+ void applyMark(boolean start){
   if(!validSelection()||!previewReady){message("Открой предпросмотр и передвинь указатель.");return;}
   Segment s=clips.get(selected);
   try{
@@ -733,6 +771,7 @@ final class MontageProject extends LinearLayout {
   if(video!=null){video.stopPlayback();video=null;}sourceMediaPlayer=null;
   sourcePlayer.removeAllViews();playable=null;sourceSeek=null;playToggle=null;
   previewClock.setVisibility(GONE);
+  header.sourceReady(validSelection()&&available(clips.get(selected)),false);
  }
  void closeProjectPreview(){
   ProjectPreview opened=wholePreview;wholePreview=null;
@@ -758,8 +797,8 @@ final class MontageProject extends LinearLayout {
   releasePreview();playable=seg;
   final long begin,end;
   try{begin=seg.begin();end=seg.end();}catch(IllegalArgumentException ex){message("Сначала исправь границы клипа.");return;}
-  VideoView chosen=new VideoView(home);video=chosen;
-  LayoutParams lp=new LayoutParams(-1,px(210));sourcePlayer.addView(chosen,lp);
+  VideoView chosen=new VideoView(home);video=chosen;header.sourceReady(true,true);
+  LayoutParams lp=new LayoutParams(-1,px(190));sourcePlayer.addView(chosen,lp);
   sourceSeek=new SeekBar(home);sourceSeek.setContentDescription("Позиция в выбранном клипе");
   sourceSeek.setMinimumHeight(px(48));sourceSeek.setMax((int)(end-begin));sourcePlayer.addView(sourceSeek);
   playToggle=addButton(sourcePlayer,"Воспроизвести",Home.CARD,()->{
@@ -890,21 +929,29 @@ final class MontageProject extends LinearLayout {
    durableReady=false;
    if(library!=null){
     projectHeading();
-    notice.setText("Этот черновик не открылся. Открой другой через «Мои проекты». Этот не будет перезаписан.");
+    message("Этот черновик не открылся. Открой другой через «Мои проекты». Этот не будет перезаписан.");
    }else{
     projectName.setText("Черновики недоступны");
     try{String original=prefs.getString("project",null);if(original!=null)restore(MontageDraft.decode(original));}catch(Exception ignored){}
-    notice.setText("Не удалось открыть хранилище проектов. Существующие данные не перезаписаны; новые правки не сохраняются.");
+    message("Не удалось открыть хранилище проектов. Существующие данные не перезаписаны; новые правки не сохраняются.");
    }
   }
  }
  private void projectHeading(){
-  projectName.setText(library.active().name());
+  projectName.setText(library.active().name());header.saved(unsaved,durableReady);
  }
  private void persist(){
   if(restoring||export==null||!durableReady||library==null)return;
-  try{library.save(save());}
-  catch(Exception ignored){notice.setText("Не удалось сохранить черновик. Не закрывай проект, пока не освободишь место.");}
+  unsaved=true;header.saved(true,true);
+  timer.removeCallbacks(saveLater);
+  try{library.save(save());timer.postDelayed(saveLater,650);}
+  catch(Exception ignored){message("Не удалось сохранить черновик. Освободи место и повтори правку.");}
+ }
+ void flushPending(){
+  timer.removeCallbacks(saveLater);
+  if(!unsaved||restoring||!durableReady||library==null)return;
+  try{library.flush(save());unsaved=false;header.saved(false,true);}
+  catch(Exception ignored){header.saved(true,true);message("Не удалось сохранить черновик. Освободи место и повтори правку.");}
  }
  private boolean projectIdle(){
   if(home.film.busy||importing){message("Сначала дождись завершения импорта или экспорта.");return false;}
@@ -912,7 +959,7 @@ final class MontageProject extends LinearLayout {
  }
  private void activatedProject()throws Exception{
   // Fail closed until the newly active project has been loaded successfully.
-  durableReady=false;
+  durableReady=false;unsaved=false;timer.removeCallbacks(saveLater);invalidateFast();
   Bundle state=library.read(library.active().id());
   if(state==null)state=new Bundle();
   refreshGrants();
@@ -933,7 +980,7 @@ final class MontageProject extends LinearLayout {
  private boolean canEditReframe(Segment seg){
   return validSelection()&&clips.get(selected)==seg&&!importing&&!home.film.busy&&!home.isFinishing();
  }
- private void showReframe(Segment seg){
+ void showReframe(Segment seg){
   if(!canEditReframe(seg))return;
   long begin,end;
   try{begin=seg.begin();end=seg.end();}catch(IllegalArgumentException ex){message("Сначала исправь границы клипа.");return;}
@@ -1014,24 +1061,6 @@ final class MontageProject extends LinearLayout {
    }catch(IllegalArgumentException ex){status.setText(ex.getMessage()==null?"Проверь время и положение кадра.":ex.getMessage());}
   });
  }
- private void showTitles(){
-  if(importing||home.film.busy||home.isFinishing())return;
-  long total=projectLength();
-  LinearLayout box=new LinearLayout(home);box.setOrientation(VERTICAL);box.setPadding(px(16),px(6),px(16),px(8));
-  label(box,"Время считается от начала проекта с учётом обрезки и скорости. Титры не накладываются друг на друга.",14,Home.SUBTLE);
-  ScrollView scroll=new ScrollView(home);scroll.addView(box);
-  AlertDialog d=new AlertDialog.Builder(home).setTitle("Титры на шкале").setView(scroll).setNegativeButton("Закрыть",null).create();
-  for(TitleTrackPolicy.Cue title:titles){
-   String first=title.text().split("\n",2)[0];
-   addButton(box,MontagePolicy.clock(title.from())+" → "+MontagePolicy.clock(title.to())+
-    (title.to()>total?" · вне видео":"")+"\n"+first,Home.CARD,()->{d.dismiss();editTitle(title);});
-  }
-  long begin=TitleTrackPolicy.suggestion(titles,total,MontagePolicy.MIN_MS);
-  if(titles.size()<TitleTrackPolicy.CAP&&begin>=0&&total<=MontagePolicy.MAX_MS)
-   addButton(box,"+ Добавить титр",Home.MAIN_ACTION,()->{d.dismiss();editTitle(null);});
-  else if(begin<0)label(box,"Нет свободного интервала от 0,35 с. Измени или убери один титр.",14,Home.SUBTLE);
-  d.show();
- }
  private EditText titleNumber(LinearLayout box,String description,long millis){
   TextView lab=label(box,description,14,Home.SUBTLE);
   EditText e=new EditText(home);e.setId(View.generateViewId());lab.setLabelFor(e.getId());
@@ -1057,10 +1086,10 @@ final class MontageProject extends LinearLayout {
   place.setSelection(original==null?0:original.position());
   TextView status=label(box,"",14,0xffffd6aa);
   AlertDialog.Builder builder=new AlertDialog.Builder(home).setTitle(original==null?"Новый титр":"Редактировать титр").setView(scroll)
-    .setNegativeButton("Назад",(d,w)->showTitles()).setPositiveButton("Сохранить",null);
+    .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null);
   if(original!=null)builder.setNeutralButton("Убрать",(d,w)->{
    if(importing||home.film.busy)return;
-   checkpoint();titles=TitleTrackPolicy.edit(titles,original,null);refresh();persist();showTitles();
+   checkpoint();titles=TitleTrackPolicy.edit(titles,original,null);refresh();persist();
   });
   AlertDialog dialog=builder.create();dialog.show();
   dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
@@ -1070,12 +1099,13 @@ final class MontageProject extends LinearLayout {
        MontagePolicy.milliseconds(to.getText().toString()),place.getSelectedItemPosition(),projectLength());
     List<TitleTrackPolicy.Cue> changed=TitleTrackPolicy.edit(titles,original,next);
     if(!changed.equals(titles)){checkpoint();titles=changed;refresh();persist();}
-    dialog.dismiss();showTitles();
+    dialog.dismiss();
    }catch(IllegalArgumentException bad){status.setText(bad.getMessage()==null?"Проверь время показа и текст титра.":bad.getMessage());}
   });
  }
  private void showProjects(){
   if(!projectIdle())return;
+  flushPending();
   AlertDialog d=new AlertDialog.Builder(home).setTitle("Мои проекты")
    .setPositiveButton("Новый проект",(dialog,w)->editName(null,0))
    .setNegativeButton("Закрыть",null).create();
@@ -1086,7 +1116,7 @@ final class MontageProject extends LinearLayout {
   for(var entry:library.entries()){
    boolean current=entry.id().equals(active);
    LinearLayout row=new LinearLayout(home);
-   Button name=Home.button(home,(current?"✓  ":"")+entry.name(),current?Home.MAIN_ACTION:Home.CARD,()->{
+   Button name=MontageUi.button(home,(current?"Открыт: ":"")+entry.name(),current,()->{
     if(!projectIdle())return;
     if(current){d.dismiss();return;}
     try{if(durableReady)library.flush(save());library.open(entry.id());activatedProject();d.dismiss();}
@@ -1094,7 +1124,7 @@ final class MontageProject extends LinearLayout {
    });
    name.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
    LayoutParams nameSize=new LayoutParams(0,-2,1);nameSize.setMarginEnd(px(6));row.addView(name,nameSize);
-   Button manage=Home.button(home,"⋯",Home.CARD,()->{d.dismiss();projectOptions(entry);});
+   Button manage=MontageUi.button(home,"",false,()->{d.dismiss();projectOptions(entry);});MontageUi.icon(manage,MontageUi.Icon.MENU,true);
    manage.setContentDescription("Действия с проектом "+entry.name());row.addView(manage,new LayoutParams(px(52),-2));
    LayoutParams lp=new LayoutParams(-1,-2);lp.bottomMargin=px(6);box.addView(row,lp);
   }
@@ -1207,25 +1237,21 @@ final class MontageProject extends LinearLayout {
  }
  private int px(int dp){return Home.px(home,dp);}
  private TextView label(LinearLayout parent,String text,int sp,int color){
-  TextView v=new TextView(home);v.setText(text);v.setTextSize(sp>=17?17:sp>=15?15:14);if(sp>=17)v.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);v.setTextColor(color);v.setPadding(0,px(8),0,px(4));parent.addView(v);return v;
+  return MontageUi.label(parent,text,sp>=17?sp:14,color==Home.SUBTLE?MontageUi.SUB:color==Home.ACCENT?MontageUi.TEAL:color);
  }
  private Button addButton(LinearLayout parent,String text,int color,Runnable r){
-  Button b=Home.button(home,text,color,r);
-  LayoutParams p=new LayoutParams(-1,-2);p.setMargins(0,px(4),0,px(4));parent.addView(b,p);return b;
+  return MontageUi.add(parent,text,color==Home.MAIN_ACTION,r);
  }
- private void row(LinearLayout parent,String a,Runnable ra,String b,Runnable rb){
-  LinearLayout pair=new LinearLayout(home);
-  LayoutParams left=new LayoutParams(0,-2,1);left.setMarginEnd(px(6));
-  pair.addView(Home.button(home,a,Home.CARD,ra),left);pair.addView(Home.button(home,b,Home.CARD,rb),new LayoutParams(0,-2,1));
-  parent.addView(pair);
+ void row(LinearLayout parent,String a,Runnable ra,String b,Runnable rb){
+  MontageUi.pair(parent,MontageUi.button(home,a,false,ra),MontageUi.button(home,b,false,rb));
  }
  private EditText rowField(LinearLayout parent,String name,String value,java.util.function.Consumer<String> onChange){
-  LinearLayout col=new LinearLayout(home);col.setOrientation(VERTICAL);parent.addView(col,new LayoutParams(0,-2,1));
+  LinearLayout col=new LinearLayout(home);col.setOrientation(VERTICAL);parent.addView(col,parent.getOrientation()==VERTICAL?new LayoutParams(-1,-2):new LayoutParams(0,-2,1));
   TextView lab=label(col,name,14,Home.SUBTLE);
   EditText e=new EditText(home);e.setId(View.generateViewId());lab.setLabelFor(e.getId());e.setTextColor(Color.WHITE);
   e.setSingleLine(true);e.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
   e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(13)});
-  e.setBackground(Home.bg(home,Home.CARD));e.setTextSize(15);e.setPadding(px(12),px(8),px(12),px(8));e.setMinHeight(px(48));
+  e.setBackground(MontageUi.bg(home,MontageUi.CARD));e.setTextSize(15);e.setPadding(px(12),px(8),px(12),px(8));e.setMinHeight(px(48));
   e.setText(value);col.addView(e,new LayoutParams(-1,-2));
   boolean[] marked={false};
   e.setOnFocusChangeListener((v,focus)->{if(!focus)marked[0]=false;});
@@ -1240,7 +1266,7 @@ final class MontageProject extends LinearLayout {
   });
   return e;
  }
- private void volume(LinearLayout parent,String name,int value,java.util.function.IntConsumer done){
+ void volume(LinearLayout parent,String name,int value,java.util.function.IntConsumer done){
   TextView info=label(parent,name+" · "+value+"%",14,Home.SUBTLE);
   SeekBar bar=new SeekBar(home);bar.setMinimumHeight(px(48));bar.setMax(100);bar.setProgress(value);
   bar.setContentDescription(name);parent.addView(bar,new LayoutParams(-1,-2));
@@ -1252,11 +1278,11 @@ final class MontageProject extends LinearLayout {
    private void commit(int current){if(saved!=current){done.accept(current);saved=current;}}
   });
  }
- private Spinner choice(LinearLayout parent,String name,String[] entries){
+ Spinner choice(LinearLayout parent,String name,String[] entries){
   TextView lab=label(parent,name,14,Home.SUBTLE);
   Spinner s=new Spinner(home,Spinner.MODE_DROPDOWN);s.setId(View.generateViewId());lab.setLabelFor(s.getId());s.setMinimumHeight(px(48));
-  s.setBackground(Home.tapBg(home,Home.CARD));
-  s.setPopupBackgroundDrawable(Home.bg(home,Home.PAGE));
+  s.setBackground(MontageUi.bg(home,MontageUi.CARD));
+  s.setPopupBackgroundDrawable(MontageUi.bg(home,MontageUi.PAGE));
   s.setAdapter(new ArrayAdapter<String>(home,android.R.layout.simple_spinner_item,entries){
    private TextView item(int position,boolean menu){
     TextView t=new TextView(home);t.setText(entries[position]);t.setTextColor(Color.WHITE);
@@ -1268,7 +1294,7 @@ final class MontageProject extends LinearLayout {
      arrow.setAutoMirrored(false);
      t.setCompoundDrawablesRelativeWithIntrinsicBounds(null,null,arrow,null);
      t.setCompoundDrawablePadding(px(6));
-    }else if(position==s.getSelectedItemPosition())t.setTextColor(Home.ACCENT);
+    }else if(position==s.getSelectedItemPosition())t.setTextColor(MontageUi.TEAL);
     return t;
    }
    public View getView(int p,View old,android.view.ViewGroup group){return item(p,false);}
@@ -1276,7 +1302,7 @@ final class MontageProject extends LinearLayout {
   });
   LayoutParams lp=new LayoutParams(-1,-2);lp.bottomMargin=px(6);parent.addView(s,lp);return s;
  }
- private void watch(Spinner s,java.util.function.IntConsumer listener){
+ void watch(Spinner s,java.util.function.IntConsumer listener){
   s.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
    public void onItemSelected(AdapterView<?> parent,View view,int pos,long id){listener.accept(pos);}
    public void onNothingSelected(AdapterView<?> parent){}
