@@ -1,0 +1,130 @@
+name: ANDRIK Radio - apply 1330 without interrupting broadcast
+on:
+  push:
+    branches: [radio/check-sync-agent-1670]
+    paths: [.github/workflows/r1670-sync-agent-apply.yml]
+permissions:
+  contents: read
+concurrency:
+  group: andrik-radio-production
+  cancel-in-progress: false
+jobs:
+  apply-sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Configure existing verified SSH connection
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do test -n "${!v}" || exit 1; done
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
+      - name: Verify live sync and refresh management agent only
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' <<'PY'
+          import fcntl, json, os, stat, subprocess, tempfile, time, urllib.request
+          from pathlib import Path
+          assert os.geteuid()==0
+          RADIO='andrik-radio.service'
+          AGENT='andrik-radio-web-agent.service'
+          EXPECTED=Path('/usr/local/lib/andrik-radio-web-agent-r803.mjs')
+          TARGET=1330
+          def run(*args):
+              return subprocess.check_output(args, text=True, timeout=15).strip()
+          def prop(unit,p):
+              return run('systemctl','show',unit,'-p',p,'--value')
+          def status():
+              with urllib.request.urlopen('http://127.0.0.1:8080/status',timeout=5) as res:
+                  data=json.load(res)
+              m=data.get('runtimeMetricsR1160K',{})
+              phase=m.get('musicClipR1480',{})
+              assert data.get('publisherRunning') is True and data.get('transportHealthy') is True, 'Live transport not healthy'
+              assert isinstance(m.get('publisherPid'),int) and m['publisherPid']>0
+              return m['publisherPid'],phase
+          def atomic(path, content, mode, owner, group):
+              fd,tmp=tempfile.mkstemp(dir=path.parent,prefix='.clip-sync-')
+              try:
+                  with os.fdopen(fd,'wb') as f:
+                      os.fchown(f.fileno(),owner,group)
+                      os.fchmod(f.fileno(),mode)
+                      f.write(content)
+                      f.flush()
+                      os.fsync(f.fileno())
+                  os.replace(tmp,path)
+                  d=os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY)
+                  try: os.fsync(d)
+                  finally: os.close(d)
+              finally:
+                  if os.path.exists(tmp): os.unlink(tmp)
+          lock=os.open('/run/lock/andrik-radio-deploy.lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+          fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+          radio_pid=prop(RADIO,'MainPID')
+          agent_pid=prop(AGENT,'MainPID')
+          assert prop(RADIO,'ActiveState')=='active' and int(radio_pid)>0
+          assert prop(AGENT,'ActiveState')=='active' and int(agent_pid)>0
+          publisher,phase=status()
+          assert phase.get('supported') is True and phase.get('maxMs')==2000 and phase.get('advanceMs') in (830,TARGET), 'Sync baseline differs; nothing changed'
+          path=Path('/etc/andrik-radio/clip-sync-ms')
+          assert path.parent.is_dir() and not path.parent.is_symlink()
+          assert not path.is_symlink()
+          prior=None
+          meta=None
+          if path.exists():
+              meta=path.stat()
+              assert stat.S_ISREG(meta.st_mode) and meta.st_nlink==1 and meta.st_size<16
+              prior=path.read_bytes()
+              assert prior.strip() in (b'830',b'1330'), 'Another calibration was already saved'
+          mode=stat.S_IMODE(meta.st_mode) if meta else 0o644
+          owner=meta.st_uid if meta else 0
+          group=meta.st_gid if meta else 0
+          wanted=b'1330\n'
+          if prior!=wanted:
+              try:
+                  atomic(path,wanted,mode,owner,group)
+                  p,s=status()
+                  assert p==publisher and prop(RADIO,'MainPID')==radio_pid and s.get('advanceMs')==TARGET
+              except BaseException:
+                  if path.is_file() and not path.is_symlink() and path.read_bytes()==wanted:
+                      if prior is None: path.unlink()
+                      else: atomic(path,prior,mode,owner,group)
+                  raise
+          print('VERIFIED: live sync configured 1330, radio and publisher same PID',flush=True)
+          # Refresh only the web management agent, never the broadcast or encoder.
+          cmd=Path('/proc',agent_pid,'cmdline').read_bytes().split(b'\0')
+          assert os.fsencode(EXPECTED) in cmd, 'Unexpected web agent source; not restarting'
+          assert not EXPECTED.is_symlink() and EXPECTED.is_file()
+          src=EXPECTED.read_text()
+          assert "+R1639-CLIP-SYNC" in src and "clipSyncControlR1638:true" in src and "if(action==='clip-sync-r1638')" in src, 'Installed source lacks SYNC; not restarting'
+          node=os.fsdecode(cmd[0])
+          assert node in ('/usr/bin/node','/usr/local/bin/node','node')
+          run(node,'--check',str(EXPECTED))
+          for field in ('PartOf','BindsTo','Requires','Requisite','After','StopPropagatedFrom'):
+              if field!='After':
+                  assert AGENT not in prop(RADIO,field).split(), 'Radio is coupled to control agent; not restarting'
+          for field in ('PropagatesStopTo','RequiredBy','BoundBy','ConsistsOf'):
+              assert RADIO not in prop(AGENT,field).split(), 'Agent stop propagates to radio; not restarting'
+          for field in ('ExecStartPre','ExecStartPost','ExecStop','ExecStopPost'):
+              assert not prop(AGENT,field), 'Unexpected web-agent lifecycle hook; not restarting'
+          assert prop(AGENT,'MainPID')==agent_pid
+          p,s=status()
+          assert p==publisher and s.get('advanceMs')==TARGET and prop(RADIO,'MainPID')==radio_pid
+          run('systemctl','restart',AGENT)
+          new_pid=prop(AGENT,'MainPID')
+          assert new_pid!=agent_pid and int(new_pid)>0 and prop(AGENT,'ActiveState')=='active'
+          time.sleep(12)
+          p,s=status()
+          assert prop(AGENT,'MainPID')==new_pid and p==publisher and prop(RADIO,'MainPID')==radio_pid and s.get('advanceMs')==TARGET
+          print('VERIFIED: web agent reloaded; radio and publisher unchanged; live 1330; last clip',(s.get('lastApplied') or {}).get('advanceMs'),flush=True)
+          PY
