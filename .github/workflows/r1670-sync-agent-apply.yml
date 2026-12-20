@@ -77,7 +77,9 @@ jobs:
           publisher,phase=status()
           assert phase.get('supported') is True and phase.get('maxMs')==2000 and phase.get('advanceMs') in (830,TARGET), 'Sync baseline differs; nothing changed'
           path=Path('/etc/andrik-radio/clip-sync-ms')
-          assert path.parent.is_dir() and not path.parent.is_symlink()
+          assert not path.parent.is_symlink(), 'Unsafe sync directory symlink'
+          path.parent.mkdir(mode=0o755,exist_ok=True)
+          assert path.parent.is_dir() and not path.parent.is_symlink(), 'Invalid sync directory'
           assert not path.is_symlink()
           prior=None
           meta=None
