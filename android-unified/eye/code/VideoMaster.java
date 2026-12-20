@@ -14,6 +14,10 @@ import android.widget.*;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Locale;
+import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /** Technical tools for one video; project editing belongs to the Montage panel. */
 final class VideoMaster extends LinearLayout {
@@ -31,7 +35,17 @@ final class VideoMaster extends LinearLayout {
  final LinearLayout scanBox;
  TextView scanStatus;
  ProgressBar scanProgress;
- private record Cue(String label,long first,long last) {}
+ private record Cue(QcGuidance.Kind kind,long first,long last) {}
+ private record QcThumb(long ms,ImageView view){}
+ private final ArrayList<QcThumb> qcThumbs=new ArrayList<>();
+ private List<Cue> qcCues=List.of();
+ private Uri qcSource;
+ private Film.Meta qcMeta;
+ private LinearLayout qcRows;
+ private int qcPage;
+ private CancellationSignal qcLoading;
+ private final ThreadPoolExecutor qcWorker=new ThreadPoolExecutor(0,1,4,TimeUnit.SECONDS,
+  new ArrayBlockingQueue<>(1),r->new Thread(r,"eye-qc-thumbnails"),new ThreadPoolExecutor.DiscardOldestPolicy());
 
  VideoMaster(Home h){
   super(h);home=h;setOrientation(VERTICAL);
@@ -74,7 +88,7 @@ final class VideoMaster extends LinearLayout {
  }
  void open(Uri uri){
   if(uri==null||!"content".equals(uri.getScheme()))return;
-  releasePreview();cancelDiagnosis(false);scanBox.removeAllViews();scanStatus=null;scanProgress=null;
+  releasePreview();cancelDiagnosis(false);resetQcReport();scanBox.removeAllViews();scanStatus=null;scanProgress=null;
   int request=++generation;
   label.setText("Читаю исходник…");
   input=null;output=null;meta=null;refresh();
@@ -256,10 +270,11 @@ final class VideoMaster extends LinearLayout {
    });box.addView(swap);
   }
   AlertDialog d=new AlertDialog.Builder(home).setTitle(title).setView(box).setNegativeButton("Закрыть",null).create();
-  d.setOnDismissListener(dialog->{h.removeCallbacks(update);prepared[0]=null;player.stopPlayback();if(playback==d)playback=null;});
+  d.setOnDismissListener(dialog->{h.removeCallbacks(update);prepared[0]=null;player.stopPlayback();if(playback==d){playback=null;resumeQcThumbs();}});
   playback=d;d.show();player.setVideoURI(before);h.post(update);
  }
  void cancelDiagnosis(boolean notify){
+  pauseQcThumbs();
   if(checking==null||checking.isCanceled())return;
   checking.cancel();
   if(notify&&scanStatus!=null)scanStatus.setText("Останавливаю проверку…");
@@ -286,10 +301,11 @@ final class VideoMaster extends LinearLayout {
  }
  private void checkCue(Uri original,Film.Meta data,Cue cue){
   if(!original.equals(input))return;
+  pauseQcThumbs();
   long at=Math.min(cue.first(),Math.max(0,data.ms-60));
   long from=Math.max(0,at-1500);
   long until=Math.min(data.ms,Math.max(at+4000,cue.last()+1200));
-  play(cue.label()+" · "+clock(cue.first()),original,null,from,until,0,at,true);
+  play(cue.kind().label+" · "+clock(cue.first()),original,null,from,until,0,at,true);
  }
  private void viewReport(Uri original,Film.Meta data,ClipFrameScan.Result video,ClipAudioQuality.Result audio,String details){
   scanBox.removeAllViews();scanStatus=null;scanProgress=null;
@@ -303,33 +319,31 @@ final class VideoMaster extends LinearLayout {
   scanText(picture+"\n"+sound+"\nИсходник не изменён. Таймкоды приблизительные, короткие дефекты могут быть пропущены.",false);
   ArrayList<Cue> cues=new ArrayList<>();
   if(video!=null)for(var f:video.findings()){
-   String label=switch(f.kind()){
-    case BLACK->"Почти чёрный участок";
-    case WHITE->"Почти белый участок";
-    case FREEZE->"Возможное замирание";
-    case BRIGHTNESS_JUMP->"Резкий перепад яркости";
+   QcGuidance.Kind kind=switch(f.kind()){
+    case BLACK->QcGuidance.Kind.BLACK;
+    case WHITE->QcGuidance.Kind.WHITE;
+    case FREEZE->QcGuidance.Kind.FREEZE;
+    case BRIGHTNESS_JUMP->QcGuidance.Kind.JUMP;
    };
-   cues.add(new Cue(label,f.startMs(),f.endMs()));
+   cues.add(new Cue(kind,f.startMs(),f.endMs()));
   }
   if(audio!=null)for(var f:audio.findings()){
-   String label=switch(f.kind()){
-    case SILENCE->"Почти нет звука";
-    case CLIPPING->"Возможная перегрузка звука";
+   QcGuidance.Kind kind=switch(f.kind()){
+    case SILENCE->QcGuidance.Kind.SILENCE;
+    case CLIPPING->QcGuidance.Kind.CLIPPING;
    };
-   cues.add(new Cue(label,f.startMs(),f.endMs()));
+   cues.add(new Cue(kind,f.startMs(),f.endMs()));
   }
   cues.sort(Comparator.comparingLong(Cue::first));
   if(cues.isEmpty()){
    if((video!=null&&video.frames()>0)||(audio!=null&&audio.analyzedMs()>0))scanText("В проверенных участках замечаний нет.",false);
   }else{
-   scanText("Нажми на отметку, чтобы посмотреть фрагмент. Паузы и затемнения могут быть задуманы.",false);
-   for(Cue cue:cues.subList(0,Math.min(40,cues.size()))){
-    String time=clock(cue.first())+(cue.last()>cue.first()?" – "+clock(cue.last()):"");
-    Button row=Home.button(home,time+"  ›\n"+cue.label(),Home.CARD,()->checkCue(original,data,cue));
-    row.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
-    LayoutParams lp=new LayoutParams(-1,-2);lp.bottomMargin=px(6);scanBox.addView(row,lp);
-   }
-   if(cues.size()>40||(video!=null&&video.truncated()))scanText("Показано до 40 отметок.",false);
+   scanText("Кадр рядом с отметкой помогает найти место. Замечания приблизительные: паузы и затемнения могут быть задуманы.",false);
+   qcCues=List.copyOf(cues.subList(0,Math.min(QcGuidance.CAP,cues.size())));
+   qcSource=original;qcMeta=data;qcPage=0;
+   qcRows=new LinearLayout(home);qcRows.setOrientation(VERTICAL);scanBox.addView(qcRows);
+   showQcPage();
+   if(cues.size()>QcGuidance.CAP||(video!=null&&video.truncated()))scanText("Показано до 40 отметок.",false);
   }
   if(details!=null) {
    Button technical=Home.button(home,"Технические параметры",Home.CARD,()->
@@ -343,6 +357,7 @@ final class VideoMaster extends LinearLayout {
   if(meta==null||checking!=null)return;
   if(home.film.busy){home.msg("Дождись завершения текущего задания.");return;}
   if(!home.powerReady())return;
+  resetQcReport();
   CancellationSignal token=new CancellationSignal();checking=token;
   Uri original=input;Film.Meta data=meta;int request=generation;
   scanBox.removeAllViews();
@@ -386,10 +401,82 @@ final class VideoMaster extends LinearLayout {
    });
   },"eye-master-quality").start();
  }
+ private void resetQcReport(){
+  pauseQcThumbs();qcRows=null;qcCues=List.of();qcThumbs.clear();qcSource=null;qcMeta=null;
+ }
+ void pauseQcThumbs(){
+  if(qcLoading!=null){qcLoading.cancel();qcLoading=null;}
+  qcWorker.getQueue().clear();
+ }
+ void closeQc(){resetQcReport();qcWorker.shutdownNow();}
+ void resumeQcThumbs(){
+  if(playback!=null||qcLoading!=null||qcRows==null||qcSource==null||!qcSource.equals(input)||
+    !"video-master".equals(home.activePanel)||!valid()||qcWorker.isShutdown())return;
+  List<QcThumb> pending=qcThumbs.stream().filter(t->t.view().getDrawable()==null).toList();
+  if(pending.isEmpty())return;
+  Uri original=qcSource;
+  CancellationSignal token=new CancellationSignal();qcLoading=token;
+  qcWorker.execute(()->{
+   try(MediaMetadataRetriever source=new MediaMetadataRetriever()){
+    if(token.isCanceled())return;
+    source.setDataSource(home.getApplicationContext(),original);
+    for(QcThumb target:pending){
+     if(token.isCanceled())break;
+     Bitmap image=null;
+     try{image=source.getScaledFrameAtTime(target.ms()*1000L,MediaMetadataRetriever.OPTION_CLOSEST,112,112);}
+     catch(RuntimeException ignored){}
+     Bitmap frame=image;
+     if(frame!=null)home.runOnUiThread(()->{
+      if(token==qcLoading&&!token.isCanceled()&&valid()&&original.equals(input)&&"video-master".equals(home.activePanel))
+       target.view().setImageBitmap(frame);
+      else frame.recycle();
+     });
+    }
+   }catch(java.io.IOException|RuntimeException|OutOfMemoryError unavailable){}
+   finally{home.runOnUiThread(()->{if(qcLoading==token)qcLoading=null;});}
+  });
+ }
+ private void showQcPage(){
+  if(qcRows==null||qcMeta==null||qcSource==null)return;
+  pauseQcThumbs();
+  qcThumbs.clear();qcRows.removeAllViews();
+  int pages=QcGuidance.pages(qcCues.size());
+  qcPage=Math.max(0,Math.min(pages-1,qcPage));
+  int offset=qcPage*QcGuidance.PAGE;
+  Uri original=qcSource;Film.Meta data=qcMeta;
+  for(Cue cue:qcCues.subList(offset,Math.min(qcCues.size(),offset+QcGuidance.PAGE))){
+   String timecode=clock(cue.first())+(cue.last()>cue.first()?" – "+clock(cue.last()):"");
+   LinearLayout card=new LinearLayout(home);card.setOrientation(VERTICAL);
+   card.setBackground(Home.bg(home,Home.CARD));card.setPadding(px(11),px(9),px(11),px(6));
+   LinearLayout header=new LinearLayout(home);header.setGravity(android.view.Gravity.CENTER_VERTICAL);card.addView(header);
+   ImageView picture=new ImageView(home);picture.setBackgroundColor(0xff102636);picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
+   picture.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+   LayoutParams image=new LayoutParams(px(82),px(66));image.setMarginEnd(px(10));header.addView(picture,image);
+   long ms=QcGuidance.previewFrame(cue.first(),cue.last(),data.ms);
+   if(ms>=0)qcThumbs.add(new QcThumb(ms,picture));
+   TextView heading=new TextView(home);heading.setText(timecode+"\n"+cue.kind().label);
+   heading.setTextColor(Home.ACCENT);heading.setTextSize(15);heading.setTypeface(Typeface.DEFAULT_BOLD);
+   header.addView(heading,new LayoutParams(0,-2,1));
+   note(card,cue.kind().hint);
+   Button open=Home.button(home,"Посмотреть фрагмент",Home.MAIN_ACTION,()->checkCue(original,data,cue));
+   open.setContentDescription("Посмотреть "+cue.kind().label+" · "+timecode);card.addView(open);
+   LayoutParams row=new LayoutParams(-1,-2);row.bottomMargin=px(8);qcRows.addView(card,row);
+  }
+  if(pages>1){
+   note(qcRows,"Страница "+(qcPage+1)+" из "+pages);
+   LinearLayout bar=new LinearLayout(home);qcRows.addView(bar);
+   Button previous=Home.button(home,"‹ Назад",Home.CARD,()->{qcPage--;showQcPage();revealReport();});
+   Button next=Home.button(home,"Дальше ›",Home.CARD,()->{qcPage++;showQcPage();revealReport();});
+   previous.setEnabled(qcPage>0);next.setEnabled(qcPage+1<pages);
+   bar.addView(previous,new LayoutParams(0,-2,1));bar.addView(next,new LayoutParams(0,-2,1));
+  }
+  resumeQcThumbs();
+ }
  private void findSceneCuts(){
   if(meta==null||checking!=null)return;
   if(home.film.busy){home.msg("Дождись завершения текущего задания.");return;}
   if(!home.powerReady())return;
+  resetQcReport();
   releasePreview();
   CancellationSignal token=new CancellationSignal();checking=token;
   Uri original=input;Film.Meta data=meta;int request=generation;
