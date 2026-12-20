@@ -1,0 +1,78 @@
+name: ANDRIK Radio - read-only MP3 load and cache
+on:
+  push:
+    branches: [radio/check-sync-agent-1670]
+    paths: [.github/workflows/r1671-mp3-load-probe.yml]
+permissions:
+  contents: read
+concurrency:
+  group: andrik-radio-production
+  cancel-in-progress: false
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Configure existing verified SSH connection
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do test -n "${!v}" || exit 1; done
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
+      - name: Sample current radio processes and selected cache
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' <<'PY'
+          import json,os,re,time,hashlib,shutil
+          from pathlib import Path
+          from urllib.request import urlopen
+          def log(label, data): print(label,json.dumps(data,ensure_ascii=False),flush=True)
+          def status():
+              with urlopen('http://127.0.0.1:8080/status',timeout=5) as r: return json.load(r)
+          def tick(pid):
+              try:
+                  f=Path(f'/proc/{int(pid)}/stat').read_text().rsplit(')',1)[1].split()
+                  return (int(f[11])+int(f[12]), f[19])
+              except (OSError,ValueError,IndexError): return None
+          def host():
+              a=[int(x) for x in Path('/proc/stat').read_text().splitlines()[0].split()[1:9]]
+              return sum(a),a[3],a[4],a[7]
+          cases={'publisher':'publisherPid','video':'videoPid','engine':'nodePid','mp3':'producerPid','tiktok':'tiktokPidR1303','facebook':'facebookPidR1313'}
+          for _ in range(4):
+              s=status(); m=s['runtimeMetricsR1160K']
+              p={k:int(m.get(v) or 0) for k,v in cases.items()}
+              t0=host(); a={k:tick(v) for k,v in p.items() if v}
+              time.sleep(2)
+              t1=host(); b={k:tick(v) for k,v in p.items() if v}
+              dt=t1[0]-t0[0]
+              watchdog=m.get('videoOutputWatchdogR1422') or {}
+              visual=s.get('visualCpuLowR1132') or {}
+              log('SAMPLE',{'title':watchdog.get('current'),'fd':watchdog.get('encodedGapMs'),'rawGap':watchdog.get('rawInputGapMs'),'mp3Underrun':m.get('mp3PcmLastTrueUnderrunMsR1293'),'lanes':s.get('rtmpsEstablishedConnectionsR792'),'cpu':round(100*(1-(t1[1]-t0[1])/dt),1),'steal':round(100*(t1[3]-t0[3])/dt,1),'process':{k:round(100*(b[k][0]-a[k][0])/dt,1) for k in a if a[k] and b[k] and a[k][1]==b[k][1]},'visual':{k:visual[k] for k in ('geometryExact','fpsExact','tickerModeR1246','bakedScrollCacheR1646','preparedAlbumBedR1277') if k in visual},'albumTicker':s.get('albumTickerModeR1526'),'album':Path(s.get('albumBackgroundPathR1211') or '').name,'albumMode':s.get('albumBackgroundModeR1211'),'prep':(m.get('rotationAudit') or {}).get('preparation'),'kind':(s.get('current') or {}).get('type') if isinstance(s.get('current'),dict) else None,'publisher':p['publisher']})
+          c=s.get('visualControlsR1442') or {}
+          log('SETTINGS',{'tickerEnabled':c.get('tickerEnabled'),'albumStyle':c.get('albumStyle'),'diskFreeGiB':round(shutil.disk_usage('/').free/2**30,2),'version':s.get('version')})
+          root=Path('/var/cache/andrik-radio-r622'); d=root/'visuals'
+          raw=(root/'live-ticker.txt').read_text()
+          summary=[]
+          for slot in ('illusion','ocean','trika','beyond','silent','no-one-to-become','extras'):
+              for kind in ('video','image'):
+                  out=d/f'album-scroll-r1646-{slot}-{kind}.mp4'
+                  js=out.with_name(out.name+'.json')
+                  if not out.exists() and not js.exists(): continue
+                  try:
+                      meta=json.loads(js.read_text()); src=d/Path(meta['source']['name']).name; png=root/Path(meta['ticker']['name']).name
+                      sig=lambda path: {'name':path.name,'size':path.stat().st_size,'mtime':path.stat().st_mtime_ns//1000000}
+                      summary.append({'slot':slot,'kind':kind,'source':meta['source']['name'],'sourceMatch':src.exists() and sig(src)==meta['source'],'rasterMatch':png.exists() and sig(png)==meta['ticker'],'textMatch':meta['tickerTextHash']==hashlib.sha256(' '.join(raw.split()).encode()).hexdigest(),'sizeMatch':out.exists() and out.stat().st_size==meta['outputSize']})
+                  except (OSError,TypeError,KeyError,ValueError): summary.append({'slot':slot,'kind':kind,'error':'cache metadata missing or invalid'})
+          log('CACHES',summary)
+          PY
