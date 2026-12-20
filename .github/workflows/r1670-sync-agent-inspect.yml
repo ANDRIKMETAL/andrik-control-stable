@@ -1,0 +1,64 @@
+name: ANDRIK Radio - read-only sync agent check
+on:
+  push:
+    branches: [radio/check-sync-agent-1670]
+    paths: [.github/workflows/r1670-sync-agent-inspect.yml]
+permissions:
+  contents: read
+concurrency:
+  group: andrik-radio-production
+  cancel-in-progress: false
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Configure existing verified SSH connection
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do test -n "${!v}" || exit 1; done
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
+      - name: Inspect live agent and sync without restarting anything
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' <<'PY'
+          import json, os, re, subprocess, urllib.request
+          from pathlib import Path
+          assert os.geteuid() == 0
+          for unit in ('andrik-radio-web-control.service','andrik-radio-web-agent.service','andrik-radio.service'):
+              def prop(name):
+                  return subprocess.check_output(('systemctl','show',unit,'-p',name,'--value'),text=True,timeout=5).strip()
+              if prop('ActiveState')!='active':
+                  print(unit,'inactive'); continue
+              pid=int(prop('MainPID'))
+              cmd=Path('/proc',str(pid),'cmdline').read_bytes().split(b'\0')
+              source=next((Path(os.fsdecode(a)) for a in cmd if a.startswith(b'/') and a.endswith(b'.mjs')),None)
+              if source and source.is_file():
+                  source_text=source.read_text()
+                  print(unit,'pid',pid,'source',source.name,'SYNC handler', "if(action==='clip-sync-r1638')" in source_text, 'capability', 'clipSyncControlR1638:true' in source_text)
+              else:
+                  print(unit,'pid',pid,'Node source not identified')
+          with urllib.request.urlopen('http://127.0.0.1:8080/status',timeout=5) as response:
+              status=json.load(response)
+          metrics=status.get('runtimeMetricsR1160K',{})
+          phase=metrics.get('musicClipR1480',{})
+          print('Live',bool(status.get('publisherRunning')),bool(status.get('transportHealthy')),'publisher_pid',metrics.get('publisherPid'),'phase supported',phase.get('supported'),'configured',phase.get('advanceMs'),'last_applied',(phase.get('lastApplied') or {}).get('advanceMs'))
+          profile=Path('/etc/andrik-radio/clip-sync-ms')
+          if profile.is_file() and not profile.is_symlink():
+              raw=profile.read_text().strip()
+              print('Saved config',int(raw) if re.fullmatch(r'[0-9]{1,4}',raw) else 'invalid')
+          else:
+              print('No ordinary saved config')
+          PY
