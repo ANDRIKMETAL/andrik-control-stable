@@ -27,6 +27,7 @@ import androidx.media3.transformer.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** Revision snapshot. Preview never writes a video file, shares media or changes a draft. */
 @UnstableApi
@@ -40,7 +41,11 @@ final class ProjectPreview {
  private final boolean mixOriginal;
  private final long musicDelay;
  private long effectiveDelay;
- private java.io.File silence;
+ private List<java.io.File> silence=List.of();
+ private final StudioAudio.Settings studioAudio;
+ private final AtomicLong audioSeekMs=new AtomicLong();
+ private final BrandKit.Settings brand;
+ private final StudioVisualizer.Settings visualizer;
  private final boolean crop,dip;
  private final AtomicBoolean closed=new AtomicBoolean();
  private final Handler timer=new Handler(Looper.getMainLooper());
@@ -67,6 +72,16 @@ final class ProjectPreview {
   }
  };
  ProjectPreview(Home home,List<Film.Clip> clips,Uri music,int aspect,boolean crop,boolean dip,int musicGain,long musicDelay,boolean mixOriginal,int originalGain,List<Long> marks,List<TitleTrackPolicy.Cue> titles){
+  this(home,clips,music,aspect,crop,dip,musicGain,musicDelay,mixOriginal,originalGain,marks,titles,StudioAudio.Settings.DEFAULT,BrandKit.Settings.DEFAULT);
+ }
+ ProjectPreview(Home home,List<Film.Clip> clips,Uri music,int aspect,boolean crop,boolean dip,int musicGain,long musicDelay,boolean mixOriginal,int originalGain,List<Long> marks,List<TitleTrackPolicy.Cue> titles,StudioAudio.Settings studioAudio){
+  this(home,clips,music,aspect,crop,dip,musicGain,musicDelay,mixOriginal,originalGain,marks,titles,studioAudio,BrandKit.Settings.DEFAULT);
+ }
+ ProjectPreview(Home home,List<Film.Clip> clips,Uri music,int aspect,boolean crop,boolean dip,int musicGain,long musicDelay,boolean mixOriginal,int originalGain,List<Long> marks,List<TitleTrackPolicy.Cue> titles,StudioAudio.Settings studioAudio,BrandKit.Settings brand){
+  this(home,clips,music,aspect,crop,dip,musicGain,musicDelay,mixOriginal,originalGain,marks,titles,studioAudio,brand,StudioVisualizer.Settings.DEFAULT);
+ }
+ ProjectPreview(Home home,List<Film.Clip> clips,Uri music,int aspect,boolean crop,boolean dip,int musicGain,long musicDelay,boolean mixOriginal,int originalGain,List<Long> marks,List<TitleTrackPolicy.Cue> titles,StudioAudio.Settings studioAudio,BrandKit.Settings brand,StudioVisualizer.Settings visualizer){
+  this.studioAudio=studioAudio;this.brand=brand;this.visualizer=visualizer;
   this.home=home;this.clips=List.copyOf(clips);this.music=music;this.aspect=aspect;
   this.crop=crop;this.dip=dip;this.musicGain=musicGain;this.musicDelay=musicDelay;this.mixOriginal=mixOriginal;this.originalGain=originalGain;this.marks=List.copyOf(marks);this.titles=List.copyOf(titles);
   audio=home.getSystemService(AudioManager.class);
@@ -110,15 +125,15 @@ final class ProjectPreview {
   new Thread(()->{
    try{
     CompositionInfo info=inspect();
-    home.runOnUiThread(()->{if(!closed.get())prepare(info);else if(info.silence()!=null)info.silence().delete();});
+    home.runOnUiThread(()->{if(!closed.get())prepare(info);else removeSilence(info.silence());});
    }catch(Exception|LinkageError bad){
-    String error=bad instanceof IllegalArgumentException&&bad.getMessage()!=null?bad.getMessage():"Не удалось открыть клип или музыку. Проверь доступ к исходникам.";
+    String error=(bad instanceof IllegalArgumentException||bad instanceof java.io.IOException)&&bad.getMessage()!=null?bad.getMessage():"Не удалось открыть клип или музыку. Проверь доступ к исходникам.";
     home.runOnUiThread(()->{if(!closed.get())fail(error);});
    }
   },"andrik-project-preview").start();
  }
  void dismiss(){if(dialog!=null)dialog.dismiss();release();}
- private record CompositionInfo(Composition value,List<Long> cuts,int width,int height,long delay,java.io.File silence){}
+ private record CompositionInfo(Composition value,List<Long> cuts,int width,int height,long delay,List<java.io.File> silence){}
  private CompositionInfo inspect()throws Exception{
   Context app=home.getApplicationContext();
   List<Film.Meta> metas=new ArrayList<>();
@@ -142,7 +157,10 @@ final class ProjectPreview {
    throw new IllegalArgumentException("Музыка слишком короткая для предпросмотра этого проекта. Выбери трек подлиннее.");
   int peak=0;
   for(int i=0;i<clips.size();i++)if(metas.get(i).audio&&!clips.get(i).mute())peak=Math.max(peak,clips.get(i).gain());
-  TimelineMixPolicy.Plan mix=TimelineMixPolicy.plan(music!=null,mixOriginal,peak,originalGain,musicGain);
+  StudioAudio.EffectInput effect=StudioAudio.inspect(app,studioAudio.effect(),plan.durationMs());
+  StudioAudioPolicy.Mix levels=StudioAudioPolicy.mix(music!=null,mixOriginal,peak,originalGain,musicGain,
+   effect==null?0:effect.cue().gain());
+  TimelineMixPolicy.Plan mix=levels.soundtrack();
   ArrayList<EditedMediaItem> video=new ArrayList<>();
   for(int i=0;i<clips.size();i++){
    Film.Clip c=clips.get(i); Film.Meta m=metas.get(i);
@@ -161,21 +179,32 @@ final class ProjectPreview {
   }
   List<EditedMediaItemSequence> sequences=new ArrayList<>();
   sequences.add(new EditedMediaItemSequence.Builder(video).build());
-  if(delay>0){
-   java.io.File gap=PreviewSilence.create(app.getCacheDir(),delay,audioSource.rate(),audioSource.channels());
-   try{
-    sequences.add(TimelineAudio.delayed(music,musicUs,plan.durationMs(),delay,mix.musicGain(),Uri.fromFile(gap)));
-    return new CompositionInfo(new Composition.Builder(sequences).setEffects(ReframeEffect.withTitles(clips,titles)).build(),ProjectPreviewPolicy.cuts(durations),plan.width(),plan.height(),delay,gap);
-   }catch(RuntimeException|LinkageError bad){gap.delete();throw bad;}
-  }else if(music!=null){
-   MediaItem.Builder source=new MediaItem.Builder().setUri(music);
-   if(plan.musicEndMs()>0)source.setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setEndPositionMs(plan.musicEndMs()).build());
-   EditedMediaItem sound=new EditedMediaItem.Builder(source.build()).setDurationUs(musicUs).setRemoveVideo(true)
-    .setEffects(new Effects(MontageGain.processors(mix.musicGain()),List.of())).build();
-   sequences.add(new EditedMediaItemSequence.Builder(List.of(sound)).setIsLooping(plan.loopMusic()).build());
-  }
-  return new CompositionInfo(new Composition.Builder(sequences).setEffects(ReframeEffect.withTitles(clips,titles)).build(),ProjectPreviewPolicy.cuts(durations),plan.width(),plan.height(),0,null);
+  List<java.io.File> gaps=new ArrayList<>(2);
+  try{
+   if(music!=null&&(delay>0||studioAudio.fades())){
+    Uri gap=previewGap(app,gaps,delay,audioSource);
+    sequences.add(StudioAudio.music(music,musicUs,plan.durationMs(),delay,mix.musicGain(),studioAudio,gap,audioSeekMs));
+   }else if(music!=null){
+    MediaItem.Builder source=new MediaItem.Builder().setUri(music);
+    if(plan.musicEndMs()>0)source.setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setEndPositionMs(plan.musicEndMs()).build());
+    EditedMediaItem sound=new EditedMediaItem.Builder(source.build()).setDurationUs(musicUs).setRemoveVideo(true)
+     .setEffects(new Effects(MontageGain.processors(mix.musicGain()),List.of())).build();
+    sequences.add(new EditedMediaItemSequence.Builder(List.of(sound)).setIsLooping(plan.loopMusic()).build());
+   }
+   if(effect!=null)sequences.add(StudioAudio.effect(effect,levels.effectGain(),
+    previewGap(app,gaps,effect.cue().offsetMs(),effect.audio())));
+   Effects visual=BrandOverlay.append(app,StudioVisualizer.withEffects(ReframeEffect.withTitles(clips,titles),visualizer,plan.durationMs()),brand,plan.durationMs());
+   return new CompositionInfo(new Composition.Builder(sequences).setEffects(visual).build(),ProjectPreviewPolicy.cuts(durations),
+    plan.width(),plan.height(),delay,List.copyOf(gaps));
+  }catch(Exception|LinkageError bad){removeSilence(gaps);throw bad;}
  }
+ private static Uri previewGap(Context app,List<java.io.File> gaps,long ms,AudioMetadata format)throws java.io.IOException{
+  if(ms<=0)return null;
+  java.io.File gap=PreviewSilence.create(app.getCacheDir(),ms,format.rate(),format.channels());
+  gaps.add(gap);
+  return Uri.fromFile(gap);
+ }
+ private static void removeSilence(List<java.io.File> gaps){for(var f:gaps)f.delete();}
  private void prepare(CompositionInfo info){
   silence=info.silence();effectiveDelay=info.delay();
   cuts=info.cuts;total=cuts.get(cuts.size()-1);view=ProjectPreviewPolicy.window(total,0,zoom);
@@ -229,7 +258,7 @@ final class ProjectPreview {
   if(player==null||view==null)return;
   long at=Math.max(0,Math.min(total-1,position));
   if(center)view=ProjectPreviewPolicy.window(total,at,zoom);
-  player.seekTo(at);renderAt(at);
+  audioSeekMs.set(at);player.seekTo(at);renderAt(at);
  }
  private void atCut(boolean forward){
   if(player==null||cuts.isEmpty())return;
@@ -260,7 +289,7 @@ final class ProjectPreview {
  private void releasePlayer(){
   timer.removeCallbacks(tick);audioBack();CompositionPlayer prior=player;player=null;
   if(prior!=null)try{prior.release();}catch(RuntimeException ignored){}
-  if(silence!=null){silence.delete();silence=null;}
+  removeSilence(silence);silence=List.of();
  }
  private void release(){if(closed.compareAndSet(false,true))releasePlayer();}
  private final class Strip extends View {

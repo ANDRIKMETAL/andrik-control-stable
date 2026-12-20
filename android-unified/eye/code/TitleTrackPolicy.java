@@ -19,7 +19,7 @@ final class TitleTrackPolicy {
   if(from<0||to-from<MontagePolicy.MIN_MS||to>Math.min(total,MontagePolicy.MAX_MS))
    throw new IllegalArgumentException("Титр должен быть внутри проекта и длиться не меньше 0,35 с.");
   if(position<0||position>=3)throw new IllegalArgumentException("Выбери положение текста.");
-  return new Cue(text,(int)from,(int)to,position,TitleMotion.safe(motion,3,0),
+  return new Cue(text,(int)from,(int)to,position,TitleMotion.safe(motion,TitleMotion.MAX_STYLE,0),
    TitleMotion.safe(speed,2,1),TitleMotion.safe(strength,2,1),TitleMotion.safe(direction,3,0),TitleMotion.safe(color,3,0));
  }
  static List<Cue> edit(List<Cue> existing,Cue prior,Cue next){

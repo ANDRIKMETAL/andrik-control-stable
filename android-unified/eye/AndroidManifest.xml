@@ -25,4 +25,5 @@
 <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
 <meta-data android:name="android.accessibilityservice" android:resource="@xml/eye"/>
 </service>
+ <provider android:name=".StudioPhotoProvider" android:authorities="${applicationId}.studio-photo" android:exported="false" android:grantUriPermissions="false"/>
 </application></manifest>

@@ -11,6 +11,13 @@ final class MontageAudioPanel extends LinearLayout {
  final Button accentScan,waveScan,beatScan,audition,accentAdd,accentRemove,mixMode;
  final HorizontalScrollView accentScroll;
  final MusicWaveView wave;
+ TextView studioControls(Runnable configureMusicFade,Runnable chooseEditEffect,Runnable removeEffect){
+  LinearLayout extra=MontageUi.disclosure(this,"Огибающая и эффекты",false);
+  MontageUi.add(extra,"Настроить появление и затухание музыки",false,configureMusicFade);
+  MontageUi.add(extra,"Выбрать или настроить звуковой эффект",false,chooseEditEffect);
+  MontageUi.add(extra,"Убрать звуковой эффект",false,removeEffect);
+  return MontageUi.label(extra,"",14,MontageUi.SUB);
+ }
  MontageAudioPanel(Home h,Runnable choose,Runnable remove,Runnable mix,Runnable scanAccent,Runnable scanWave,
                    Runnable scanBeat,Runnable earlier,Runnable later,Runnable clearBeat,LongConsumer pickPoint,
                    Runnable listen,Runnable addMark,Runnable removeMark){

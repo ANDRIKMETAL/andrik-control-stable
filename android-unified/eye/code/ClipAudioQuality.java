@@ -19,12 +19,19 @@ final class ClipAudioQuality {
  private static final long MAX_BYTES=256L*1024*1024;
  private static final int MAX_ITERATIONS=240_000;
  static Result analyze(Context context,Uri uri,long endMs,BooleanSupplier canceled)throws Exception{
-  return scan(context,uri,endMs,canceled,false);
+  return scan(context,uri,endMs,canceled,false,null);
  }
  static Result accents(Context context,Uri uri,long endMs,BooleanSupplier canceled)throws Exception{
-  return scan(context,uri,endMs,canceled,true);
+  return scan(context,uri,endMs,canceled,true,null);
  }
- private static Result scan(Context context,Uri uri,long endMs,BooleanSupplier canceled,boolean forAccents)throws Exception{
+ static SpectrumPolicy.Spectrum spectrum(Context context,Uri uri,long endMs,BooleanSupplier canceled)throws Exception{
+  var capture=new SpectrumPolicy.Capture();
+  Result scanned=scan(context,uri,endMs,canceled,true,capture);
+  if(!scanned.trackPresent())throw new IllegalArgumentException("Музыка не найдена.");
+  long sourceMs=AudioMetadata.read(context,uri).lengthUs()/1000;
+  return capture.finish(sourceMs);
+ }
+ private static Result scan(Context context,Uri uri,long endMs,BooleanSupplier canceled,boolean forAccents,SpectrumPolicy.Capture spectrum)throws Exception{
   long limit=Math.min(Math.max(0L,endMs),MAX_US/1000)*1000;
   MediaExtractor reader=new MediaExtractor();
   MediaCodec codec=null;
@@ -95,9 +102,10 @@ final class ClipAudioQuality {
        bytes+=frameBytes;
        long t=origin+(f*1_000_000L)/rate;
        if(t>=limit){outputEnd=true;rangeEnd=true;break;}
-       double peak=0,sum=0; int hot=0;
+       double peak=0,sum=0,mono=0; int hot=0;
        for(int ch=0;ch<channels;ch++){
-        double x=sampleBytes==4?Math.abs(pcm.getFloat()):Math.abs(pcm.getShort()/32768.0);
+        double signed=sampleBytes==4?pcm.getFloat():pcm.getShort()/32768.0;
+        double x=Math.abs(signed);if(spectrum!=null)mono+=signed;
         if(!Double.isFinite(x))throw new IllegalArgumentException("Invalid decoded sample");
         sum+=x*x;
         if(x>peak)peak=x;
@@ -106,7 +114,7 @@ final class ClipAudioQuality {
        if(t>=0){
         if(started<0)started=t;
         if(qc!=null)qc.accept(t,duration,sum,peak,channels,hot);
-        else{accents.accept(t,sum,channels);wave.accept(t,peak);}
+        else{accents.accept(t,sum,channels);wave.accept(t,peak);if(spectrum!=null)spectrum.sample(t,rate,mono/channels);}
         analyzed=Math.max(analyzed,Math.min(limit,t+duration));
        }
       }

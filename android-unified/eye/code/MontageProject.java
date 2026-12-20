@@ -71,6 +71,16 @@ final class MontageProject extends LinearLayout {
  private final MontageTimelinePanel timeline;
  private final MontageMediaPanel mediaPanel;
  final AutoDirector director;
+ final CreativeStudio studio;
+ final StudioPhotos photos;
+ static final int PICK_BRAND=155,PICK_SOUND=156;
+ private String studioPickerId;
+ private int studioPickerGeneration;
+ private BrandKit.Settings brand=BrandKit.Settings.DEFAULT;
+ private StudioAudio.Settings studioAudio=StudioAudio.Settings.DEFAULT;
+ private StudioVisualizer.Settings visualizer=StudioVisualizer.Settings.DEFAULT;
+ private final TextView studioAudioInfo;
+
  private final MontageAudioPanel audioPanel;
  private final MontageTitlesPanel titlesPanel;
  private final MontageExportPanel exportPanel;
@@ -139,10 +149,16 @@ final class MontageProject extends LinearLayout {
   mediaPanel=new MontageMediaPanel(home,this::showProjects,()->home.pickMontage(false),()->move(-1),()->move(1),this::duplicateSegment,this::removeSelected);
   projects=mediaPanel.projects;add=mediaPanel.add;
   director=new AutoDirector(home,this);MontageUi.add(mediaPanel,"Auto Director · Собрать черновик",false,director::choose);
+  photos=new StudioPhotos(home,this);MontageUi.add(mediaPanel,"Добавить фото как клипы",false,photos::choose);
+  studio=new CreativeStudio(home,this);MontageUi.add(mediaPanel,"Creative Studio · Создать проект",true,studio::choose);
   edit=new MontageClipPanel(home);
   audioPanel=new MontageAudioPanel(home,()->home.pickMontage(true),this::removeMusic,this::toggleMix,
    ()->scanAccents(true),()->scanAccents(false),()->scanAccents(false,true),()->shiftBeatGrid(-20),()->shiftBeatGrid(20),
    this::clearBeatGrid,this::pickWavePoint,this::playAudition,this::addAccent,this::removeAccent);
+  studioAudioInfo=audioPanel.studioControls(this::configureFades,this::chooseEffect,this::removeEffect);
+  MontageUi.add(audioPanel,"Звуковой спектр",false,this::configureVisualizer);
+  MontageUi.add(mediaPanel,"Motion Design · атмосфера",false,this::configureAtmosphere);
+  MontageUi.add(mediaPanel,"ANDRIK Brand Kit",false,()->BrandKit.show(home,brand,this::updateBrand,()->pickStudio(PICK_BRAND,"image/*")));
   musicShift=audioPanel.shift;musicShiftClock=audioPanel.shiftClock;
   accentStatus=audioPanel.status;accentProgress=audioPanel.progress;accentScan=audioPanel.accentScan;
   waveScan=audioPanel.waveScan;beatScan=audioPanel.beatScan;beatInfo=audioPanel.beatInfo;beatTools=audioPanel.beatTools;
@@ -190,7 +206,7 @@ final class MontageProject extends LinearLayout {
   framing.setEnabled(i!=0);framing.setAlpha(i!=0?1f:.62f);exportPanel.framingReason.setVisibility(i==0?VISIBLE:GONE);
  }
  private void openSelectedSource(){
-  if(validSelection()&&available(clips.get(selected))&&!importing&&!home.film.busy)preview(clips.get(selected));
+  if(validSelection()&&available(clips.get(selected))&&!loading()&&!home.film.busy)preview(clips.get(selected));
  }
  private void removeSelected(){
   if(!validSelection()||importing||home.film.busy)return;
@@ -198,7 +214,7 @@ final class MontageProject extends LinearLayout {
  }
  private void removeMusic(){
   if(music==null||importing||home.film.busy)return;
-  checkpoint();resetAccents();music=null;musicDelay=0;updateMusic();rebuildEdit();refresh();persist();
+  checkpoint();resetAccents();music=null;musicDelay=0;visualizer=visualizer.noSpectrum();updateMusic();rebuildEdit();refresh();persist();
  }
  private void toggleMix(){
   if(music==null||importing||home.film.busy)return;
@@ -206,7 +222,7 @@ final class MontageProject extends LinearLayout {
  }
  int slots(){return CAP-clips.size();}
  boolean full(){return slots()==0;}
- boolean loading(){return importing;}
+ boolean loading(){return importing||photos!=null&&photos.busy();}
  void message(String text){notice.setText(text);notice.setVisibility(text.isEmpty()?GONE:VISIBLE);if(!text.isEmpty())notice.post(()->{if(notice.isShown())notice.requestRectangleOnScreen(new android.graphics.Rect(0,0,notice.getWidth(),notice.getHeight()));});}
  String durationText(long ms){return MontagePolicy.seconds(ms)+" с";}
  void cancelImport(){cancelAccents();++fileRequest;importing=false;releasePreview();message("");refresh();}
@@ -247,7 +263,7 @@ final class MontageProject extends LinearLayout {
     importing=false;refresh();
     if(soundtrack){
      if(!audio){message("Не удалось прочитать аудиодорожку.");return;}
-     checkpoint();if(!uris.get(0).equals(music)){resetAccents();musicDelay=0;}music=uris.get(0);retain(music);updateMusic();rebuildEdit();persist();message("");return;
+     checkpoint();if(!uris.get(0).equals(music)){resetAccents();musicDelay=0;visualizer=visualizer.noSpectrum();}music=uris.get(0);retain(music);updateMusic();rebuildEdit();persist();message("");return;
     }
     if(!results.isEmpty()){
      checkpoint();for(Segment seg:results)if(seg.vpsName==null)retain(seg.uri);
@@ -272,7 +288,13 @@ final class MontageProject extends LinearLayout {
   previewProject.setEnabled(export.isEnabled());
   titlesPanel.show(titles,valid?total:0,importing||home.film.busy);
   mediaPanel.selection(selected,clips.size(),importing||home.film.busy);
-  header.sourceReady(validSelection()&&available(clips.get(selected))&&!importing,playable!=null);
+  if(studioAudioInfo!=null){
+   var cue=studioAudio.effect();
+   studioAudioInfo.setText("Музыка: вход "+MontagePolicy.seconds(studioAudio.fadeInMs())+" с, выход "+
+    MontagePolicy.seconds(studioAudio.fadeOutMs())+" с. "+
+    (cue==null?"Звуковой эффект не выбран.":"SFX · "+MontagePolicy.seconds(cue.endMs()-cue.startMs())+" с, с "+MontagePolicy.seconds(cue.offsetMs())+" с."));
+  }
+  header.sourceReady(validSelection()&&available(clips.get(selected))&&!loading(),playable!=null);
   timeline.music(music!=null,TimelineDragPolicy.offset(valid?total:0,musicDelay),total);
   checkFast();
   export.setAlpha(export.isEnabled()?1f:.55f);
@@ -628,7 +650,7 @@ final class MontageProject extends LinearLayout {
   try{
    var box=MontagePolicy.plan(1000,s.width,s.height,"0","1",aspect.getSelectedItemPosition(),s.turn,false,outputLimit(),false);
    if(!FastTrimPolicy.plain(aspect.getSelectedItemPosition()==MontagePolicy.FIT_SOURCE,box.width()==s.width&&box.height()==s.height,
-      s.rate,s.turn,s.color,s.mute,s.gain,originalGain,music!=null||!titles.isEmpty()||!s.reframes.isEmpty(),bitrateLevel!=0||fpsChoice!=0))
+      s.rate,s.turn,s.color,s.mute,s.gain,originalGain,music!=null||!titles.isEmpty()||!s.reframes.isEmpty()||brand.enabled()||studioAudio.effect()!=null||visualizer.rendering(),bitrateLevel!=0||fpsChoice!=0))
     return null;
    long start=s.begin(),end=s.end();
    return start==0&&end==s.duration?null:new FastProbe(s.uri,start,end,outputLimit());
@@ -660,7 +682,14 @@ final class MontageProject extends LinearLayout {
    });
   },"andrik-fast-trim-check").start();
  }
- void leaveMontage(){director.cancel();flushPending();invalidateFast();releasePreview();}
+ void leaveMontage(){photos.cancel();studio.cancel();director.cancel();flushPending();invalidateFast();releasePreview();}
+ MontageLibrary.Entry storeCreativeDraft(Bundle state,String label)throws org.json.JSONException{
+  if(library==null||!durableReady)throw new org.json.JSONException("Хранилище проектов недоступно.");
+  flushPending();
+  if(unsaved)throw new org.json.JSONException("Сначала сохрани текущий проект.");
+  String time=new java.text.SimpleDateFormat("dd.MM HH:mm:ss",java.util.Locale.ROOT).format(new java.util.Date());
+  return library.createSeparate(CreativeStoryboard.shorten(label,MontageLibrary.NAME_MAX-19)+" "+time,state);
+ }
  MontageLibrary.Entry storeDirectorDraft(Bundle state)throws org.json.JSONException{
   if(library==null||!durableReady)throw new org.json.JSONException("Хранилище проектов недоступно.");
   flushPending();
@@ -706,8 +735,8 @@ final class MontageProject extends LinearLayout {
  }
  private void export(boolean fast){
   if(fast&&(!fastCompatible||checkedFast==null||!checkedFast.equals(fastRequest()))){checkFast();return;}
-  if(home.film.busy||home.reading||home.modelBusy()){message("Сначала заверши обработку.");return;}
-  if(clips.stream().anyMatch(s->!available(s))||music!=null&&!available(music)){
+  if(loading()||home.film.busy||home.reading||home.modelBusy()){message("Сначала заверши обработку.");return;}
+  if(clips.stream().anyMatch(s->!available(s))||music!=null&&!available(music)||studioAudio.effect()!=null&&!available(studioAudio.effect().uri())){
    message("В проекте есть недоступные файлы.");return;
   }
   ArrayList<Film.Clip> req=new ArrayList<>();
@@ -716,7 +745,7 @@ final class MontageProject extends LinearLayout {
   releasePreview();
   cancelAccents();
   boolean started=home.film.exportTimeline(List.copyOf(req),music,aspect.getSelectedItemPosition(),
-   outputLimit(),framing.getSelectedItemPosition()==1,transition.getSelectedItemPosition()==1,musicGain,musicDelay,mixOriginal,originalGain,titles,bitrateLevel,fpsChoice,fast);
+   outputLimit(),framing.getSelectedItemPosition()==1,transition.getSelectedItemPosition()==1,musicGain,musicDelay,mixOriginal,originalGain,titles,bitrateLevel,fpsChoice,fast,studioAudio,brand,visualizer.timing(musicDelay));
   if(started){message("");persist();}
   else message("Экспорт не начался. Причина показана в строке состояния.");
  }
@@ -803,11 +832,12 @@ final class MontageProject extends LinearLayout {
     sequence.add(new Film.Clip(seg.uri,seg.begin(),seg.end(),seg.turn,seg.color,seg.mute,seg.gain,seg.rate,seg.reframes));
    }
    if(music!=null&&!available(music)){message("Выбери музыку заново.");return;}
+   if(studioAudio.effect()!=null&&!available(studioAudio.effect().uri())){message("Выбери звуковой эффект заново.");return;}
   }catch(IllegalArgumentException problem){message("Проверь границы клипов.");return;}
   cancelAccents();releasePreview();
   if(home.resultPlayer!=null)home.resultPlayer.hidePreview();
   wholePreview=new ProjectPreview(home,sequence,music,aspect.getSelectedItemPosition(),
-   framing.getSelectedItemPosition()==1,transition.getSelectedItemPosition()==1,musicGain,musicDelay,mixOriginal,originalGain,accents,titles);
+   framing.getSelectedItemPosition()==1,transition.getSelectedItemPosition()==1,musicGain,musicDelay,mixOriginal,originalGain,accents,titles,studioAudio,brand,visualizer.timing(musicDelay));
   wholePreview.show();
  }
  private void preview(Segment seg){
@@ -893,7 +923,7 @@ final class MontageProject extends LinearLayout {
   for(Uri root:folderGrants)if(LocalMediaScan.isChild(root,uri))return true;
   return false;
  }
- private boolean available(Uri uri){return readable.contains(uri.toString())||sessionReadable.contains(uri.toString())||folderReadable(uri);}
+ private boolean available(Uri uri){return readable.contains(uri.toString())||sessionReadable.contains(uri.toString())||folderReadable(uri)||StudioPhotoProvider.contains(home,uri);}
  private boolean available(Segment item){
   return item.vpsName==null?available(item.uri):VpsMediaDownload.matchesVideo(home,item.uri,item.vpsName);
  }
@@ -971,7 +1001,7 @@ final class MontageProject extends LinearLayout {
   catch(Exception ignored){header.saved(true,true);message("Не удалось сохранить черновик. Освободи место и повтори правку.");}
  }
  private boolean projectIdle(){
-  if(home.film.busy||importing){message("Сначала дождись завершения импорта или экспорта.");return false;}
+  if(home.film.busy||loading()){message("Сначала дождись завершения импорта или экспорта.");return false;}
   return library!=null;
  }
  private void activatedProject()throws Exception{
@@ -1097,6 +1127,28 @@ final class MontageProject extends LinearLayout {
   TextView error=label(box,"",14,0xffffd6aa);
   AlertDialog dialog=new AlertDialog.Builder(home).setTitle("План сцены").setView(scroll)
    .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).show();
+  if(home.studioModel()!=null&&home.studioModel().isReady()&&!current.sceneLocked){
+   final boolean[] generating={false};
+   Button ai=MontageUi.button(home,"Предложить другой план сцены",false,()->{});
+   box.addView(ai,box.indexOfChild(error));
+   ai.setOnClickListener(v->{
+    if(generating[0]){home.localModel.cancel();return;}
+    if(lock.isChecked()){error.setText("Сначала отключи закрепление сцены.");return;}
+    if(!studioIdle()||!home.powerReady())return;
+    generating[0]=true;ai.setText("Остановить генерацию");note.setEnabled(false);
+    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+    home.localModel.ask("Предложи один новый ракурс и движение камеры, двумя короткими фразами. Сцена: "+
+     CreativeStoryboard.shorten(name.getText()+" / "+note.getText(),410),(ok,response)->{
+      generating[0]=false;if(!dialog.isShowing()||home.isDestroyed())return;
+      ai.setText("Предложить другой план сцены");note.setEnabled(true);
+      dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+      if(!ok){error.setText(response);return;}
+      note.setText(CreativeStoryboard.shorten(response,SceneDraftPolicy.NOTE_LIMIT));
+      error.setText("Проверь заметку и сохрани нужный вариант. Само видео не меняется.");
+     });
+   });
+   dialog.setOnDismissListener(d->{if(generating[0])home.localModel.cancel();});
+  }
   dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
    if(importing||home.film.busy||!validSelection()||clips.get(selected)!=current){dialog.dismiss();return;}
    try{
@@ -1135,7 +1187,7 @@ final class MontageProject extends LinearLayout {
   label(box,"До восьми строк. Равномерно разложу их по таймлайну. Это шаблон, не распознавание слов из музыки.",14,Home.SUBTLE);
   EditText lines=sceneInput(box,"Текст песни или сценарий по строкам","",2048,true);
   Spinner motion=choice(box,"Анимация всех титров",TitleMotion.styles());motion.setSelection(1);
-  EditText description=home.localModel!=null&&home.localModel.isReady()
+  EditText description=home.studioModel()!=null&&home.studioModel().isReady()
    ?sceneInput(box,"Описание для Qwen (необязательно)","",420,true):null;
   if(description==null&&LocalInference.INCLUDED)
    label(box,"Для генерации титров по описанию сначала импортируй Qwen в разделе «ИИ-помощник».",14,Home.SUBTLE);
@@ -1178,6 +1230,162 @@ final class MontageProject extends LinearLayout {
     checkpoint();titles=generated;refresh();persist();dialog.dismiss();
    }catch(IllegalArgumentException failure){error.setText(failure.getMessage());}
   });
+ }
+ private boolean studioIdle(){
+  return "montage".equals(home.activePanel)&&!home.isFinishing()&&!home.isDestroyed()
+   &&!loading()&&!home.film.busy&&!director.analyzing()&&!home.modelBusy()&&library!=null&&durableReady;
+ }
+ private void updateBrand(BrandKit.Settings next){
+  if(!studioIdle()||next.equals(brand))return;
+  releasePreview();checkpoint();brand=next;refresh();persist();
+ }
+ private void pickStudio(int request,String type){
+  if(!studioIdle())return;
+  android.content.Intent pick=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT)
+   .setType(type).addCategory(android.content.Intent.CATEGORY_OPENABLE)
+   .putExtra(android.content.Intent.EXTRA_LOCAL_ONLY,true)
+   .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION|android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+  studioPickerId=library.active().id();studioPickerGeneration=home.generation;
+  try{home.startActivityForResult(pick,request);}catch(RuntimeException refused){studioPickerId=null;message("Не удалось открыть «Файлы».");}
+ }
+ void pickStudioResult(int request,int result,android.content.Intent picked){
+  String expected=studioPickerId;int generation=studioPickerGeneration;studioPickerId=null;
+  if(result!=android.app.Activity.RESULT_OK||picked==null||expected==null||!studioIdle()||generation!=home.generation||!expected.equals(library.active().id()))return;
+  Uri uri=picked.getData();
+  if(uri==null||!"content".equals(uri.getScheme())||(picked.getFlags()&android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)==0)return;
+  try{home.getContentResolver().takePersistableUriPermission(uri,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);}
+  catch(SecurityException refused){message("Android не дал постоянный доступ к файлу.");return;}
+  refreshGrants();
+  probeStudio(uri,request,expected,generation);
+ }
+ private void probeStudio(Uri uri,int request,String expected,int generation){
+  new Thread(()->{
+   long duration=-1;boolean image=false;
+   try{
+    if(request==PICK_BRAND){Bitmap raw=BrandOverlay.decode(home.getApplicationContext(),uri);if(raw!=null){raw.recycle();image=true;}}
+    else{var a=AudioMetadata.read(home.getApplicationContext(),uri);if(a.audioTracks()==1&&a.sample())duration=Math.min(MontagePolicy.MAX_MS,a.lengthUs()/1000);}
+   }catch(Exception|OutOfMemoryError unavailable){}
+   long length=duration;boolean validImage=image;
+   home.runOnUiThread(()->{
+    if(!studioIdle()||generation!=home.generation||!expected.equals(library.active().id()))return;
+    if(request==PICK_BRAND){
+     if(!validImage){message("Не удалось прочитать логотип.");return;}
+     updateBrand(brand.withLogo(uri));BrandKit.show(home,brand,this::updateBrand,()->pickStudio(PICK_BRAND,"image/*"));
+    }else if(length>=100)effectDialog(uri,length);
+    else message("Нужен читаемый файл с одной звуковой дорожкой.");
+   });
+  },"andrik-studio-file-check").start();
+ }
+ private void chooseEffect(){
+  if(!studioIdle())return;
+  var cue=studioAudio.effect();
+  if(cue==null){pickStudio(PICK_SOUND,"audio/*");return;}
+  new AlertDialog.Builder(home).setTitle("Звуковой эффект")
+   .setItems(new String[]{"Настроить выбранный","Выбрать другой"},(d,which)->{
+    if(which==1)pickStudio(PICK_SOUND,"audio/*");
+    else if(studioIdle())probeStudio(cue.uri(),PICK_SOUND,library.active().id(),home.generation);
+   }).setNegativeButton("Отмена",null).show();
+ }
+ private void removeEffect(){
+  if(!studioIdle()||studioAudio.effect()==null)return;
+  releasePreview();checkpoint();studioAudio=new StudioAudio.Settings(studioAudio.fadeInMs(),studioAudio.fadeOutMs(),null);refresh();persist();
+ }
+ private void configureFades(){
+  if(!studioIdle())return;
+  if(music==null){message("Сначала выбери музыку.");return;}
+  LinearLayout box=MontageUi.column(home);box.setPadding(px(16),px(6),px(16),px(8));
+  EditText in=titleNumber(box,"Появление, с (до 10)",studioAudio.fadeInMs());
+  EditText out=titleNumber(box,"Затухание, с (до 10)",studioAudio.fadeOutMs());
+  TextView error=label(box,"",14,0xffffd6aa);
+  AlertDialog d=new AlertDialog.Builder(home).setTitle("Плавность музыки").setView(box).setNegativeButton("Отмена",null).setPositiveButton("Применить",null).show();
+  d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+   if(!studioIdle())return;
+   try{
+    long a=MontagePolicy.milliseconds(in.getText().toString()),b=MontagePolicy.milliseconds(out.getText().toString());
+    if(a>10000||b>10000)throw new IllegalArgumentException("Укажи от 0 до 10 секунд.");
+    releasePreview();checkpoint();studioAudio=new StudioAudio.Settings((int)a,(int)b,studioAudio.effect());refresh();persist();d.dismiss();
+   }catch(IllegalArgumentException problem){error.setText(problem.getMessage()==null?"Проверь время переходов.":problem.getMessage());}
+  });
+ }
+ private void effectDialog(Uri uri,long length){
+  if(!studioIdle())return;
+  var original=studioAudio.effect();
+  boolean same=original!=null&&uri.equals(original.uri());
+  ScrollView scroll=new ScrollView(home);LinearLayout box=MontageUi.column(home);
+  box.setPadding(px(16),px(4),px(16),px(8));scroll.addView(box);
+  EditText start=titleNumber(box,"В аудиофайле: начало, с",same?original.startMs():0);
+  EditText end=titleNumber(box,"В аудиофайле: конец, с",same?original.endMs():Math.min(length,4000));
+  EditText offset=titleNumber(box,"С какой секунды проекта",same?original.offsetMs():0);
+  SeekBar gain=new SeekBar(home);gain.setContentDescription("Громкость звукового эффекта");gain.setMax(100);
+  gain.setProgress(same?original.gain():85);box.addView(gain);
+  TextView error=label(box,"",14,0xffffd6aa);
+  AlertDialog d=new AlertDialog.Builder(home).setTitle("Звуковой эффект").setView(scroll).setNegativeButton("Отмена",null).setPositiveButton("Поставить на таймлайн",null).show();
+  d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+   if(!studioIdle())return;
+   try{
+    long a=MontagePolicy.milliseconds(start.getText().toString()),b=MontagePolicy.milliseconds(end.getText().toString());
+    long pos=MontagePolicy.milliseconds(offset.getText().toString());
+    if(b>length||pos>=projectLength())throw new IllegalArgumentException("Конец за границей аудио или начало за пределами проекта.");
+    var cue=new StudioAudio.Cue(uri,a,b,pos,gain.getProgress());
+    releasePreview();checkpoint();studioAudio=new StudioAudio.Settings(studioAudio.fadeInMs(),studioAudio.fadeOutMs(),cue);refresh();persist();d.dismiss();
+   }catch(IllegalArgumentException failure){error.setText(failure.getMessage()==null?"Проверь время и длительность эффекта.":failure.getMessage());}
+  });
+ }
+ private void configureAtmosphere(){
+  if(!studioIdle())return;
+  var current=visualizer.atmosphere();
+  LinearLayout box=MontageUi.column(home);box.setPadding(px(16),px(6),px(16),px(8));
+  Spinner mode=choice(box,"Эффект",CreativeAtmosphereSpec.modes());mode.setSelection(current.mode());
+  Spinner color=choice(box,"Цвет",CreativeAtmosphereSpec.colors());color.setSelection(current.color());
+  Spinner strength=choice(box,"Интенсивность",CreativeAtmosphereSpec.strengths());strength.setSelection(current.strength());
+  Spinner speed=choice(box,"Скорость движения (кроме таймеров)",TitleMotion.speedLabels());speed.setSelection(current.speed());
+  Spinner direction=choice(box,"Направление движения",new String[]{"Обычное","Обратное"});direction.setSelection(current.reverse()?1:0);
+  new AlertDialog.Builder(home).setTitle("Motion Design").setView(box).setNegativeButton("Отмена",null)
+   .setPositiveButton("Применить",(d,i)->{
+    if(!studioIdle())return;
+    var selected=new CreativeAtmosphereSpec.Config(mode.getSelectedItemPosition(),color.getSelectedItemPosition(),strength.getSelectedItemPosition(),speed.getSelectedItemPosition(),direction.getSelectedItemPosition()==1);
+    if(selected.equals(current))return;
+    releasePreview();checkpoint();visualizer=visualizer.atmosphere(selected);refresh();persist();
+   }).show();
+ }
+ private void configureVisualizer(){
+  if(!studioIdle())return;
+  if(music==null||!available(music)||projectLength()<MontagePolicy.MIN_MS){message("Добавь клип и музыку, чтобы построить спектр.");return;}
+  String[] colors=TitleMotion.colors();
+  LinearLayout box=MontageUi.column(home);box.setPadding(px(16),px(6),px(16),px(8));
+  Spinner color=choice(box,"Цвет полос",colors);
+  SeekBar gain=new SeekBar(home);gain.setContentDescription("Высота полос спектра");gain.setMax(100);
+  gain.setProgress(visualizer.intensity());box.addView(gain);
+  AlertDialog.Builder builder=new AlertDialog.Builder(home).setTitle("Звуковой спектр · 8 частот").setView(box)
+   .setNegativeButton("Отмена",null).setPositiveButton("Проанализировать музыку",(d,i)->scanSpectrum(TitleMotion.color(color.getSelectedItemPosition()),gain.getProgress()));
+  if(visualizer.active())builder.setNeutralButton("Убрать спектр",(d,i)->{
+   if(!studioIdle())return;releasePreview();checkpoint();visualizer=visualizer.noSpectrum();refresh();persist();
+  });
+  builder.show();
+ }
+ private void scanSpectrum(int color,int gain){
+  if(!studioIdle()||accentCancel!=null||music==null||!home.powerReady())return;
+  var token=new java.util.concurrent.atomic.AtomicBoolean();accentCancel=token;
+  Uri track=music;long span=Math.min(MontagePolicy.MAX_MS,projectLength());releasePreview();
+  AlertDialog progress=new AlertDialog.Builder(home).setTitle("Анализ спектра")
+   .setMessage("Читаю восемь частот из выбранной аудиодорожки.")
+   .setNegativeButton("Остановить",(d,i)->cancelAccents()).create();
+  progress.setOnCancelListener(d->cancelAccents());progress.show();
+  new Thread(()->{
+   SpectrumPolicy.Spectrum data=null;
+   try{data=ClipAudioQuality.spectrum(home.getApplicationContext(),track,span,token::get);}
+   catch(Exception|OutOfMemoryError ignored){}
+   var found=data;
+   home.runOnUiThread(()->{
+    progress.dismiss();
+    if(accentCancel!=token)return;
+    accentCancel=null;
+    if(token.get()||!studioIdle()||!track.equals(music))return;
+    if(found==null||found.rows()==0){message("Не удалось измерить спектр музыки.");return;}
+    checkpoint();visualizer=new StudioVisualizer.Settings(true,color,gain,musicDelay,musicDelay==0,found,visualizer.atmosphere());refresh();persist();
+    message("Спектр добавлен. В предпросмотре он виден поверх видео.");
+   });
+  },"andrik-studio-spectrum").start();
  }
  private void editTitle(TitleTrackPolicy.Cue original){
   if(importing||home.film.busy||home.isFinishing())return;
@@ -1255,9 +1463,12 @@ final class MontageProject extends LinearLayout {
  private void projectOptions(MontageLibrary.Entry entry){
   if(!projectIdle())return;
   boolean current=entry.id().equals(library.active().id());
-  String[] choices=current?new String[]{"Переименовать","Сделать копию"}:new String[]{"Переименовать","Сделать копию","Удалить черновик"};
+  String[] choices=current?new String[]{"Переименовать","Сохранить версию"}:
+   new String[]{"Переименовать","Сделать копию","Сравнить с текущим","Удалить черновик"};
   new AlertDialog.Builder(home).setTitle(entry.name()).setItems(choices,(d,i)->{
+   if(i==1&&current){saveVersion(entry);return;}
    if(i<2)editName(entry,i+1);
+   else if(i==2){compareVersion(entry);return;}
    else new AlertDialog.Builder(home).setTitle("Удалить черновик?")
     .setMessage("«"+entry.name()+"». Удалятся только правки этого проекта. Исходники и готовые видео останутся.")
     .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(dialog,w)->{
@@ -1265,6 +1476,37 @@ final class MontageProject extends LinearLayout {
      try{library.delete(entry.id());showProjects();}catch(Exception failure){projectError();}
     }).show();
   }).setNegativeButton("Назад",(d,w)->showProjects()).show();
+ }
+ private void saveVersion(MontageLibrary.Entry name){
+  try{
+   var version=storeCreativeDraft(save(),"Версия · "+name.name());
+   message("Снимок проекта сохранён: "+version.name());showProjects();
+  }catch(Exception invalid){message(invalid.getMessage()==null?"Не удалось сохранить снимок.":invalid.getMessage());}
+ }
+ private static String versionSummary(Bundle state){
+  int count=state.getInt("count");
+  long length=0;
+  for(int n=0;n<count;n++){
+   Bundle c=state.getBundle("clip."+n);if(c==null)continue;
+   try{length+=ClipRatePolicy.duration(MontagePolicy.milliseconds(c.getString("to"))-MontagePolicy.milliseconds(c.getString("from")),c.getInt("rate",100));}
+   catch(IllegalArgumentException invalid){}
+  }
+  return count+" клип(ов) · "+MontagePolicy.seconds(length)+" с · "+state.getInt("titleCount")+" титр(ов)"
+   +" · "+(state.getString("music")==null?"без музыки":"с музыкой");
+ }
+ private void compareVersion(MontageLibrary.Entry past){
+  if(!projectIdle())return;
+  try{
+   Bundle draft=library.read(past.id()), current=save();
+   new AlertDialog.Builder(home).setTitle("Сравнение версий")
+    .setMessage(library.active().name()+" (текущая)\n"+versionSummary(current)+"\n\n"+past.name()+"\n"+versionSummary(draft)
+     +"\n\nВосстановление создаёт отдельную копию. Ни одна версия не перезаписывается.")
+    .setPositiveButton("Восстановить в копию",(d,i)->{
+     if(!projectIdle())return;
+     try{var restored=storeCreativeDraft(draft,"Восстановлено · "+past.name());openDirectorDraft(restored.id());}
+     catch(Exception invalid){message("Не удалось восстановить отдельную копию.");}
+    }).setNegativeButton("Назад",(d,i)->showProjects()).show();
+  }catch(Exception invalid){projectError();}
  }
  private void editName(MontageLibrary.Entry entry,int action){
   if(!projectIdle())return;
@@ -1308,6 +1550,17 @@ final class MontageProject extends LinearLayout {
    state.putInt("accentCoverage",(int)accentCoverage);
    if(beatGrid!=null)state.putString("beatGrid",beatGrid.encode());
   }
+  state.putBundle("studioBrand",brand.save());
+  if(visualizer.rendering())state.putBundle("studioVisualizer",visualizer.save());
+  if(studioAudio.fadeInMs()!=0||studioAudio.fadeOutMs()!=0||studioAudio.effect()!=null){
+   Bundle sound=new Bundle();sound.putInt("in",studioAudio.fadeInMs());sound.putInt("out",studioAudio.fadeOutMs());
+   if(studioAudio.effect()!=null){
+    var cue=studioAudio.effect();sound.putString("uri",cue.uri().toString());
+    sound.putInt("start",(int)cue.startMs());sound.putInt("end",(int)cue.endMs());
+    sound.putInt("offset",(int)cue.offsetMs());sound.putInt("gain",cue.gain());
+   }
+   state.putBundle("studioAudio",sound);
+  }
   state.putInt("titleCount",titles.size());
   for(int n=0;n<titles.size();n++){
    TitleTrackPolicy.Cue item=titles.get(n);Bundle title=new Bundle();
@@ -1335,6 +1588,14 @@ final class MontageProject extends LinearLayout {
  void restore(Bundle state){
   if(state==null)return;
   restoring=true;resetAccents();clips.clear();music=null;musicDelay=0;titles=List.of();
+  brand=BrandKit.Settings.restore(state.getBundle("studioBrand"));
+  visualizer=StudioVisualizer.Settings.restore(state.getBundle("studioVisualizer"));
+  studioAudio=StudioAudio.Settings.DEFAULT;Bundle sound=state.getBundle("studioAudio");
+  if(sound!=null)try{
+   String uriText=sound.getString("uri");
+   StudioAudio.Cue cue=uriText==null?null:new StudioAudio.Cue(Uri.parse(uriText),sound.getInt("start"),sound.getInt("end"),sound.getInt("offset"),sound.getInt("gain",100));
+   studioAudio=new StudioAudio.Settings(sound.getInt("in"),sound.getInt("out"),cue);
+  }catch(IllegalArgumentException ignored){}
   bitrateLevel=ExportTuning.level(state.getInt("bitrateLevel"));fpsChoice=ExportTuning.fpsChoice(state.getInt("fpsChoice"));
   for(int n=0;n<Math.min(TitleTrackPolicy.CAP,state.getInt("titleCount"));n++){
    Bundle title=state.getBundle("title."+n);if(title==null)continue;
@@ -1368,7 +1629,7 @@ final class MontageProject extends LinearLayout {
   }
   updateMusic();select(selected);restoring=false;
  }
- private int px(int dp){return Home.px(home,dp);}
+ int px(int dp){return Home.px(home,dp);}
  private TextView label(LinearLayout parent,String text,int sp,int color){
   return MontageUi.label(parent,text,sp>=17?sp:14,color==Home.SUBTLE?MontageUi.SUB:color==Home.ACCENT?MontageUi.TEAL:color);
  }

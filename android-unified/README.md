@@ -1,6 +1,6 @@
 # ANDRIK MOBILE для Honor 90
 
-Исходники локального Android-приложения. Ветка редизайна `android-unified-montage-123` от `android-unified-clean-ui`, выпуск 126 с прямым SFTP, пакет `com.andrikmetal.eyelocal.v8.preview`. Здесь нет APK, ключей подписи или паролей. Код контрольки и радио в эту папку не входит. См. [аудит и план ANDRIK MOBILE 5.0](docs/112-AUDIT-5-RU.md).
+Исходники локального Android-приложения. Ветка редизайна `android-unified-montage-123` от `android-unified-clean-ui`, выпуск 127 с прямым SFTP, пакет `com.andrikmetal.eyelocal.v8.preview`. Здесь нет APK, ключей подписи или паролей. Код контрольки и радио в эту папку не входит. См. [аудит и план ANDRIK MOBILE 5.0](docs/112-AUDIT-5-RU.md).
 
 ## Что входит в текущую сборку
 
@@ -12,6 +12,7 @@
 - 124: [Auto Director](docs/124-AUTO-DIRECTOR-RU.md), отдельный редактируемый черновик из выбранной папки и трека.
 - 125: [Shorts до 60 секунд и авто-кадрирование по лицам](docs/125-SHORTS-RU.md).
 - 126: [AI Creative Studio: планы сцен, анимация титров и Lyric Video](docs/126-CREATIVE-STUDIO-RU.md).
+- 127: [AI Creative Studio 5.0: конструктор, фото, Motion Design, Brand Kit, звук и локальные модели](docs/127-AI-CREATIVE-STUDIO-RU.md).
 
 ## На VPS
 
