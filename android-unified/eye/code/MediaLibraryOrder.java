@@ -11,7 +11,13 @@ final class MediaLibraryOrder {
  enum Sort{ RECENT, NAME, SIZE }
  record Item<T>(String key,String name,long bytes,long modified,T value){}
  static <T> List<Item<T>> filter(List<Item<T>> items,String query,Sort sort,boolean favoriteOnly,Set<String> favorites){
-  String[] words=normalize(query).strip().split("\\s+");
+  return filter(items,query,sort,favoriteOnly,favorites,MediaTags.Filter.ALL,i->List.of());
+ }
+ static <T> List<Item<T>> filter(List<Item<T>> items,String query,Sort sort,boolean favoriteOnly,Set<String> favorites,
+                                MediaTags.Filter tagFilter,java.util.function.Function<Item<T>,List<String>> findTags){
+  String text=MediaTags.searchText(query).strip();
+  String exact=text.startsWith("#")?text.substring(1).strip().replaceAll(" +"," "):null;
+  String[] words=text.split("\\s+");
   Comparator<Item<T>> names=Comparator.<Item<T>,String>comparing(i->normalize(i.name())).thenComparing(Item::key);
   Comparator<Item<T>> order=switch(sort){
    case RECENT->Comparator.<Item<T>>comparingLong(i->Math.max(-1,i.modified())).reversed().thenComparing(names);
@@ -21,8 +27,14 @@ final class MediaLibraryOrder {
   ArrayList<Item<T>> result=new ArrayList<>();
   outer:for(Item<T> item:items){
    if(favoriteOnly&&!favorites.contains(item.key()))continue;
-   String name=normalize(item.name());
-   for(String word:words)if(!name.contains(word))continue outer;
+   List<String> tags=findTags.apply(item);
+   if((tagFilter==MediaTags.Filter.TAGGED&&tags.isEmpty())||(tagFilter==MediaTags.Filter.UNTAGGED&&!tags.isEmpty()))continue;
+   String name=MediaTags.searchText(item.name());
+   List<String> normalizedTags=tags.stream().map(MediaTags::searchText).toList();
+   if(exact!=null){
+    if(exact.isEmpty()||!normalizedTags.contains(exact))continue;
+   }else for(String word:words)
+    if(!name.contains(word)&&normalizedTags.stream().noneMatch(tag->tag.contains(word)))continue outer;
    result.add(item);
   }
   result.sort(order);return result;

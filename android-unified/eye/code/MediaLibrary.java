@@ -22,15 +22,18 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Browser for an explicitly selected local folder. Only private favorites are written. */
+/** Browser for an explicitly selected local folder. Favorites and tags are private app data. */
 final class MediaLibrary extends LinearLayout {
  private static final int PAGE=12, MAX_FAVORITES=240;
  private final Home home;
  private final TextView summary,position;
  private final EditText query;
  private final LinearLayout cards;
- private final Button previous,next,folderBtn;
- private final SharedPreferences preferences;
+ private final Button previous,next,folderBtn,tagFilterButton;
+ private final SharedPreferences preferences,tagPreferences;
+ private final java.util.Map<String,List<String>> tags=new java.util.HashMap<>();
+ private MediaTags.Filter tagFilter=MediaTags.Filter.ALL;
+ private static final String[] TAG_FILTERS={"Все клипы","С тегами","Без тегов"};
  private final Set<String> favorites;
  private final LruCache<Uri,Bitmap> thumbnails=new LruCache<>(32);
  private final ExecutorService thumbWorker=Executors.newSingleThreadExecutor();
@@ -48,13 +51,20 @@ final class MediaLibrary extends LinearLayout {
   super(h);home=h;setOrientation(VERTICAL);
   preferences=h.getSharedPreferences("privateMediaLibrary",Context.MODE_PRIVATE);
   favorites=new HashSet<>(preferences.getStringSet("favorites",Set.of()));
+  tagPreferences=h.getSharedPreferences("privateMediaTags",Context.MODE_PRIVATE);
+  for(var row:tagPreferences.getAll().entrySet()){
+   if(tags.size()>=MediaTags.MAX_FILES)break;
+   if(!row.getKey().startsWith("v1|")||!(row.getValue() instanceof String value))continue;
+   List<String> decoded=MediaTags.read(value);
+   if(!decoded.isEmpty())tags.put(row.getKey(),decoded);
+  }
   line(this,"Показываю видео из выбранной папки телефона, без подпапок и облака.",Home.SUBTLE);
   LinearLayout filters=new LinearLayout(h);filters.setGravity(Gravity.CENTER_VERTICAL);
   folderBtn=Home.button(h,"Выбрать папку",Home.CARD,()->{if(h.clipFolder()==null)h.chooseLatestFolder(0,false);else h.latestFolderSettings();});
   Button reload=Home.button(h,"Обновить",Home.CARD,()->load(true));
   attachPair(filters,folderBtn,reload);addView(filters);
-  query=new EditText(h);query.setSingleLine(true);query.setHint("Поиск по названию");
-  query.setContentDescription("Поиск клипов по названию");
+  query=new EditText(h);query.setSingleLine(true);query.setHint("Поиск по названию и тегам");
+  query.setContentDescription("Поиск клипов по названию и тегам");
   query.setInputType(InputType.TYPE_CLASS_TEXT);
   query.setFilters(new InputFilter[]{new InputFilter.LengthFilter(80)});
   query.setBackground(Home.bg(h,Home.CARD));query.setTextColor(android.graphics.Color.WHITE);
@@ -65,6 +75,7 @@ final class MediaLibrary extends LinearLayout {
    public void onTextChanged(CharSequence s,int start,int before,int count){removeCallbacks(delayedFilter);postDelayed(delayedFilter,180);}
    public void afterTextChanged(Editable e){}
   });
+  line(this,"Точный поиск тега: #крупный план",Home.SUBTLE);
   line(this,"Сортировка",Home.SUBTLE);
   Spinner ordering=new Spinner(h);
   String[] names={"Сначала новые","По названию","Сначала большие"};
@@ -90,6 +101,8 @@ final class MediaLibrary extends LinearLayout {
   CheckBox only=new CheckBox(h);
   only.setText("Только избранное");only.setTextColor(Home.SUBTLE);only.setMinHeight(px(48));
   addView(only);only.setOnCheckedChangeListener((w,b)->{favoritesOnly=b;page=0;render();});
+  tagFilterButton=Home.button(h,"Теги: все клипы",Home.CARD,this::pickTagFilter);
+  addView(tagFilterButton,new LayoutParams(-1,-2));
   summary=line(this,"",Home.ACCENT);summary.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
   cards=new LinearLayout(h);cards.setOrientation(VERTICAL);addView(cards);
   position=line(this,"",Home.SUBTLE);position.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -148,12 +161,14 @@ final class MediaLibrary extends LinearLayout {
   if(summary==null||closed)return;
   cancelThumbs();cards.removeAllViews();
   folderBtn.setText(tree==null?"Выбрать папку":"Папка клипов");
+  tagFilterButton.setEnabled(ready);
+  tagFilterButton.setText("Теги: "+TAG_FILTERS[tagFilter.ordinal()].toLowerCase(java.util.Locale.forLanguageTag("ru")));
   previous.setVisibility(GONE);next.setVisibility(GONE);position.setText("");
   if(tree==null){summary.setText("Папка клипов ещё не выбрана.");return;}
   if(scanning!=null){summary.setText("Читаю список видео…");return;}
   if(!scanError.isEmpty()){summary.setText(scanError);return;}
   if(!ready){summary.setText("Нажми «Обновить», чтобы прочитать папку.");return;}
-  List<MediaLibraryOrder.Item<LocalMediaScan.Entry>> shown=MediaLibraryOrder.filter(items,query.getText().toString(),sort,favoritesOnly,favorites);
+  List<MediaLibraryOrder.Item<LocalMediaScan.Entry>> shown=MediaLibraryOrder.filter(items,query.getText().toString(),sort,favoritesOnly,favorites,tagFilter,i->clipTags(i.value()));
   String limit=limited?" · показана часть большой папки":"";
   if(shown.isEmpty()){
    summary.setText((items.isEmpty()?"В этой папке нет видео.":"По этому фильтру ничего не найдено.")+limit);return;
@@ -190,7 +205,11 @@ final class MediaLibrary extends LinearLayout {
    String size=entry.size()>0?Formatter.formatShortFileSize(home,entry.size()):"Размер не указан";
    String date=entry.modified()>0?android.text.format.DateFormat.getMediumDateFormat(home).format(new java.util.Date(entry.modified())):"";
    line(labels,size+(date.isEmpty()?"":" · "+date),Home.SUBTLE);
-   row.setContentDescription(name+" · "+size+(date.isEmpty()?"":" · "+date)+" · Открыть действия");
+   String mark=String.join(" · ",clipTags(entry));
+   if(!mark.isEmpty()){
+    TextView tagLine=line(labels,mark,Home.ACCENT);tagLine.setMaxLines(2);tagLine.setEllipsize(TextUtils.TruncateAt.END);
+   }
+   row.setContentDescription(name+" · "+size+(date.isEmpty()?"":" · "+date)+(mark.isEmpty()?"":" · Теги: "+mark)+" · Открыть действия");
    row.setOnClickListener(v->options(entry));
    LayoutParams rowSize=new LayoutParams(-1,-2);rowSize.bottomMargin=px(6);cards.addView(row,rowSize);
   }
@@ -222,18 +241,64 @@ final class MediaLibrary extends LinearLayout {
  private void options(LocalMediaScan.Entry item){
   if(!visible()||!LocalMediaScan.isChild(tree,item.uri())||!java.util.Objects.equals(tree,home.clipFolder()))return;
   String key=item.uri().toString();
-  String[] actions={"Смотреть","Добавить в текущий монтаж","Открыть в Video Master",favorites.contains(key)?"Убрать из избранного":"В избранное"};
+  String[] actions={"Смотреть","Добавить в текущий монтаж","Открыть в Video Master",favorites.contains(key)?"Убрать из избранного":"В избранное","Изменить теги"};
   new AlertDialog.Builder(home).setTitle(item.name()).setItems(actions,(d,i)->{
    if(!visible()||!java.util.Objects.equals(tree,home.clipFolder()))return;
    if(i==0){preview(item);return;}
    if(i==1){home.addLibraryClip(tree,item.uri());return;}
    if(i==2){home.showPanel("video-master");home.master.open(item.uri());return;}
+   if(i==4){editTags(item);return;}
    if(!favorites.remove(key)){
     if(favorites.size()>=MAX_FAVORITES){Toast.makeText(home,"Избранное заполнено: "+MAX_FAVORITES,Toast.LENGTH_SHORT).show();return;}
     favorites.add(key);
    }
    preferences.edit().putStringSet("favorites",new HashSet<>(favorites)).apply();render();
   }).setNegativeButton("Закрыть",null).show();
+ }
+ private void pickTagFilter(){
+  if(!visible()||!ready)return;
+  new AlertDialog.Builder(home).setTitle("Фильтр по тегам").setSingleChoiceItems(TAG_FILTERS,tagFilter.ordinal(),(d,i)->{
+   if(visible()){tagFilter=MediaTags.Filter.values()[i];page=0;render();}
+   d.dismiss();
+  }).setNegativeButton("Отмена",null).show();
+ }
+ private String tagKey(LocalMediaScan.Entry item){return MediaTags.identity(item.uri().toString(),item.size(),item.modified());}
+ private List<String> clipTags(LocalMediaScan.Entry item){
+  String key=tagKey(item);return key==null?List.of():tags.getOrDefault(key,List.of());
+ }
+ private boolean currentItem(LocalMediaScan.Entry item){
+  return visible()&&ready&&java.util.Objects.equals(tree,home.clipFolder())&&LocalMediaScan.isChild(tree,item.uri())
+   &&items.stream().anyMatch(i->i.value().equals(item));
+ }
+ private void editTags(LocalMediaScan.Entry item){
+  if(!currentItem(item))return;
+  String key=tagKey(item);
+  if(key==null){
+   Toast.makeText(home,"У файла нет размера или даты изменения. Теги нельзя надёжно привязать.",Toast.LENGTH_LONG).show();return;
+  }
+  LinearLayout fields=new LinearLayout(home);fields.setOrientation(VERTICAL);fields.setPadding(px(18),0,px(18),px(8));
+  line(fields,"До восьми тегов через запятую. Например: Лира, поезд, крупный план. Оставь поле пустым, чтобы снять теги.",Home.SUBTLE);
+  EditText words=new EditText(home);words.setId(View.generateViewId());words.setContentDescription("Теги клипа через запятую");
+  words.setTextColor(android.graphics.Color.WHITE);words.setMaxLines(4);
+  words.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+  words.setFilters(new InputFilter[]{new InputFilter.LengthFilter(MediaTags.MAX_INPUT)});
+  words.setText(MediaTags.encode(clipTags(item)));fields.addView(words);
+  TextView info=line(fields,"",0xffffd6aa);
+  ScrollView scroll=new ScrollView(home);scroll.addView(fields);
+  AlertDialog d=new AlertDialog.Builder(home).setTitle("Теги: "+item.name()).setView(scroll)
+   .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
+  d.show();
+  d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+   if(!currentItem(item)){d.dismiss();return;}
+   try{
+    List<String> next=MediaTags.parse(words.getText().toString());
+    if(!next.isEmpty()&&!tags.containsKey(key)&&tags.size()>=MediaTags.MAX_FILES)
+     throw new IllegalArgumentException("Заполнен лимит тегов для 1000 клипов. Сними теги с ненужного клипа.");
+    if(next.isEmpty()){tagPreferences.edit().remove(key).apply();tags.remove(key);}
+    else{tagPreferences.edit().putString(key,MediaTags.encode(next)).apply();tags.put(key,next);}
+    page=0;render();d.dismiss();
+   }catch(IllegalArgumentException bad){info.setText(bad.getMessage());}
+  });
  }
  private void preview(LocalMediaScan.Entry item){
   if(previewBusy)return;
