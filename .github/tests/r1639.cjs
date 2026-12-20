@@ -11,6 +11,6 @@ function phase(raw){
   const ctx={MUSIC_CLIP_SYNC_FILE_R1638:'/etc/andrik-radio/clip-sync-ms',MUSIC_CLIP_AUDIO_PRIME_MS_R1135:1050,readFileSync:()=>{if(raw===null)throw Error('missing');return raw;}};
   return JSON.parse(JSON.stringify(vm.runInNewContext(fn+'\nmusicClipPhaseR1638()',ctx)));
 }
-test('R1639 preserves default 830ms',()=>assert.deepEqual(phase(null),{supported:true,maxMs:2000,stepMs:10,advanceMs:830,primeMs:1170}));
+test('R1639 preserves default 1330ms',()=>assert.deepEqual(phase(null),{supported:true,maxMs:2000,stepMs:10,advanceMs:1330,primeMs:670}));
 test('R1639 allows 0..2000 in 10ms increments',()=>{for(let n=0;n<=2000;n+=10){const p=phase(String(n));assert.equal(p.advanceMs,n);assert.equal(p.primeMs,2000-n);}});
-test('R1639 rejects invalid and out-of-range values',()=>{for(const n of ['-10','2001','2010','835','NaN','', '2.0'])assert.equal(phase(n).advanceMs,830);});
+test('R1639 rejects invalid and out-of-range values',()=>{for(const n of ['-10','2001','2010','835','NaN','', '2.0'])assert.equal(phase(n).advanceMs,1330);});

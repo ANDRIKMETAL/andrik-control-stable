@@ -452,10 +452,10 @@ const MUSIC_CLIP_SYNC_ADVANCE_MS_R1478 = (()=>{
   return Number.isFinite(value)?Math.max(0,Math.min(1000,Math.round(value))):330;
 })();
 // R1638: read an optional bounded phase setting at each clip boundary.
-// Missing/invalid configuration uses the R1638 initial calibration (830 ms).
+// Missing or invalid configuration falls back to 1330 ms. Valid saved settings win.
 const MUSIC_CLIP_SYNC_FILE_R1638 = '/etc/andrik-radio/clip-sync-ms';
 function musicClipPhaseR1638(){
-  let advanceMs=830;
+  let advanceMs=1330;
   try{
     const raw=readFileSync(MUSIC_CLIP_SYNC_FILE_R1638,'utf8').trim();
     if(/^\d{1,4}$/.test(raw)){
