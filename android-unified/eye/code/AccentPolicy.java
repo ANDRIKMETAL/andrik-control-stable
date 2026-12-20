@@ -18,7 +18,7 @@ final class AccentPolicy {
   int i=(int)(timestampUs/(WINDOW_MS*1000));
   energy[i]+=energySum/channels;frames[i]++;
  }
- List<Long> finish(long readMs){
+ private ArrayList<Accent> peaks(long readMs){
   int limit=(int)Math.min(energy.length,Math.max(0,readMs/WINDOW_MS));
   double[] rms=new double[limit];
   for(int i=0;i<limit;i++)if(frames[i]>0)rms[i]=Math.sqrt(energy[i]/frames[i]);
@@ -33,13 +33,19 @@ final class AccentPolicy {
    }
    sum+=rms[i];
   }
+  return peaks;
+ }
+ List<Long> finish(long readMs){return pick(readMs,CAP);}
+ List<Long> rhythm(long readMs){return pick(Math.min(readMs,BeatGrid.SCAN_MS),600);}
+ private List<Long> pick(long readMs,int cap){
+  ArrayList<Accent> peaks=peaks(readMs);
   peaks.sort(Comparator.comparingDouble(Accent::strength).reversed().thenComparingLong(Accent::time));
   TreeSet<Long> kept=new TreeSet<>();
   for(Accent next:peaks){
    Long low=kept.floor(next.time),high=kept.ceiling(next.time);
    if(low!=null&&next.time-low<GAP_MS||high!=null&&high-next.time<GAP_MS)continue;
    kept.add(next.time);
-   if(kept.size()==CAP)break;
+   if(kept.size()==cap)break;
   }
   return List.copyOf(kept);
  }

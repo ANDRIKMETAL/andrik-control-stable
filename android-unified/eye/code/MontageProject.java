@@ -40,7 +40,10 @@ final class MontageProject extends LinearLayout {
  private java.util.concurrent.atomic.AtomicBoolean accentCancel;
  private final LinearLayout accentStrip;
  private final TextView accentStatus;
- private final Button accentScan,accentAdd,accentRemove,waveScan,auditionButton;
+ private final Button accentScan,accentAdd,accentRemove,waveScan,auditionButton,beatScan;
+ private final LinearLayout beatTools;
+ private final TextView beatInfo;
+ private BeatGrid.Grid beatGrid;
  private final MusicWaveView waveView;
  private final TextView auditionLabel;
  private final MusicAudition audition;
@@ -143,6 +146,11 @@ final class MontageProject extends LinearLayout {
   addView(accentProgress,new LayoutParams(-1,px(8)));
   accentScan=addButton(this,"Найти акценты",Home.CARD,()->scanAccents(true));
   waveScan=addButton(this,"Построить звуковую волну",Home.CARD,()->scanAccents(false));
+  beatScan=addButton(this,"Beat Sync · Оценить BPM",Home.CARD,()->scanAccents(false,true));
+  beatInfo=label(this,"",14,Home.ACCENT);
+  beatTools=new LinearLayout(home);beatTools.setOrientation(VERTICAL);addView(beatTools);
+  row(beatTools,"Сетка −20 мс",()->shiftBeatGrid(-20),"Сетка +20 мс",()->shiftBeatGrid(20));
+  addButton(beatTools,"Скрыть и убрать сетку",Home.CARD,this::clearBeatGrid);
   waveView=new MusicWaveView(home,time->{pickWavePoint(time);});
   addView(waveView,new LayoutParams(-1,px(58)));
   auditionButton=addButton(this,"Прослушать здесь",Home.CARD,this::playAudition);
@@ -399,6 +407,7 @@ final class MontageProject extends LinearLayout {
   else label(edit,"Источник недоступен. Черновик сохранён. Можно добавить файл заново и убрать недоступный фрагмент только из проекта.",14,Home.SUBTLE);
   row(edit,"Начало здесь",()->applyMark(true),"Конец здесь",()->applyMark(false));
   addButton(edit,"Разделить у указателя",Home.CARD,this::split);
+  if(beatGrid!=null)addButton(edit,"Разделить по ближайшему удару",Home.CARD,this::splitOnBeat);
   addButton(edit,"Дублировать фрагмент",Home.CARD,this::duplicateSegment);
   addButton(edit,"Кадр и зум"+(seg.reframes.isEmpty()?"":" · "+seg.reframes.size()),Home.CARD,()->showReframe(seg));
   Spinner rotate=choice(edit,"Поворот",new String[]{"Без поворота","90° вправо","180°","90° влево"});
@@ -427,12 +436,50 @@ final class MontageProject extends LinearLayout {
   return lengths;
  }
  private long projectLength(){long length=0;for(long clip:clipLengths())length+=clip;return length;}
+ private void refreshBeatGrid(long total,boolean track,boolean busy){
+  beatScan.setVisibility(track?VISIBLE:GONE);
+  beatScan.setText("Beat Sync · Оценить BPM");
+  beatScan.setEnabled(track&&!busy&&!importing&&total>=5000&&total<=MontagePolicy.MAX_MS);
+  boolean active=track&&beatGrid!=null;
+  beatInfo.setVisibility(active?VISIBLE:GONE);beatTools.setVisibility(active?VISIBLE:GONE);
+  if(active){
+   long delay=TimelineDragPolicy.offset(total,musicDelay);
+   beatInfo.setText("Пульс ≈ "+beatGrid.bpm()+" BPM · сетка по анализу до "+MontagePolicy.clock(Math.min(total,delay+beatGrid.to()))
+    +" · сдвиг "+(beatGrid.nudge()>0?"+":"")+beatGrid.nudge()+" мс");
+  }
+ }
+ private void shiftBeatGrid(int delta){
+  if(beatGrid==null||importing||accentCancel!=null||home.film.busy)return;
+  checkpoint();beatGrid=beatGrid.shift(delta);refresh();persist();
+ }
+ private void clearBeatGrid(){
+  if(beatGrid==null||importing||accentCancel!=null||home.film.busy)return;
+  checkpoint();beatGrid=null;rebuildEdit();refresh();persist();
+ }
+ private void splitOnBeat(){
+  if(beatGrid==null||!previewReady||!validSelection()||playable!=clips.get(selected)||home.film.busy||importing){
+   message("Открой предпросмотр клипа и поставь указатель рядом с ударом.");return;
+  }
+  List<Long> lengths=clipLengths();
+  if(lengths.size()!=clips.size())return;
+  Segment seg=clips.get(selected);
+  long clipStart=0;for(int i=0;i<selected;i++)clipStart+=lengths.get(i);
+  long local=ClipRatePolicy.duration(Math.max(0,playhead-seg.begin()),seg.rate);
+  long total=projectLength(),delay=TimelineDragPolicy.offset(total,musicDelay);
+  long hit=BeatGrid.nearest(BeatGrid.points(beatGrid,delay,total),clipStart+local,BeatGrid.SNAP_MS);
+  if(hit<clipStart||hit>=clipStart+lengths.get(selected)){
+   message("Нет удара в пределах 150 мс внутри этого клипа.");return;
+  }
+  long source=seg.begin()+ClipRatePolicy.sourceOffset(hit-clipStart,seg.rate);
+  splitAt(source,"Разрез по сетке · "+MontagePolicy.clock(hit)+". Исходник не изменён.");
+ }
  private void refreshAccents(long total){
   boolean track=music!=null&&available(music), busy=accentCancel!=null;
   accentProgress.setVisibility(busy?VISIBLE:GONE);
   accentScan.setText(busy?"Остановить поиск":"Найти акценты");
   accentScan.setEnabled(busy||(track&&total>0&&total<=MontagePolicy.MAX_MS&&!importing));
   waveScan.setVisibility(track?VISIBLE:GONE);waveScan.setEnabled(!busy&&track&&total>0&&total<=MontagePolicy.MAX_MS&&!importing);
+  refreshBeatGrid(total,track,busy);
   refreshWave(total);
   accentAdd.setEnabled(track&&validSelection()&&total>0&&total<=MontagePolicy.MAX_MS&&!busy&&!importing);
   accentRemove.setEnabled(!busy&&!importing&&selectedAccent>=0&&selectedAccent<total&&accents.contains(selectedAccent));
@@ -462,9 +509,10 @@ final class MontageProject extends LinearLayout {
   if(accentCancel!=null){accentCancel.set(true);accentCancel=null;refreshAccents(projectLength());}
  }
  private void resetAccents(){
-  cancelAccents();accents=List.of();selectedAccent=-1;accentCoverage=0;waveform=null;wavePoint=-1;
+  cancelAccents();accents=List.of();selectedAccent=-1;accentCoverage=0;waveform=null;wavePoint=-1;beatGrid=null;
  }
- private void scanAccents(boolean replaceMarks){
+ private void scanAccents(boolean replaceMarks){scanAccents(replaceMarks,false);}
+ private void scanAccents(boolean replaceMarks,boolean estimateBeat){
   if(accentCancel!=null){cancelAccents();return;}
   Uri track=music;long total=projectLength();
   if(track==null||!available(track)||total<=0||total>MontagePolicy.MAX_MS||importing||home.film.busy){
@@ -475,9 +523,10 @@ final class MontageProject extends LinearLayout {
   accentCancel=token;releasePreview();refreshAccents(total);
   new Thread(()->{
    ClipAudioQuality.Result found=null;
-   try{found=ClipAudioQuality.accents(home.getApplicationContext(),track,total-delay,token::get);}
+   try{found=ClipAudioQuality.accents(home.getApplicationContext(),track,estimateBeat?Math.min(BeatGrid.SCAN_MS,total-delay):total-delay,token::get);}
    catch(Exception|LinkageError ignored){}
    ClipAudioQuality.Result scanned=found;
+   BeatGrid.Grid proposed=estimateBeat&&scanned!=null&&!token.get()?BeatGrid.estimate(scanned.rhythm(),scanned.analyzedMs()):null;
    home.runOnUiThread(()->{
     if(accentCancel!=token||token.get()||home.isDestroyed()||home.isFinishing())return;
     accentCancel=null;
@@ -485,6 +534,13 @@ final class MontageProject extends LinearLayout {
      refreshAccents(projectLength());accentStatus.setText("Не удалось прочитать музыку. Прежние метки сохранены.");return;
     }
     waveform=scanned.waveform();
+    if(estimateBeat){
+     if(proposed!=null){checkpoint();beatGrid=proposed;rebuildEdit();refresh();persist();}
+     else refresh();
+     accentStatus.setText(proposed==null?"Устойчивый пульс не подтверждён. Прежняя сетка и ручные метки не изменены."
+       :"Построена примерная сетка. Это пульс, не такты: возможна половинная или двойная трактовка.");
+     return;
+    }
     if(replaceMarks){
      checkpoint();accents=AccentPolicy.ordered(scanned.accents().stream().map(t->t+delay).collect(java.util.stream.Collectors.toList()));
      selectedAccent=-1;accentCoverage=scanned.analyzedMs()+delay;
@@ -500,7 +556,7 @@ final class MontageProject extends LinearLayout {
  private void refreshWave(long total){
   boolean track=music!=null&&total>0&&total<=MontagePolicy.MAX_MS;
   long delay=TimelineDragPolicy.offset(total,musicDelay),at=wavePoint>=0?wavePoint:selectedAccent;
-  waveView.show(track?waveform:null,delay,total,accents,at);
+  waveView.show(track?waveform:null,delay,total,accents,track?BeatGrid.points(beatGrid,delay,total):List.of(),at);
   auditionButton.setVisibility(track?VISIBLE:GONE);
   auditionButton.setEnabled(auditionActive()||track&&at>=delay&&at<total&&accentCancel==null&&!importing);
   auditionButton.setText(auditionActive()?"Остановить прослушивание":"Прослушать здесь");
@@ -629,14 +685,15 @@ final class MontageProject extends LinearLayout {
   rebuildEdit();refresh();persist();
  }
  private boolean validSelection(){return selected>=0&&selected<clips.size();}
- private void split(){
+ private void split(){splitAt(playhead,"Клип разделён. Исходник не изменён.");}
+ private void splitAt(long pointer,String success){
   if(!validSelection()||importing)return;
   if(full()){message("В проекте уже 12 клипов. Убери один, чтобы разделить другой.");return;}
   Segment a=clips.get(selected);
   try{
-   if(!MontagePolicy.canSplit(a.begin(),playhead,a.end())||!ClipRatePolicy.valid(playhead-a.begin(),a.rate)||!ClipRatePolicy.valid(a.end()-playhead,a.rate)){message("Поставь указатель внутри клипа: с каждой стороны должно остаться не меньше 0,35 с.");return;}
-   checkpoint();Segment b=a.copy();a.to=MontagePolicy.seconds(playhead);b.from=a.to;clips.add(selected+1,b);
-   select(selected+1);persist();message("Клип разделён. Исходник не изменён.");
+   if(!MontagePolicy.canSplit(a.begin(),pointer,a.end())||!ClipRatePolicy.valid(pointer-a.begin(),a.rate)||!ClipRatePolicy.valid(a.end()-pointer,a.rate)){message("Поставь указатель внутри клипа: с каждой стороны должно остаться не меньше 0,35 с.");return;}
+   checkpoint();Segment b=a.copy();a.to=MontagePolicy.seconds(pointer);b.from=a.to;clips.add(selected+1,b);
+   select(selected+1);persist();message(success);
   }catch(IllegalArgumentException ex){message("Сначала исправь границы клипа.");}
  }
  private void applyMark(boolean start){
@@ -1097,6 +1154,7 @@ final class MontageProject extends LinearLayout {
   if(music!=null){
    state.putString("music",music.toString());state.putString("accents",AccentPolicy.encode(accents));
    state.putInt("accentCoverage",(int)accentCoverage);
+   if(beatGrid!=null)state.putString("beatGrid",beatGrid.encode());
   }
   state.putInt("titleCount",titles.size());
   for(int n=0;n<titles.size();n++){
@@ -1143,6 +1201,7 @@ final class MontageProject extends LinearLayout {
    musicDelay=Math.max(0,Math.min(MontagePolicy.MAX_MS,state.getInt("musicDelay")));
    accents=AccentPolicy.decode(state.getString("accents"));
    accentCoverage=Math.max(0,Math.min(MontagePolicy.MAX_MS,state.getInt("accentCoverage")));
+   beatGrid=BeatGrid.decode(state.getString("beatGrid"));
   }
   updateMusic();select(selected);restoring=false;
  }
