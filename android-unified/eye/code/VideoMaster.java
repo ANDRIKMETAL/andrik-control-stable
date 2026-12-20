@@ -45,6 +45,7 @@ final class VideoMaster extends LinearLayout {
   button("Сравнить до и после",Home.CARD,this::compare,true);
   button("Экспорт Мастер HQ",Home.CARD,this::hq,true);
   scanButton=button("Проверить клип по таймкодам",Home.MAIN_ACTION,this::diagnose,true);
+  button("Найти смену сцен",Home.CARD,this::findSceneCuts,true);
   scanBox=new LinearLayout(home);scanBox.setOrientation(VERTICAL);addView(scanBox,new LayoutParams(-1,-2));
   refresh();
  }
@@ -384,6 +385,69 @@ final class VideoMaster extends LinearLayout {
     viewReport(original,data,frames,sound,details);
    });
   },"eye-master-quality").start();
+ }
+ private void findSceneCuts(){
+  if(meta==null||checking!=null)return;
+  if(home.film.busy){home.msg("Дождись завершения текущего задания.");return;}
+  if(!home.powerReady())return;
+  releasePreview();
+  CancellationSignal token=new CancellationSignal();checking=token;
+  Uri original=input;Film.Meta data=meta;int request=generation;
+  scanBox.removeAllViews();
+  scanStatus=scanText("Ищу резкие смены планов…",true);
+  scanProgress=new ProgressBar(home,null,android.R.attr.progressBarStyleHorizontal);
+  scanProgress.setMax(100);
+  scanProgress.setContentDescription("Ход поиска смены сцен");
+  scanProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(Home.ACCENT));
+  scanBox.addView(scanProgress,new LayoutParams(-1,px(10)));
+  Button cancel=Home.button(home,"Отменить поиск",Home.CARD,()->cancelDiagnosis(true));
+  LayoutParams lp=new LayoutParams(-1,-2);lp.topMargin=px(8);scanBox.addView(cancel,lp);
+  refresh();revealReport();
+  new Thread(()->{
+   SceneCutPolicy.Report report=null;
+   try{
+    report=SceneCutScan.scan(home.getApplicationContext(),original,data.ms,token,(done,total)->{
+     if(done==total||done%4==0)
+      home.runOnUiThread(()->phase(token,"Проверяю кадры: "+done+" / "+total,100*done/Math.max(1,total)));
+    });
+   }catch(Exception|OutOfMemoryError unavailable){}
+   SceneCutPolicy.Report result=report;
+   home.runOnUiThread(()->{
+    if(checking!=token)return;
+    checking=null;
+    if(!valid())return;
+    refresh();
+    if(request!=generation)return;
+    scanBox.removeAllViews();scanStatus=null;scanProgress=null;
+    if(token.isCanceled()||!"video-master".equals(home.activePanel)){scanText("Поиск остановлен.",false);return;}
+    if(result==null){scanText("Не удалось прочитать кадры для поиска сцен.",false);return;}
+    home.recordTask("Поиск смены сцен");
+    showSceneCuts(original,data,result);
+   });
+  },"eye-master-scenes").start();
+ }
+ private void showSceneCuts(Uri original,Film.Meta data,SceneCutPolicy.Report result){
+  scanText("Возможные смены сцен",true);
+  scanText("Кадры: "+result.usable()+" из "+result.attempted()+" попыток ("+result.planned()+" запланировано) · шаг "+MasterPolicy.seconds(result.stepMs())+
+   " с. Последняя точка выборки: "+clock(result.lastMs())+
+   (result.attempted()<result.planned()?" · не весь ролик.":".")+
+   (result.missed()>0?" Пропусков: "+result.missed()+".":"")+
+   "\nЭто интервалы между кадрами, а не точные точки монтажа. Плавные переходы и очень короткие планы могут быть пропущены.",false);
+  if(result.informative()<3)scanText("Недостаточно читаемых кадров для уверенного вывода.",false);
+  else if(result.cuts().isEmpty())scanText("В выборке резких смен планов не найдено.",false);
+  else{
+   scanText("Нажми интервал, чтобы посмотреть кадры до и после возможной склейки.",false);
+   for(var cut:result.cuts()){
+    Button row=Home.button(home,clock(cut.beforeMs())+" – "+clock(cut.afterMs())+"  ›",Home.CARD,()->{
+     if(!original.equals(input))return;
+     long from=Math.max(0,cut.beforeMs()-1000),end=Math.min(data.ms,cut.afterMs()+1800);
+     play("Смена сцены · "+clock(cut.afterMs()),original,null,from,end,0,cut.beforeMs(),true);
+    });
+    LayoutParams lp=new LayoutParams(-1,-2);lp.bottomMargin=px(6);scanBox.addView(row,lp);
+   }
+   if(result.totalCuts()>result.cuts().size())scanText("Показано 40 самых выраженных изменений из "+result.totalCuts()+".",false);
+  }
+  revealReport();
  }
  private final class RegionView extends View {
   final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
