@@ -1,0 +1,82 @@
+name: ANDRIK Radio - refresh secondary control agent only
+on:
+  push:
+    branches: [radio/check-sync-agent-1670]
+    paths: [.github/workflows/r1670-sync-agent-secondary.yml]
+permissions:
+  contents: read
+concurrency:
+  group: andrik-radio-production
+  cancel-in-progress: false
+jobs:
+  refresh-secondary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Configure existing verified SSH connection
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do test -n "${!v}" || exit 1; done
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
+      - name: Refresh stale secondary control process; keep broadcast running
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' <<'PY'
+          import fcntl, json, os, subprocess, time, urllib.request
+          from pathlib import Path
+          assert os.geteuid()==0
+          RADIO='andrik-radio.service'
+          PRIMARY='andrik-radio-web-agent.service'
+          SECONDARY='andrik-radio-web.service'
+          SOURCE=Path('/usr/local/lib/andrik-radio-web-agent-r803.mjs')
+          def run(*a): return subprocess.check_output(a,text=True,timeout=20).strip()
+          def prop(u,n): return run('systemctl','show',u,'-p',n,'--value')
+          def live():
+              with urllib.request.urlopen('http://127.0.0.1:8080/status',timeout=5) as r: d=json.load(r)
+              m=d.get('runtimeMetricsR1160K',{})
+              p=m.get('musicClipR1480',{})
+              assert d['publisherRunning'] and d['transportHealthy'] and d['rtmpsEstablishedConnectionsR792']==2 and p.get('advanceMs')==1330
+              return (m.get('nodePid'),m.get('publisherPid')),p.get('lastApplied')
+          lock=os.open('/run/lock/andrik-radio-deploy.lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+          fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+          pids,last=live()
+          assert all(isinstance(p,int) and p>0 for p in pids)
+          agent_pid=prop(SECONDARY,'MainPID')
+          parent_pid=prop(PRIMARY,'MainPID')
+          assert prop(SECONDARY,'ActiveState')=='active' and prop(PRIMARY,'ActiveState')=='active' and int(agent_pid)>0 and int(parent_pid)>0 and agent_pid!=parent_pid
+          assert SOURCE.is_file() and not SOURCE.is_symlink()
+          for pid in (agent_pid,parent_pid):
+              cmd=Path('/proc',pid,'cmdline').read_bytes().split(b'\0')
+              assert os.fsencode(SOURCE) in cmd, 'Unexpected control-agent source'
+          src=SOURCE.read_text()
+          assert "+R1639-CLIP-SYNC" in src and "clipSyncControlR1638:true" in src and "if(action==='clip-sync-r1638')" in src
+          run('node','--check',str(SOURCE))
+          for u in (RADIO,PRIMARY):
+              for k in ('PartOf','BindsTo','Requires','Requisite','StopPropagatedFrom'):
+                  assert SECONDARY not in prop(u,k).split(), 'Service depends on secondary agent'
+          for k in ('PropagatesStopTo','RequiredBy','BoundBy','ConsistsOf'):
+              assert not {RADIO,PRIMARY}.intersection(prop(SECONDARY,k).split()), 'Secondary stop could affect another service'
+          for k in ('ExecStartPre','ExecStartPost','ExecStop','ExecStopPost'):
+              assert not prop(SECONDARY,k), 'Unexpected secondary agent lifecycle hook'
+          assert prop(SECONDARY,'MainPID')==agent_pid and live()[0]==pids
+          run('systemctl','restart',SECONDARY)
+          new=prop(SECONDARY,'MainPID')
+          assert new!=agent_pid and int(new)>0 and prop(SECONDARY,'ActiveState')=='active'
+          time.sleep(12)
+          got,last=live()
+          assert got==pids and prop(PRIMARY,'MainPID')==parent_pid and prop(SECONDARY,'MainPID')==new
+          print('VERIFIED: second control agent refreshed; same radio and publisher; 2 ingest lanes; phase 1330; latest clip',last)
+          
+          PY
