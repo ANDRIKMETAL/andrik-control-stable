@@ -1,0 +1,16 @@
+const {readFileSync}=require('node:fs');
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const vm=require('node:vm');
+const s=readFileSync(process.argv[2],'utf8');
+const f=s.match(/const BACKGROUND_START_LIMIT_R1671=72;\nfunction backgroundGuardStateR1671[\s\S]*?\n\}/)?.[0];
+assert.ok(f);
+const pick=vm.runInNewContext(f+'\nbackgroundGuardStateR1671;');
+const admit=s.match(/function musicClipPressureR1634[\s\S]*?\n\}/)?.[0];
+assert.ok(admit);
+const check=vm.runInNewContext('const BACKGROUND_START_LIMIT_R1671=72;\n'+admit+'\nmusicClipPressureR1634;');
+test('New background render waits before high CPU',()=>{assert.equal(check({cpu:72,load:1}),'cpu');assert.equal(check({cpu:71,load:1}),'');assert.equal(check({cpu:null,load:1}),'metrics-unavailable');assert.equal(check({cpu:60,load:5}),'load');});
+test('Active elective render pauses at 78, not 90',()=>{assert.equal(pick(77,false,0).action,'');assert.equal(pick(78,false,0).action,'pause');assert.equal(pick(91,false,0).action,'pause');});
+test('Resume after two consecutive cool observations only',()=>{assert.equal(pick(66,true,0).action,'');assert.equal(pick(66,true,1).action,'resume');assert.equal(pick(68,true,1).streak,0);assert.equal(pick(null,true,1).streak,0);});
+test('Uncertain CPU data never resumes a render',()=>{assert.equal(pick(null,false,0).action,'pause');assert.equal(pick(NaN,true,2).action,'');});
+test('Guard only attaches to the low-priority live preparation child',()=>{assert.match(s,/const onGuard=livePrepThrottleR1129&&!stationInsert\?child=>\{[\s\S]*?\}:null;\n  try\{\n    await runCapture\('nice',\['-n',String\(CLIP_PREP_NICE_R742\),'ffmpeg'/);});
