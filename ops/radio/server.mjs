@@ -767,7 +767,7 @@ const DISABLED_ALBUM_PREFIXES = Object.freeze([]);
 
 const state = {
   service: 'ANDRIK Metal Radio 24/7',
-  version: 'R1640-SELECTABLE-ROTATION+R1639-SYNC+R1479-ALBUM+R1643-DIAG-PACING+R1646-MP3-CACHE',
+  version: 'R1640-SELECTABLE-ROTATION+R1639-SYNC+R1479-ALBUM+R1643-DIAG-PACING+R1646-MP3-CACHE+R1661-CONTINUITY',
   cpuHeadroomProfileR794:'R796-LIVE-FAST-SCALE-COMPACT-EQ-FINITE-FADE-PRESCALED-STATIC',
   cpuHeadroomProfileR1129:CPU_HEADROOM_PROFILE_R1129,
   liveClipPrepThrottleR1277:'READRATE-0.35+NICE19+THREAD1',
@@ -6281,11 +6281,53 @@ function detachVideoFrameRelayR816(child){
   return {frames:Number(relay.frames||0),dropped};
 }
 
+// R1661: 1080p YUV420P at 25 fps used to allocate and concatenate 77.76 MB
+// of full frames per second in addition to the incoming pipe chunks. Assemble
+// directly into a private buffer. Never recycle a queued, retained or in-flight
+// frame. The master may repeat its last frame even after the initial write.
+function rawFrameWriterR1661(sink,master){
+  const owned=new WeakSet(),spare=[];
+  let partial=null,retired=null;
+  function drained(){
+    if(!retired||sink.destroyed||sink.writableLength!==0||sink.writableNeedDrain)return;
+    if(retired!==master.lastFrame&&spare.length<3)spare.push(retired);
+    retired=null;
+  }
+  function append(chunk,offset,position,length){
+    if(!partial){
+      partial=spare.pop();
+      if(!partial){
+        partial=Buffer.allocUnsafe(VIDEO_FRAME_BYTES_R816);
+        owned.add(partial);
+      }
+    }
+    if(offset===0&&length===chunk.length)partial.set(chunk,position);
+    else chunk.copy(partial,position,offset,offset+length);
+    if(position+length!==VIDEO_FRAME_BYTES_R816)return null;
+    const complete=partial;
+    partial=null;
+    return complete;
+  }
+  function write(frame){
+    const previous=master?.lastFrame;
+    const ok=sink.write(frame);
+    // Only the displaced frame can retire. A station lock may retain BLACK,
+    // and a second relay may own frames that were buffered before promotion.
+    if(previous&&previous!==master.lastFrame&&owned.has(previous)){
+      retired=previous;
+      drained();
+    }
+    return ok;
+  }
+  return {append,write,drained};
+}
+
 function attachVideoFrameRelayR816(child,videoSink,label='video'){
   const source=child?.stdout;
   if(!source||!videoSink||videoSink.destroyed||videoSink.writableEnded)throw new Error(`R816 ${label} rawvideo relay unavailable`);
   detachVideoFrameRelayR816(child);
-  const relay={source,sink:videoSink,label,active:true,frameParts:[],frameBytes:0,deferred:[],frames:0,waitingDrain:false,onDrain:null,onData:null,onError:null};
+  const relay={source,sink:videoSink,label,active:true,frameBytes:0,deferred:[],frames:0,waitingDrain:false,onDrain:null,onData:null,onError:null};
+  const writer=rawFrameWriterR1661(videoSink,publisher?.__r1085AudioMaster);
   const deferRemainder=(chunk,offset)=>{if(offset<chunk.length)relay.deferred.push(chunk.subarray(offset));};
   const consume=(chunk)=>{
     if(!relay.active||!chunk?.length)return;
@@ -6294,12 +6336,10 @@ function attachVideoFrameRelayR816(child,videoSink,label='video'){
     while(offset<chunk.length&&relay.active){
       const need=VIDEO_FRAME_BYTES_R816-relay.frameBytes;
       const take=Math.min(need,chunk.length-offset);
-      relay.frameParts.push(chunk.subarray(offset,offset+take));
+      const frame=writer.append(chunk,offset,relay.frameBytes,take);
       relay.frameBytes+=take;
       offset+=take;
-      if(relay.frameBytes===VIDEO_FRAME_BYTES_R816){
-        const frame=relay.frameParts.length===1?relay.frameParts[0]:Buffer.concat(relay.frameParts,VIDEO_FRAME_BYTES_R816);
-        relay.frameParts=[];
+      if(frame){
         relay.frameBytes=0;
 
         // R1160E: an old/racing normal feeder is never allowed to write even one
@@ -6493,7 +6533,7 @@ function attachVideoFrameRelayR816(child,videoSink,label='video'){
           diagRecordR802('r1160l-normal-video-exact-cadence',{childPid:Number(child.pid||0),mode:'ALL-REAL-FRAMES-NO-DROP-DUP',fps:VIDEO_FPS});
         }
         try{
-          ok=videoSink.write(frame);
+          ok=writer.write(frame);
         }finally{
           if(masterR1150){masterR1150.normalMp3EdgePassThroughR1150=false;masterR1150.normalVisualPassThroughR1160L=false;}
         }
@@ -6516,6 +6556,7 @@ function attachVideoFrameRelayR816(child,videoSink,label='video'){
           try{source.pause()}catch(_){ }
           relay.onDrain=()=>{
             if(!relay.active)return;
+            writer.drained();
             relay.waitingDrain=false;
             const queued=relay.deferred.splice(0);
             for(let i=0;i<queued.length&&relay.active;i++){
@@ -12300,6 +12341,7 @@ function attachAudioMasterPacedVideoRelayR1123(child,videoSink,label='video'){
     throw new Error('R1123 no R1120 buffered video frames to adopt');
   }
 
+  const writer=rawFrameWriterR1661(videoSink,master);
   const targetLeadSec=Number(master.targetAudioLeadSec||2.000);
   const smoothMusicClipR1135=String(label||'')==='music-clip';
   const stationInsertRelayR1142=String(label||'')==='station-insert';
@@ -12314,7 +12356,7 @@ function attachAudioMasterPacedVideoRelayR1123(child,videoSink,label='video'){
     master,targetLeadSec,minCatchupMs,minCatchupNs,
     queue:initialFrames,
     maxQueueFrames:Math.max(initialFrames.length+VIDEO_FPS*2,VIDEO_FPS*3),
-    frameParts:[],frameBytes:0,deferred:[],frames:0,
+    frameBytes:0,deferred:[],frames:0,
     waitingDrain:false,onDrain:null,onData:null,onError:null,onEnd:null,
     paceTimer:null,sourceEnded:false,tailResolve:null,tailTimer:null,
     underflows:0,overflowDrops:0,firstFrame:true,lastWriteNs:0n,
@@ -12411,16 +12453,11 @@ function attachAudioMasterPacedVideoRelayR1123(child,videoSink,label='video'){
       const need=VIDEO_FRAME_BYTES_R816-relay.frameBytes;
       const take=Math.min(need,chunk.length-offset);
 
-      relay.frameParts.push(chunk.subarray(offset,offset+take));
+      const frame=writer.append(chunk,offset,relay.frameBytes,take);
       relay.frameBytes+=take;
       offset+=take;
 
-      if(relay.frameBytes===VIDEO_FRAME_BYTES_R816){
-        const frame=relay.frameParts.length===1
-          ? relay.frameParts[0]
-          : Buffer.concat(relay.frameParts,VIDEO_FRAME_BYTES_R816);
-
-        relay.frameParts=[];
+      if(frame){
         relay.frameBytes=0;
         relay.queue.push(frame);
 
@@ -12471,7 +12508,6 @@ function attachAudioMasterPacedVideoRelayR1123(child,videoSink,label='video'){
     if(relay.frameBytes>0){
       state.videoRelayPartialBytesDropped=
         Number(state.videoRelayPartialBytesDropped||0)+Number(relay.frameBytes||0);
-      relay.frameParts=[];
       relay.frameBytes=0;
     }
     finishTail();
@@ -12508,6 +12544,7 @@ function attachAudioMasterPacedVideoRelayR1123(child,videoSink,label='video'){
 
   const onDrain=()=>{
     if(!relay.active)return;
+    writer.drained();
     relay.waitingDrain=false;
     relay.onDrain=null;
     const nowDrainR1480=smoothMusicClipR1135?process.hrtime.bigint():0n;
@@ -12683,7 +12720,7 @@ function attachAudioMasterPacedVideoRelayR1123(child,videoSink,label='video'){
       if(gapR1480>relay.maxFrameGapNsR1480)relay.maxFrameGapNsR1480=gapR1480;
       if(gapR1480>80000000n)relay.frameGapsOver80MsR1480++;
     }
-    const ok=videoSink.write(frame);
+    const ok=writer.write(frame);
 
     relay.frames++;
     if(stationInsertRelayR1142 && !relay.sourceEnded){
@@ -12884,6 +12921,34 @@ async function waitForClipEnd(exit,child,guardMs,duration,item,station){
   }
 }
 
+// A planned station occupies queue[queueIndex]. A timed one plays BETWEEN
+// entries, with queueIndex already pointing at the next listener item.
+// Both can end a batch. Keep the actual successor in the scheduler, so the
+// existing black bridge and prearm see the same owner as the next loop turn.
+function continueVideoQueueR1661(item){
+  if(stopping)return null;
+  const queued=queue[queueIndex]===item;
+  const at=queueIndex+(queued?1:0);
+  if(queue[at])return queue[at]; // includes a manual pick made during playback
+  if(at!==queue.length||!library.length)return null;
+  try{
+    const batch=rebalanceClipRotationR905(buildQueue());
+    if(!batch.length)return null;
+    fixAdjacentSongsR1451(batch,0);
+    // Discard the consumed prefix. The caller advances a queued item exactly
+    // once after its handoff. Timed inserts never advance the music cursor.
+    queue=queued?[item,...batch]:batch;
+    queueIndex=0;
+    state.queueLength=queue.length;
+    state.queuePosition=queued?1:0;
+    diagRecordR802('r1661-queue-continuation',{queued,station:stationInsertR802(item),nextType:batch[0].type});
+    return batch[0];
+  }catch(error){
+    state.lastWarning='R1661 queue refill: '+cleanText(error?.message||error);
+    return null; // keep the normal R745 recovery and WATCH alert on real failure
+  }
+}
+
 async function playVideoClipR691(previous,item,next,nextListenerPreviewR1135=null,followingAfterNextR1136=null){
   const itemId=primaryIdentity(item);
   if(suppressedVideoIdentityR744&&suppressedVideoIdentityR744===itemId){
@@ -12901,6 +12966,23 @@ async function playVideoClipR691(previous,item,next,nextListenerPreviewR1135=nul
   }catch(error){return await abortInsertHandoffR749(item,next,`clip cache: ${cleanText(error?.message||error)}`);}
 
   const stationInsert=item.sourceType==='radio-bumper'||String(item.sourceType||'').startsWith('radio-special');
+  // Stations do not consume rotation history. Their successor can be prepared
+  // now, including the end-of-batch station -> clip boundary.
+  if(stationInsert&&!next){
+    next=continueVideoQueueR1661(item);
+    followingAfterNextR1136=queue[queueIndex+(queue[queueIndex]===item?2:1)]||null;
+  }
+  // Music must first leave the shuffle bag. Commit only after live playback
+  // (including the existing no-replay EOF path), before finally picks a bridge.
+  const finishPlaybackR1661=()=>{
+    if(stopping)return false;
+    if(!stationInsert&&!item.filmSlot){
+      rememberSongR1451(item);
+      commitPlayedClipR1456(item);
+      if(!next)next=continueVideoQueueR1661(item);
+    }
+    return true;
+  };
   // R1280: a live cover transcode may use almost one whole vCPU even at nice19.
   // Freeze it before clip/station preparation so the proven R1278 station A/V timing
   // cannot be stretched by scheduler contention.
@@ -13367,7 +13449,7 @@ async function playVideoClipR691(previous,item,next,nextListenerPreviewR1135=nul
 
         // Station was already shown successfully.
         // Do NOT return it to the R814 retry loop.
-        return !stopping;
+        return finishPlaybackR1661();
       }
 
       if(postCommitNormalR1139){
@@ -13395,7 +13477,7 @@ async function playVideoClipR691(previous,item,next,nextListenerPreviewR1135=nul
             reason:'R1139-SOFT-EOF-TO-MP3'
           };
         }
-        return !stopping;
+        return finishPlaybackR1661();
       }
 
       state.lastError=`R816 clip EOF guard: ${eofReasonR1139}`;
@@ -13412,7 +13494,7 @@ async function playVideoClipR691(previous,item,next,nextListenerPreviewR1135=nul
       };
     }
     state.lastError='';
-    return !stopping;
+    return finishPlaybackR1661();
   }catch(error){
     stationHandoffActiveR804=false;
     state.lastError=`R816 VIDEO/AUDIO boundary handoff: ${cleanText(error?.message||error)}`;
@@ -14683,8 +14765,6 @@ async function radioLoop(){
           normalClipRetryR814.delete(primaryIdentity(item));
           // R764: only media that actually reached LIVE may become PREVIOUS.
           lastPlayed=item;
-          rememberSongR1451(item);
-          commitPlayedClipR1456(item);
           queueIndex++;
           if(item?.sourceType==='radio-bumper' && (item?.__manualPlannedR943===true||item?.__manualSelectedR1155===true)){
             songsSinceBumperR724=0;
