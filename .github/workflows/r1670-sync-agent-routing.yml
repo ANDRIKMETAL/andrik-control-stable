@@ -1,0 +1,57 @@
+name: ANDRIK Radio - identify the agent reporting to owner controls
+on:
+  push:
+    branches: [radio/check-sync-agent-1670]
+    paths: [.github/workflows/r1670-sync-agent-routing.yml]
+permissions:
+  contents: read
+concurrency:
+  group: andrik-radio-production
+  cancel-in-progress: false
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Configure existing verified SSH connection
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do test -n "${!v}" || exit 1; done
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
+      - name: Compare running radio agents against public heartbeat
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --apply' <<'PY'
+          import json, os, re, subprocess, urllib.request
+          from pathlib import Path
+          assert os.geteuid()==0
+          for proc in Path('/proc').iterdir():
+              if not proc.name.isdecimal(): continue
+              try:
+                  args=(proc/'cmdline').read_bytes().split(b'\0')
+                  found=next((x for x in args if x.startswith(b'/') and re.fullmatch(rb'.*/andrik-radio[^/]*agent[^/]*\.mjs',x)),None)
+                  if not found: continue
+                  p=Path(os.fsdecode(found))
+                  f=p.read_text()
+                  version=re.search(r"^const AGENT_VERSION_R803='([A-Za-z0-9+_-]+)'",f,re.M)
+                  cgroup=(proc/'cgroup').read_text()
+                  service=re.search(r'/([A-Za-z0-9_.@-]+\.service)(?:/|$)',cgroup)
+                  print('process',proc.name,'unit',service.group(1) if service else '(none)','source',p.name,'version',version.group(1) if version else '(unmatched)','has handler',"if(action==='clip-sync-r1638')" in f)
+              except (OSError,ValueError): pass
+          with urllib.request.urlopen('https://andrikmetal.com/api/public/radio-diagnostics-r803',timeout=6) as res:
+              d=json.load(res)
+          print('public agent',d.get('agentVersion'),'heartbeat',d.get('lastSeen'))
+          
+          PY
