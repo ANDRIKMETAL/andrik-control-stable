@@ -70,6 +70,7 @@ final class MontageProject extends LinearLayout {
  private final MontageHeader header;
  private final MontageTimelinePanel timeline;
  private final MontageMediaPanel mediaPanel;
+ final AutoDirector director;
  private final MontageAudioPanel audioPanel;
  private final MontageTitlesPanel titlesPanel;
  private final MontageExportPanel exportPanel;
@@ -136,6 +137,7 @@ final class MontageProject extends LinearLayout {
 
   mediaPanel=new MontageMediaPanel(home,this::showProjects,()->home.pickMontage(false),()->move(-1),()->move(1),this::duplicateSegment,this::removeSelected);
   projects=mediaPanel.projects;add=mediaPanel.add;
+  director=new AutoDirector(home,this);MontageUi.add(mediaPanel,"Auto Director · Собрать черновик",false,director::choose);
   edit=new MontageClipPanel(home);
   audioPanel=new MontageAudioPanel(home,()->home.pickMontage(true),this::removeMusic,this::toggleMix,
    ()->scanAccents(true),()->scanAccents(false),()->scanAccents(false,true),()->shiftBeatGrid(-20),()->shiftBeatGrid(20),
@@ -657,7 +659,21 @@ final class MontageProject extends LinearLayout {
    });
   },"andrik-fast-trim-check").start();
  }
- void leaveMontage(){flushPending();invalidateFast();releasePreview();}
+ void leaveMontage(){director.cancel();flushPending();invalidateFast();releasePreview();}
+ MontageLibrary.Entry storeDirectorDraft(Bundle state)throws org.json.JSONException{
+  if(library==null||!durableReady)throw new org.json.JSONException("Хранилище проектов недоступно.");
+  flushPending();
+  if(unsaved)throw new org.json.JSONException("Сначала сохрани текущий проект.");
+  String time=new java.text.SimpleDateFormat("dd.MM HH:mm:ss",java.util.Locale.ROOT).format(new java.util.Date());
+  return library.createSeparate("Auto Director "+time,state);
+ }
+ void openDirectorDraft(String id){
+  if(!projectIdle()||!durableReady)return;
+  flushPending();if(unsaved)return;
+  try{library.open(id);activatedProject();}
+  catch(org.json.JSONException ex){message("Не удалось открыть черновик. Он доступен в «Мои проекты».");}
+  catch(Exception ex){projectError();}
+ }
  private int outputLimit(){return quality.getSelectedItemPosition()==1?720:1080;}
  private String rateLabel(int level){
   if(level==0)return "Авто";

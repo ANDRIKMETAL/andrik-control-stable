@@ -96,6 +96,17 @@ public final class MontageLibraryTest {
   check(corruptIndex.data.get(INDEX).equals("{}")&&corruptIndex.data.get(LEGACY).equals(bytes));
   Fake writeFail=new Fake();writeFail.data.put(LEGACY,bytes);writeFail.fail=true;
   rejects(()->new MontageLibrary(writeFail.prefs));check(writeFail.data.get(LEGACY).equals(bytes));
+  Fake isolated=new Fake();
+  MontageLibrary library124=new MontageLibrary(isolated.prefs);
+  String open=library124.active().id();
+  library124.flush(state("untouched",6000));
+  String previousDraft=(String)isolated.data.get(BODY+open);
+  MontageLibrary.Entry separate=library124.createSeparate("Auto Director",state("separate",7000));
+  check(library124.active().id().equals(open)&&isolated.data.get(BODY+open).equals(previousDraft));
+  check(clipsAt(new MontageLibrary(isolated.prefs),separate.id()).endsWith("/separate"));
+  isolated.fail=true;
+  rejects(()->library124.createSeparate("Failed",state("draft",7000)));
+  check(library124.active().id().equals(open)&&library124.entries().size()==2&&isolated.data.get(BODY+open).equals(previousDraft));
   System.out.println("MONTAGE LIBRARY PASS");
  }
  private static Bundle state(String uri,long duration){

@@ -101,15 +101,20 @@ final class MontageLibrary {
   ArrayList<Entry> rows=new ArrayList<>(all);rows.removeIf(e->e.id().equals(id));
   commit(prefs.edit().remove(KEY_PREFIX+id).putString(INDEX,index(rows,selected)));all=List.copyOf(rows);
  }
- private Entry copy(String name,String source)throws JSONException{
+ synchronized Entry createSeparate(String name,Bundle state)throws JSONException{
+  return copy(name,MontageDraft.encode(state),false);
+ }
+ private Entry copy(String name,String source)throws JSONException{return copy(name,source,true);}
+ private Entry copy(String name,String source,boolean activate)throws JSONException{
   ready();
   if(all.size()>=CAP)throw error("Достигнут лимит проектов: "+CAP+".");
   String title=unique(name,null);
   checked(source);checkCapacity(null,source);
   Entry added=new Entry(newId(),title,now());
   ArrayList<Entry> rows=new ArrayList<>(all);rows.add(added);
-  commit(prefs.edit().putString(KEY_PREFIX+added.id(),source).putString(INDEX,index(rows,added.id())));
-  all=List.copyOf(rows);selected=added.id();return added;
+  String active=activate?added.id():selected;
+  commit(prefs.edit().putString(KEY_PREFIX+added.id(),source).putString(INDEX,index(rows,active)));
+  all=List.copyOf(rows);selected=active;return added;
  }
  private void checkCapacity(String replacing,String update)throws JSONException{
   long total=update.length();

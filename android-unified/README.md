@@ -1,6 +1,6 @@
 # ANDRIK MOBILE для Honor 90
 
-Исходники локального Android-приложения. Ветка редизайна `android-unified-montage-123` от `android-unified-clean-ui`, выпуск 123 с прямым SFTP, пакет `com.andrikmetal.eyelocal.v8.preview`. Здесь нет APK, ключей подписи или паролей. Код контрольки и радио в эту папку не входит. См. [аудит и план ANDRIK MOBILE 5.0](docs/112-AUDIT-5-RU.md).
+Исходники локального Android-приложения. Ветка редизайна `android-unified-montage-123` от `android-unified-clean-ui`, выпуск 124 с прямым SFTP, пакет `com.andrikmetal.eyelocal.v8.preview`. Здесь нет APK, ключей подписи или паролей. Код контрольки и радио в эту папку не входит. См. [аудит и план ANDRIK MOBILE 5.0](docs/112-AUDIT-5-RU.md).
 
 ## Что входит в текущую сборку
 
@@ -9,6 +9,7 @@
 - 118–119: [локальные теги медиатеки](docs/118-MEDIA-TAGS-RU.md), [Beat Sync](docs/119-BEAT-SYNC-RU.md).
 - 120–122: [поиск смены сцен](docs/120-SCENE-CUTS-RU.md), [карточки QC](docs/121-QC-CARDS-RU.md), [варианты Smart Shorts](docs/122-SMART-SHORTS-RU.md).
 - 123: [пять вкладок монтажного стола](docs/123-MONTAGE-UI-RU.md), общий таймлайн, статус сохранения и проверка совместимости быстрого экспорта до появления кнопки.
+- 124: [Auto Director](docs/124-AUTO-DIRECTOR-RU.md), отдельный редактируемый черновик из выбранной папки и трека.
 
 ## На VPS
 
@@ -26,7 +27,7 @@
 
 ```bash
 export ORG_GRADLE_PROJECT_eyeExistingAppId=com.andrikmetal.eyelocal.v8.preview
-export ORG_GRADLE_PROJECT_eyeNextVersionCode=123
+export ORG_GRADLE_PROJECT_eyeNextVersionCode=124
 bash eye/build.sh
 ```
 
