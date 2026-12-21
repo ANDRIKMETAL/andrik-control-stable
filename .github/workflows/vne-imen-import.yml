@@ -1,0 +1,105 @@
+name: ANDRIK - import approved Vne Imen album
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/vne-imen-import.yml]
+permissions: {}
+concurrency: import-vne-imen
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Fetch and verify the original public album
+        run: |
+          curl -fsSL --retry 3 --max-time 180 --max-filesize 106685325 -o album.zip 'https://drive.usercontent.google.com/download?id=1zXhbCr2IaOnRqg08yFPFeu54C89O9ue8&export=download&confirm=t'
+          echo '1cf820d58acc054f0533ac6e365565b5a5c940a017f3236d1a9a4a4279b50962  album.zip' | sha256sum -c
+      - name: Import the eleven originals and ZIP via ANDRIK Control
+        env:
+          ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
+        run: |
+          python3 -I - <<'PY'
+          import hashlib, http.client, json, os, time, zipfile
+          from urllib.parse import quote, urlencode
+
+          auth = os.environ['ADMIN_KEY'].strip()
+          assert auth
+          def send(path, method='GET', data=None, headers=None, raw=False):
+              conn = http.client.HTTPSConnection('andrikmetal.com', timeout=90)
+              try:
+                  h = {'User-Agent':'ANDRIK-album-import', 'Cache-Control':'no-cache', **(headers or {})}
+                  if path.startswith('/api/control/music/'):
+                      h['Authorization'] = 'Bearer ' + auth
+                  conn.request(method, path, body=data, headers=h)
+                  res = conn.getresponse()
+                  if res.status != 200:
+                      raise RuntimeError(f'{method} {path.split("?")[0]}: HTTP {res.status}')
+                  if raw:
+                      return hashlib.file_digest(res, 'sha256').hexdigest()
+                  result = json.load(res)
+                  assert result['ok']
+                  return result
+              finally:
+                  conn.close()
+
+          def status():
+              albums = send('/api/control/music/albums?album=vne-imen')['albums']
+              return next((a for a in albums if a['slug']=='vne-imen'), None)
+
+          for _ in range(24):
+              album = status()
+              if album:
+                  break
+              time.sleep(10)
+          assert album and album['prefix']=='albums/vne-imen/'
+          stems = 'bezdna-eto-ty ne-sotvori-sebe-kumira poka-ne-prishla-mysl bezmolvnyy-svet tishina-vnutri shakti-plamya-i-sut zhivi-seychas zdes-i-seychas ne-derzhi-nebo om-ya-okean nothing-to-become'.split()
+          names = [f'{i:02}-{s}.mp3' for i,s in enumerate(stems,1)]
+          existing = {t['key']:t for t in album['tracks']}
+          assert not album['duplicateCount'] and set(existing) <= {album['prefix']+n for n in names}
+          with zipfile.ZipFile('album.zip') as archive:
+              entries = sorted(archive.namelist())
+              assert len(entries)==len(names) and not archive.testzip()
+              for i,(entry,name) in enumerate(zip(entries,names),1):
+                  assert entry.startswith(f'{i:02}.') and entry.endswith('.mp3')
+                  key = album['prefix']+name
+                  content = archive.read(entry)
+                  title = entry[3:-4]
+                  if key not in existing:
+                      meta = {'title': title, 'artist':'ANDRIK', 'album':'Вне имён', 'number':str(i), 'year':'2026', 'genre':'Heavy Metal'}
+                      headers = {'x-andrik-track-'+k:quote(v) for k,v in meta.items()}
+                      headers['Content-Type'] = 'audio/mpeg'
+                      uploaded = send('/api/control/music/mp3?folder=albums/vne-imen&name='+name, 'PUT', content, headers)
+                      assert uploaded['key']==key and uploaded['size']==len(content)
+                  else:
+                      assert existing[key]['title']==title
+                  assert send('/api/music/download?'+urlencode({'key':key}), raw=True)==hashlib.sha256(content).hexdigest()
+                  print('Verified',name,flush=True)
+
+          if not status()['zip']['exists']:
+              def multipart(step, method, data=None, **params):
+                  headers = {'Content-Type':'application/json' if step=='complete' else 'application/octet-stream'}
+                  return send('/api/control/music/albums/mpu/'+step+'?'+urlencode({'album':'vne-imen',**params}),method,data,headers)
+              started = multipart('start','POST')
+              uid = started['uploadId']
+              try:
+                  parts = []
+                  with open('album.zip','rb') as f:
+                      while chunk := f.read(started['partSize']):
+                          for attempt in range(3):
+                              try:
+                                  part = multipart('part','PUT',chunk,uploadId=uid,partNumber=len(parts)+1)
+                                  break
+                              except Exception:
+                                  if attempt==2:
+                                      raise
+                                  time.sleep(4)
+                          parts.append({'partNumber':part['partNumber'],'etag':part['etag']})
+                  multipart('complete','POST',json.dumps({'parts':parts}).encode(),uploadId=uid)
+              except Exception:
+                  multipart('abort','DELETE',uploadId=uid)
+                  raise
+          album = status()
+          assert album['trackCount']==11 and album['zip']['size']==106685325
+          assert send('/api/music/album-download?album=vne-imen',raw=True)=='1cf820d58acc054f0533ac6e365565b5a5c940a017f3236d1a9a4a4279b50962'
+          print('Verified album ZIP and 11 tracks')
+          PY
