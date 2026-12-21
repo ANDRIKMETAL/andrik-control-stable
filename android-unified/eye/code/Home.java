@@ -187,7 +187,7 @@ public class Home extends Activity {
   fast.setTypeface(Typeface.DEFAULT_BOLD);fast.setAccessibilityHeading(true);
   LinearLayout first=quickRow(),second=quickRow();
   quick(first,"Shorts","9:16",0xff66deff,0xff0d354b,"M5 2H19V22H5Z M10 8L15 12L10 16Z",()->showPanel("shorts"));
-  quick(first,"Звук","В M4A",0xffc7a6ff,0xff2b2046,"M3 10V14 M7 6V18 M12 2V22 M17 7V17 M21 10V14",()->showPanel("sound"));
+  quick(first,"Звук","M4A · LUFS",0xffc7a6ff,0xff2b2046,"M3 10V14 M7 6V18 M12 2V22 M17 7V17 M21 10V14",()->showPanel("sound"));
   quick(second,"Фото","В JPG",0xff74e5c4,0xff0c3836,"M2 3H22V21H2Z M2 17L9 10L15 16L18 13L22 17 M16 8H17",this::openPhoto);
   quick(second,"На VPS","SFTP",0xffffaa9b,0xff402330,"M3 15V21H21V15 M12 16V3 M5 10L12 3L19 10",()->showPanel("vps"));
   hubItem("montage","Монтажный стол","Клипы, кадр и музыка");
@@ -475,7 +475,8 @@ public class Home extends Activity {
   line("Для последнего клипа выбери папку в разделе «Файлы».",14,SUBTLE);
   smartShorts=new SmartShorts(this);list.addView(smartShorts);
 
-  panel("sound","Звук · M4A");
+  panel("sound","Звук");
+  add("Выровнять папку · −14 LUFS",MAIN_ACTION,()->startActivity(new Intent(this,TrackLevelActivity.class)));
   add("Извлечь звук из видео",MAIN_ACTION,()->pick(20,30));
   add("Прослушать последний M4A",CARD,this::playAudio);
   add("Редактировать дорожки в монтаже",CARD,()->{showPanel("montage");montage.showAudioLane();});

@@ -18,6 +18,7 @@
 <data android:scheme="andrikeye" android:host="open" android:path="/settings"/>
 </intent-filter>
 </activity>
+<activity android:name=".TrackLevelActivity" android:exported="false" android:enableOnBackInvokedCallback="true" android:configChanges="orientation|screenSize|keyboardHidden"/>
 <activity android:name=".SettingsTransfer" android:exported="false"/>
 <activity android:name=".JpegTool" android:exported="false"/>
 <activity android:name=".Demo" android:exported="false"/>
