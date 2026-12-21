@@ -37,6 +37,34 @@ EXPECTED_SYNC=None
 EXPECTED_MIX={"mp3":3,"clips":1}
 def log(*a): print(*a,flush=True)
 def patch(data,pairs):
+    if 'function backgroundGuardStateR1671(' in data:
+        # Preserve the VPS CPU policy, including its consecutive cool samples.
+        anchor="  let coolSamplesR1671=0,pausedR1635=false;"
+        decision="    coolSamplesR1671=decision.streak;"
+        pause="      if(decision.action==='pause'&&child.kill('SIGSTOP')){pausedR1635=true;clipProgressR1634.paused=true;}"
+        resume="      else if(decision.action==='resume'&&child.kill('SIGCONT')){pausedR1635=false;clipProgressR1634.paused=false;coolSamplesR1671=0;}"
+        pairs=[
+          (anchor,anchor+"""
+  const guard={
+    holds:0,pauses:0,until:0,
+    hold(ms){if(!pausedR1635)this.holds+=ms>=250?2:1;}
+  };
+  if(livePrepThrottleR1129&&!stationInsert)activeClipGuard=guard;"""),
+          (decision,decision+"""
+    const framePause=!pausedR1635 && guard.holds>=2 && guard.pauses<10 && decision.action!=='pause';
+    guard.holds=0;"""),
+          (pause,"""      if((decision.action==='pause'||framePause)&&child.kill('SIGSTOP')){
+        pausedR1635=true;clipProgressR1634.paused=true;
+        clipProgressR1634.pauseReason=framePause?'frames':'cpu';
+        if(framePause){guard.pauses++;guard.until=Date.now()+6000;}
+      }"""),
+          (resume,"""      else if(decision.action==='resume'&&Date.now()>=guard.until&&child.kill('SIGCONT')){
+        pausedR1635=false;clipProgressR1634.paused=false;coolSamplesR1671=0;
+        clipProgressR1634.pauseReason=null;
+      }"""),
+          (pairs[1][0].strip(),pairs[1][1].strip()),
+          (pairs[2][0],"let activeClipGuard=null;"+chr(10)+pairs[2][0]),
+          *pairs[3:]]
     for old,new in pairs:
         if data.count(new)==1: continue
         if data.count(old)!=1: raise RuntimeError("Compatibility anchor missing: "+old.splitlines()[0][:100])
@@ -106,12 +134,6 @@ def main():
         m=path.lstat()
         if not stat.S_ISREG(m.st_mode) or m.st_nlink!=1: raise RuntimeError("Unexpected source file type")
         old=path.read_text()
-        if not args.apply:
-            for i,line in enumerate(old.splitlines()):
-                if re.search(r'R1671|R1661|pausedR1635|highSamplesR1635|onGuard=live|continuity-hold|liveMusicClipBuildR1528|SIGSTOP|SIGCONT',line) and not re.search(r'key|secret|token|https?://',line,re.I):
-                    log(i,line[:320])
-            verify(False)
-            return
         new=patch(old,PATCHES[key]);check(path,new);changes.append((path,old,new,m))
     log("Exact anchors and Node syntax verified for radio.")
     if not args.apply: verify(False);return
