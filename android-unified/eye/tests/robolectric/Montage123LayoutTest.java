@@ -21,7 +21,7 @@ public class Montage123LayoutTest {
   root.layout(0,0,w,h);
  }
  private Button button(View root,String text){
-  if(root instanceof Button b&&text.contentEquals(b.getText()))return b;
+  if(root instanceof Button b&&(text.contentEquals(b.getText())||b.getContentDescription()!=null&&text.contentEquals(b.getContentDescription())))return b;
   if(root instanceof ViewGroup g)for(int n=0;n<g.getChildCount();n++){
    Button found=button(g.getChildAt(n),text);if(found!=null)return found;
   }
@@ -64,11 +64,11 @@ public class Montage123LayoutTest {
    LinearLayout buttons=(LinearLayout)m.dock().getChildAt(0);
    for(int i=0;i<5;i++)buttons.getChildAt(i).performClick();
    m.move(1);assertEquals("content://fixture/clip1",m.save().getBundle("clip.0").getString("uri"));
-   button(m,"Отменить").performClick();
+   button(m.top(),"Отменить").performClick();
    assertEquals("content://fixture/clip0",m.save().getBundle("clip.0").getString("uri"));
-   button(m,"Повторить").performClick();
+   button(m.top(),"Повторить").performClick();
    assertEquals("content://fixture/clip1",m.save().getBundle("clip.0").getString("uri"));
-   button(m,"Отменить").performClick();
+   button(m.top(),"Отменить").performClick();
    try{
     java.lang.reflect.Field playhead=MontageProject.class.getDeclaredField("playhead");playhead.setAccessible(true);playhead.setLong(m,2500L);
    }catch(ReflectiveOperationException e){throw new AssertionError(e);}
@@ -76,7 +76,7 @@ public class Montage123LayoutTest {
    assertTrue(button(m,"Разделить у указателя").performClick());
    assertEquals(3,m.save().getInt("count"));
    assertEquals("2,5",m.save().getBundle("clip.0").getString("to"));
-   button(m,"Отменить").performClick();
+   button(m.top(),"Отменить").performClick();
    m.flushPending();
    Bundle saved=m.save();assertEquals(2,saved.getInt("count"));
    assertEquals("content://fixture/music",saved.getString("music"));

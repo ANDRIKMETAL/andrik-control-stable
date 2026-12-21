@@ -1,0 +1,113 @@
+package com.andrikmetal.eyelocal;
+
+import android.os.Looper;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.HorizontalScrollView;
+import android.widget.Button;
+import org.robolectric.RuntimeEnvironment;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=34,qualifiers="w393dp-h780dp-port")
+public class Montage137TimelineTest {
+ private static void layout(View target,int w,int h){
+  target.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),
+   View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));
+  target.layout(0,0,w,h);
+ }
+ @Test public void initialLayoutPinsPlayerAboveRulerAndKeepsExportDock(){
+  try(var controller=Robolectric.buildActivity(Home.class).setup()){
+   var home=controller.get();home.showPanel("montage");
+   var m=home.montage;var header=m.top();
+   assertTrue(header.isShown());assertNotNull(header.projectFrame);
+   layout(home.findViewById(android.R.id.content),Home.px(home,393),Home.px(home,780));
+   assertTrue(header.getBottom()<=home.dashboard.getTop());
+   assertTrue(home.dashboard.getBottom()<=m.dock().getTop());
+   assertEquals("Воспроизвести монтаж",header.project.getContentDescription());
+  }
+ }
+ @Test public void tapRulerAndJoinShareTimeAndZoomKeepsPivot(){
+  AtomicLong time=new AtomicLong(-1);AtomicInteger join=new AtomicInteger(-1);
+  var c=RuntimeEnvironment.getApplication();
+  var ruler=new AudioCutLane(c,new AudioCutLane.Actions(){
+   @Override public void seek(long value){time.set(value);}
+   @Override public void openJoin(int incoming){join.set(incoming);}
+  });
+  var v=List.of(new AudioCutLane.Span(0,30_000,"Лира"),new AudioCutLane.Span(30_000,60_000,"Группа"));
+  ruler.show(v,List.of(List.of()),List.of(),List.of(),List.of(5000L),60_000,0,0,0,true);
+  ruler.videoArt(List.of(),0,List.of(new AudioCutLane.Join(30_000,1,true)));
+  int width=Home.px(c,393),height=Home.px(c,400);
+  layout(ruler,width,height);shadowOf(Looper.getMainLooper()).idle();layout(ruler,width,height);
+  var scroll=findScroll(ruler);assertNotNull(scroll);
+  var canvas=scroll.getChildAt(0);assertTrue(canvas.getWidth()>0);
+  int mid=canvas.getWidth()/2;
+  tap(canvas,mid,Home.px(c,10));
+  assertEquals(30_000,time.get(),300);
+  tap(canvas,mid,Home.px(c,45));
+  assertEquals(1,join.get());
+  var plus=findButton(ruler,"Увеличить масштаб таймлайна");assertNotNull(plus);assertTrue(plus.performClick());
+  layout(ruler,width,height);
+  assertTrue(scroll.getChildAt(0).getWidth()>scroll.getWidth());
+  assertTrue(scroll.getScrollX()>0);
+  tap(canvas,scroll.getScrollX()+mid,Home.px(c,10));
+  assertEquals(30_000,time.get(),350);
+ }
+ @Test public void twoFingerGestureDoesNotTapOrMoveAnEdit(){
+  AtomicLong time=new AtomicLong(-1);
+  var c=RuntimeEnvironment.getApplication();
+  var ruler=new AudioCutLane(c,new AudioCutLane.Actions(){
+   @Override public void seek(long value){time.set(value);}
+  });
+  ruler.show(List.of(new AudioCutLane.Span(0,60_000,"Клип")),List.of(),List.of(),60_000,0,-1,true);
+  int width=Home.px(c,393),height=Home.px(c,400);
+  layout(ruler,width,height);shadowOf(Looper.getMainLooper()).idle();layout(ruler,width,height);
+  var viewport=findScroll(ruler);assertNotNull(viewport);
+  int original=viewport.getChildAt(0).getWidth();float middle=viewport.getWidth()/2f,y=Home.px(c,34);
+  int finger=MotionEvent.ACTION_POINTER_INDEX_SHIFT;
+  event(viewport,0,MotionEvent.ACTION_DOWN,y,middle-25);
+  event(viewport,15,MotionEvent.ACTION_POINTER_DOWN|(1<<finger),y,middle-25,middle+25);
+  event(viewport,33,MotionEvent.ACTION_MOVE,y,middle-55,middle+55);
+  event(viewport,50,MotionEvent.ACTION_MOVE,y,middle-85,middle+85);
+  event(viewport,67,MotionEvent.ACTION_MOVE,y,middle-115,middle+115);
+  event(viewport,84,MotionEvent.ACTION_POINTER_UP|(1<<finger),y,middle-115,middle+115);
+  event(viewport,100,MotionEvent.ACTION_UP,y,middle-115);
+  layout(ruler,width,height);
+  assertEquals(-1,time.get());
+  assertTrue("Pinch did not expand shared time canvas",viewport.getChildAt(0).getWidth()>original);
+ }
+ private static void event(View view,long now,int action,float y,float... xs){
+  var props=new MotionEvent.PointerProperties[xs.length];var coords=new MotionEvent.PointerCoords[xs.length];
+  for(int n=0;n<xs.length;n++){
+   props[n]=new MotionEvent.PointerProperties();props[n].id=n;props[n].toolType=MotionEvent.TOOL_TYPE_FINGER;
+   coords[n]=new MotionEvent.PointerCoords();coords[n].x=xs[n];coords[n].y=y;coords[n].pressure=1;coords[n].size=1;
+  }
+  var event=MotionEvent.obtain(0,now,action,xs.length,props,coords,0,0,1,1,0,0,android.view.InputDevice.SOURCE_TOUCHSCREEN,0);
+  view.dispatchTouchEvent(event);event.recycle();
+ }
+ private static Button findButton(View v,String content){
+  if(v instanceof Button b&&content.equals(b.getContentDescription()))return b;
+  if(v instanceof ViewGroup g)for(int i=0;i<g.getChildCount();i++){var r=findButton(g.getChildAt(i),content);if(r!=null)return r;}
+  return null;
+ }
+ private static HorizontalScrollView findScroll(View v){
+  if(v instanceof HorizontalScrollView s)return s;
+  if(v instanceof ViewGroup g)for(int i=0;i<g.getChildCount();i++){var r=findScroll(g.getChildAt(i));if(r!=null)return r;}
+  return null;
+ }
+ private static void tap(View view,float x,float y){
+  MotionEvent down=MotionEvent.obtain(0,0,MotionEvent.ACTION_DOWN,x,y,0);
+  MotionEvent up=MotionEvent.obtain(0,16,MotionEvent.ACTION_UP,x,y,0);
+  view.dispatchTouchEvent(down);view.dispatchTouchEvent(up);down.recycle();up.recycle();
+ }
+}

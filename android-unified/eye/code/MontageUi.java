@@ -10,11 +10,11 @@ import android.widget.*;
 import java.util.function.IntConsumer;
 
 final class MontageUi {
- static final int PAGE=0xff121215, CARD=0xff242429, INK=0xfff6f4f4, SUB=0xffc7c1c3, TEAL=0xff83e5dc, RED=0xffa52036, EDGE=0xff515057;
+ static final int PAGE=0xff0c1521, CARD=0xff172637, INK=0xfff3f8fc, SUB=0xffa9bbcc, TEAL=0xff83e5dc, RED=0xff065854, EDGE=0xff32495c;
  enum Icon{BACK,UNDO,REDO,MEDIA,CLIP,SOUND,TEXT,EXPORT,MENU}
  static int dp(Context c,int dp){return Home.px(c,dp);}
  static GradientDrawable bg(Context c,int color){
-  GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(c,10));d.setStroke(dp(c,1),color==RED?0xffed5267:EDGE);return d;
+  GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(c,10));d.setStroke(dp(c,1),color==RED?0xff448e8d:EDGE);return d;
  }
  static LinearLayout column(Context c){LinearLayout l=new LinearLayout(c);l.setOrientation(LinearLayout.VERTICAL);return l;}
  static TextView label(LinearLayout host,String text,int sp,int color){

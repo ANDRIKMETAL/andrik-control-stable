@@ -40,6 +40,7 @@ public final class Montage130NavigationTest {
    layout(home,root);
    assertTrue(lane(home.montage).isShown());
    assertNull(visibleButton(home.montage,"Открыть дорожки монтажа"));
+   assertTrue(visibleButton(lane(home.montage),"Инструменты дорожек и масштаб").performClick());
    assertNotNull(visibleButton(lane(home.montage),"Обрезать"));
   }finally{RuntimeEnvironment.setFontScale(1f);}
  }

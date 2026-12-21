@@ -56,6 +56,59 @@ public final class MasteringActivityTest {
    assertEquals(MasterPresets.preset(5),MasterPresets.decode(prefs.getString("profile.5",null),null));
   }finally{prefs.edit().clear().apply();}
  }
+ @Test public void proEqGraphDragUpdatesFieldsAndPersistsBypassedSettings(){
+  Context app=RuntimeEnvironment.getApplication();
+  var prefs=app.getSharedPreferences("andrik_mastering",Context.MODE_PRIVATE);
+  prefs.edit().clear().apply();
+  try(var page=Robolectric.buildActivity(MasteringActivity.class).setup()){
+   var screen=page.get();var root=screen.getWindow().getDecorView();
+   button(root,"Профи").performClick();
+   var graph=find(root,MasterEqGraph.class,null);
+   assertNotNull(graph);assertTrue(graph.isShown());
+   var toggle=find(root,android.widget.CheckBox.class,"Параметрический эквалайзер");
+   var frequency=find(root,android.widget.EditText.class,"Частота, Гц");
+   var gain=find(root,android.widget.EditText.class,"Усиление, дБ");
+   assertNotNull(toggle);assertNotNull(frequency);assertNotNull(gain);
+   toggle.setChecked(true);
+   frequency.setText("1000");gain.setText("0");
+   int width=Home.px(screen,330),height=Home.px(screen,140);
+   graph.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),
+    View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));
+   graph.layout(0,0,width,height);
+   graph.draw(new android.graphics.Canvas(android.graphics.Bitmap.createBitmap(width,height,android.graphics.Bitmap.Config.ARGB_8888)));
+   float left=Home.px(screen,34),right=width-Home.px(screen,18);
+   float center=left+(right-left)*(float)(Math.log(1000d/20)/Math.log(1000));
+   float mid=(Home.px(screen,13)+height-Home.px(screen,24))*.5f;
+   assertTrue(touch(graph,android.view.MotionEvent.ACTION_DOWN,center,mid));
+   assertTrue(touch(graph,android.view.MotionEvent.ACTION_MOVE,center+Home.px(screen,35),mid-Home.px(screen,22)));
+   assertTrue(touch(graph,android.view.MotionEvent.ACTION_UP,center+Home.px(screen,35),mid-Home.px(screen,22)));
+   double movedHz=Double.parseDouble(frequency.getText().toString()),movedDb=Double.parseDouble(gain.getText().toString());
+   assertTrue("Dragged right raises center frequency",movedHz>1300);
+   assertTrue("Dragged upward boosts that band",movedDb>3);
+   toggle.setChecked(false);
+   assertFalse(touch(graph,android.view.MotionEvent.ACTION_DOWN,center,mid));
+   button(root,"+  Сохранение профиля").performClick();button(root,"Сохранить настройки профиля").performClick();
+   int slot=prefs.getInt("slot",-1);
+   assertTrue(slot>=0);
+   var saved=MasterPresets.decode(prefs.getString("profile."+slot,null),null);
+   assertNotNull(saved);assertEquals(movedHz,saved.dsp().eqHz(),.01);assertEquals(movedDb,saved.dsp().eqDb(),.01);
+   assertEquals(0,prefs.getInt("tools."+slot,-1)&1);
+  }finally{prefs.edit().clear().apply();}
+ }
+ private static boolean touch(View view,int action,float x,float y){
+  var e=android.view.MotionEvent.obtain(0,0,action,x,y,0);
+  try{return view.onTouchEvent(e);}finally{e.recycle();}
+ }
+ private static <T extends View> T find(View v,Class<T> cls,String description){
+  if(cls.isInstance(v)){
+   CharSequence label=v instanceof android.widget.CheckBox c?c.getText():v.getContentDescription();
+   if(description==null||description.contentEquals(label==null?"":label))return cls.cast(v);
+  }
+  if(v instanceof ViewGroup g)for(int i=0;i<g.getChildCount();i++){
+   T found=find(g.getChildAt(i),cls,description);if(found!=null)return found;
+  }
+  return null;
+ }
  @Test public void autoFromFilesCreatesMeasuredMasterAndReturnsToPlayer()throws Exception{
   Context app=RuntimeEnvironment.getApplication();
   var wav=new java.io.File(app.getCacheDir(),"auto-entry.wav");

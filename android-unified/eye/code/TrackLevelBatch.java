@@ -11,7 +11,7 @@ import java.util.*;
 import java.util.function.BooleanSupplier;
 
 final class TrackLevelBatch {
- static final String DESTINATION=Environment.DIRECTORY_MUSIC+"/ANDRIK/-14 LUFS/";
+ static String destination(TrackLoudness.Goal goal){return Environment.DIRECTORY_MUSIC+"/ANDRIK/"+goal.directory()+"/";}
  enum Kind {
   MP3("audio/mpeg",".mp3"),WAV("audio/wav",".wav");
   final String mime,extension;
@@ -39,7 +39,7 @@ final class TrackLevelBatch {
   tracks.sort(Comparator.comparing(Track::name,String.CASE_INSENSITIVE_ORDER));
   return tracks;
  }
- static TrackLoudness.Result process(Context app,Track track,Kind kind,BooleanSupplier canceled)throws IOException{
+ static TrackLoudness.Result process(Context app,Track track,Kind kind,TrackLoudness.Goal goal,BooleanSupplier canceled)throws IOException{
   File raw=File.createTempFile("lufs-src-",".pcm",app.getCacheDir());
   File rendered=null,encoded=null;
   try{
@@ -49,7 +49,7 @@ final class TrackLevelBatch {
    File finished=rendered;
    if(kind==Kind.MP3){
     encoded=File.createTempFile("lufs-out-",".mp3",app.getCacheDir());
-    double target=TrackLoudness.TARGET,ceiling=-2;
+    double target=goal.lufs,ceiling=-2;
     result=null;
     for(int pass=0;pass<4;pass++){
      TrackLoudness.Result pcm=TrackLoudness.render(raw,rendered,meter,target,ceiling,canceled);
@@ -59,26 +59,26 @@ final class TrackLevelBatch {
      if(!Double.isFinite(loudness))throw new IOException("Не удалось измерить готовый MP3.");
      if(peak<=TrackLoudness.PEAK){
       result=new TrackLoudness.Result(pcm.before(),loudness,peak,pcm.limited());
-      if(result.reached()||pass==3||Math.abs(loudness-pcm.after())<.05)break;
+      if(result.reached(goal)||pass==3||Math.abs(loudness-pcm.after())<.05)break;
      }else{
       result=null;
       ceiling-=Math.max(.35,peak-TrackLoudness.PEAK+.35);
      }
-     target+=Math.max(-2,Math.min(2,TrackLoudness.TARGET-loudness));
+     target+=Math.max(-2,Math.min(2,goal.lufs-loudness));
     }
     if(result==null)throw new IOException("Не удалось защитить пики готового MP3.");
     finished=encoded;
-   }else result=TrackLoudness.render(raw,rendered,meter,canceled);
-   publish(app.getContentResolver(),track.name(),kind,result,finished,canceled);
+   }else result=TrackLoudness.render(raw,rendered,meter,goal,canceled);
+   publish(app.getContentResolver(),track.name(),kind,goal,result,finished,canceled);
    return result;
   }finally{raw.delete();if(rendered!=null)rendered.delete();if(encoded!=null)encoded.delete();}
  }
- private static void publish(ContentResolver resolver,String name,Kind kind,TrackLoudness.Result result,File audio,BooleanSupplier canceled)throws IOException{
+ private static void publish(ContentResolver resolver,String name,Kind kind,TrackLoudness.Goal goal,TrackLoudness.Result result,File audio,BooleanSupplier canceled)throws IOException{
   TrackLoudness.check(canceled);
   ContentValues values=new ContentValues();
   values.put(MediaStore.Audio.Media.DISPLAY_NAME,outputName(name,kind,result));
   values.put(MediaStore.Audio.Media.MIME_TYPE,kind.mime);
-  values.put(MediaStore.Audio.Media.RELATIVE_PATH,DESTINATION);
+  values.put(MediaStore.Audio.Media.RELATIVE_PATH,destination(goal));
   values.put(MediaStore.Audio.Media.IS_PENDING,1);
   Uri uri=resolver.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),values);
   if(uri==null)throw new IOException("Не удалось создать копию в «Музыке».");

@@ -23,12 +23,10 @@ final class MasterDsp {
   if(rate<8000 || rate>192000 || (channels!=1 && channels!=2))throw new IllegalArgumentException("Mono/stereo PCM at 8–192 kHz");
   if(settings==null)throw new NullPointerException("settings");
   this.channels=channels;
-  double db=bound(settings.bassDb,0,-12,12);
-  bass=db==0?null:setup(channels,Filter.shelf(rate,120,db,false));
-  db=bound(settings.eqDb,0,-12,12);
-  eq=db==0?null:setup(channels,Filter.peak(rate,hz(rate,settings.eqHz,1000),bound(settings.eqQ,1,.25,12),db));
-  db=bound(settings.trebleDb,0,-12,12);
-  treble=db==0?null:setup(channels,Filter.shelf(rate,Math.min(8500,rate*.4),db,true));
+  EqShape shape=new EqShape(rate,settings.eqHz,settings.eqQ,settings.eqDb,settings.bassDb,settings.trebleDb);
+  bass=shape.bass==null?null:setup(channels,shape.bass);
+  eq=shape.bell==null?null:setup(channels,shape.bell);
+  treble=shape.treble==null?null:setup(channels,shape.treble);
   double ratio=bound(settings.compRatio,1,1,12);
   comp=ratio==1?null:new Multiband(rate,channels,bound(settings.compThresholdDb,-18,-60,0),ratio);
   double depth=bound(settings.dynamicDepthDb,0,0,18);
@@ -68,6 +66,33 @@ final class MasterDsp {
    }
    interleaved[i]=(float)l;
    if(isStereo)interleaved[i+1]=(float)r;
+  }
+ }
+
+ /** Static tonal filters only (excludes signal-dependent effects). Also drives the Pro graph. */
+ static final class EqShape {
+  final int rate;
+  final double centerHz;
+  private final Filter bass,bell,treble;
+  EqShape(int rate,double centerHz,double q,double bellDb,double bassDb,double trebleDb){
+   this.rate=rate;
+   this.centerHz=hz(rate,centerHz,1000);
+   double db=bound(bassDb,0,-12,12);
+   bass=db==0?null:Filter.shelf(rate,120,db,false);
+   db=bound(bellDb,0,-12,12);
+   bell=db==0?null:Filter.peak(rate,this.centerHz,bound(q,1,.25,12),db);
+   db=bound(trebleDb,0,-12,12);
+   treble=db==0?null:Filter.shelf(rate,Math.min(8500,rate*.4),db,true);
+  }
+  double shelfDbAt(double frequency){
+   double w=angle(frequency);
+   return (bass==null?0:bass.dbAt(w))+(treble==null?0:treble.dbAt(w));
+  }
+  double dbAt(double frequency){
+   return shelfDbAt(frequency)+(bell==null?0:bell.dbAt(angle(frequency)));
+  }
+  private double angle(double frequency){
+   return 2*Math.PI*bound(frequency,0,0,rate*.5)/rate;
   }
  }
 
@@ -174,6 +199,13 @@ final class MasterDsp {
   }
   Filter copy(){return new Filter(b0,b1,b2,1,a1,a2);}
   double apply(double x){double y=b0*x+z1;z1=b1*x-a1*y+z2;z2=b2*x-a2*y;return y;}
+
+  double dbAt(double w){
+   double c=Math.cos(w),sin=Math.sin(w),c2=Math.cos(2*w),sin2=Math.sin(2*w);
+   double reNum=b0+b1*c+b2*c2, imNum=b1*sin+b2*sin2;
+   double reDen=1+a1*c+a2*c2, imDen=a1*sin+a2*sin2;
+   return 10*Math.log10((reNum*reNum+imNum*imNum)/(reDen*reDen+imDen*imDen));
+  }
 
   static Filter peak(int rate,double hz,double q,double db){
    double w=2*Math.PI*hz/rate,c=Math.cos(w),alpha=Math.sin(w)/(2*q),A=Math.pow(10,db/40);

@@ -18,6 +18,7 @@ for f in "$tmp"/fixtures/*.mp3; do
  [[ $bit == mp3,320000 ]] || { echo "$f: $bit"; exit 1; }
  rp=$(ffmpeg -hide_banner -nostdin -i "$f" -af ebur128=peak=true -f null - 2>&1 | sed -n '/Summary:/,$p')
  read -r lufs peak < <(awk '/I: +[-.0-9]+ LUFS/{l=$2} /Peak: +[-.0-9]+ dBFS/{p=$2} END {print l,p}' <<<"$rp")
- awk -v l="$lufs" -v p="$peak" -v f="$(basename "$f")" 'BEGIN{if(l=="" || p=="" || l < -14.3 || l > -13.7 || p > -1){print f ": " l " LUFS, " p " dBTP";exit 1}}'
+ expected="-${f##*_}"; expected="${expected%LUFS.mp3}"
+ awk -v t="$expected" -v l="$lufs" -v p="$peak" -v f="$(basename "$f")" 'BEGIN{if(l=="" || p=="" || l < t-.3 || l > t+.3 || p > -1){print f ": " l " LUFS (target " t "), " p " dBTP";exit 1}}'
 done
-echo "FFmpeg/FFprobe: all fixture MP3 files are 320 kbps at −14 ±0.3 LUFS, peaks ≤−1 dBTP."
+echo "FFmpeg/FFprobe: all fixture MP3 files are 320 kbps at −14/−15/−16 ±0.3 LUFS, peaks ≤−1 dBTP."

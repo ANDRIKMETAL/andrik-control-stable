@@ -22,7 +22,8 @@ public final class TrackLevelActivity extends Activity {
  private TextView status,results;
  private Button choose,stop;
  private ProgressBar progress;
- private RadioGroup formats;
+ private RadioGroup formats,targets;
+ private final LinkedHashMap<Integer,TrackLoudness.Goal> goals=new LinkedHashMap<>();
  private RadioButton mp3,wav;
  private LinearLayout content;
 
@@ -40,11 +41,22 @@ public final class TrackLevelActivity extends Activity {
     OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::back);
   button("Назад",Home.CARD,this::back);
   text("Громкость альбома",26,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
-  text("Цель: −14 LUFS на каждый трек",18,Home.ACCENT);
+  text("Цель на каждый трек",18,Home.ACCENT);
+  targets=new RadioGroup(this);targets.setOrientation(RadioGroup.HORIZONTAL);
+  var prefs=getSharedPreferences("andrik_track_loudness",MODE_PRIVATE);
+  var saved=TrackLoudness.Goal.stored(prefs.getInt("goal",TrackLoudness.Goal.DEFAULT.lufs));
+  for(var goal:TrackLoudness.Goal.values()){
+   RadioButton target=option(goal.label());
+   targets.addView(target,new RadioGroup.LayoutParams(0,-2,1));
+   goals.put(target.getId(),goal);
+   if(goal==saved)targets.check(target.getId());
+  }
+  content.addView(targets);
   text("Выбери папку с музыкой. Обрабатываются файлы в самой папке, без подпапок. Исходники не меняются.",15,Home.SUBTLE);
   text("Формат готовых копий",15,Home.SUBTLE);
   formats=new RadioGroup(this);formats.setOrientation(RadioGroup.VERTICAL);
   mp3=option("MP3 · 320 кбит/с");wav=option("WAV · 24 бит");
+  formats.addView(mp3);formats.addView(wav);
   boolean available=TrackMp3.available();
   mp3.setEnabled(available);formats.check(available?mp3.getId():wav.getId());
   if(!available)text("Кодировщик MP3 не загрузился. В этой среде доступен WAV.",14,Home.SUBTLE);
@@ -54,13 +66,26 @@ public final class TrackLevelActivity extends Activity {
   stop.setVisibility(View.GONE);
   progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
   content.addView(progress,new LinearLayout.LayoutParams(-1,-2));progress.setVisibility(View.GONE);
-  status=text("Результат: Music / ANDRIK / -14 LUFS.",15,Home.SUBTLE);
+  status=text(destinationText(saved),15,Home.SUBTLE);
+  targets.setOnCheckedChangeListener((group,id)->{
+   var goal=goals.get(id);
+   if(!running&&goal!=null){
+    prefs.edit().putInt("goal",goal.lufs).apply();
+    status.setText(destinationText(goal));
+   }
+  });
   results=text("",15,Color.WHITE);
  }
  private RadioButton option(String label){
   RadioButton b=new RadioButton(this);b.setId(View.generateViewId());b.setText(label);
-  b.setTextSize(15);b.setTextColor(Color.WHITE);b.setMinHeight(Home.px(this,48));formats.addView(b);
+  b.setTextSize(15);b.setTextColor(Color.WHITE);b.setMinHeight(Home.px(this,48));
   return b;
+ }
+ private static String destinationText(TrackLoudness.Goal goal){
+  return "Результат: "+TrackLevelBatch.destination(goal);
+ }
+ private void enableTargets(boolean enabled){
+  for(int i=0;i<targets.getChildCount();i++)targets.getChildAt(i).setEnabled(enabled);
  }
  private TextView text(String value,int size,int color){
   TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);
@@ -81,11 +106,12 @@ public final class TrackLevelActivity extends Activity {
  }
  private void start(Uri folder){
   TrackLevelBatch.Kind kind=mp3.isChecked()?TrackLevelBatch.Kind.MP3:TrackLevelBatch.Kind.WAV;
-  mp3.setEnabled(false);wav.setEnabled(false);
+  var goal=goals.getOrDefault(targets.getCheckedRadioButtonId(),TrackLoudness.Goal.DEFAULT);
+  mp3.setEnabled(false);wav.setEnabled(false);enableTargets(false);
   running=true;canceled.set(false);choose.setEnabled(false);results.setText("");
   stop.setEnabled(true);stop.setVisibility(View.VISIBLE);
   progress.setVisibility(View.VISIBLE);progress.setIndeterminate(true);
-  status.setText("Читаю папку…");
+  status.setText("Читаю папку · "+goal.label()+"…");
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
   Context app=getApplicationContext();
   new Thread(()->{
@@ -99,13 +125,13 @@ public final class TrackLevelActivity extends Activity {
      TrackLoudness.check(canceled::get);
      TrackLevelBatch.Track track=tracks.get(i);
      final int number=i+1,count=tracks.size();
-     ui(()->{if(!canceled.get())status.setText(number+" / "+count+" · "+track.name());});
+     ui(()->{if(!canceled.get())status.setText(number+" / "+count+" · "+track.name()+"\nЦель: "+goal.label());});
      String row;
      try{
-      TrackLoudness.Result r=TrackLevelBatch.process(app,track,kind,canceled::get);
-      saved++;if(r.reached())reached++;
+      TrackLoudness.Result r=TrackLevelBatch.process(app,track,kind,goal,canceled::get);
+      saved++;if(r.reached(goal))reached++;
       row=String.format(Locale.ROOT,"%s\n%.1f → %.1f LUFS%s\n\n",
-       track.name(),r.before(),r.after(),r.reached()?"": " · цель не достигнута");
+       track.name(),r.before(),r.after(),r.reached(goal)?"": " · цель не достигнута");
      }catch(CancellationException stop){throw stop;}
      catch(Exception error){
       failed++;
@@ -117,7 +143,7 @@ public final class TrackLevelActivity extends Activity {
    }catch(CancellationException e){finalNote="Обработка остановлена. Готовые копии сохранены.";}
    catch(Exception e){finalNote="Не удалось обработать папку: "+reason(e);}
    int ok=saved,hit=reached,errors=failed;String note=finalNote;
-   ui(()->finishBatch(ok,hit,errors,note));
+   ui(()->finishBatch(ok,hit,errors,note,goal));
   },"andrik-track-loudness").start();
  }
  private static String reason(Exception e){
@@ -125,11 +151,11 @@ public final class TrackLevelActivity extends Activity {
   return message==null||message.isBlank()?"файл не читается или его формат не поддерживается":message;
  }
  private void ui(Runnable r){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())r.run();});}
- private void finishBatch(int saved,int reached,int errors,String note){
-  running=false;mp3.setEnabled(TrackMp3.available());wav.setEnabled(true);choose.setEnabled(true);stop.setVisibility(View.GONE);progress.setVisibility(View.GONE);
+ private void finishBatch(int saved,int reached,int errors,String note,TrackLoudness.Goal goal){
+  running=false;enableTargets(true);mp3.setEnabled(TrackMp3.available());wav.setEnabled(true);choose.setEnabled(true);stop.setVisibility(View.GONE);progress.setVisibility(View.GONE);
   getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-  status.setText((note.isEmpty()?"Готово.":note)+"\nСохранено: "+saved+" · около −14 LUFS: "+reached+
-    " · пропущено: "+errors+"\nMusic / ANDRIK / -14 LUFS");
+  status.setText((note.isEmpty()?"Готово.":note)+"\nСохранено: "+saved+" · около "+goal.label()+": "+reached+
+    " · пропущено: "+errors+"\n"+destinationText(goal));
  }
  private void back(){
   if(!running){finish();return;}

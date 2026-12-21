@@ -60,6 +60,14 @@ final class ProjectPreview {
  private final Button toggle,zoomIn,zoomOut,prev,next;
  private final Strip strip;
  private AlertDialog dialog;
+ private boolean embedded, pendingPlay, pendingSeek;
+ private FrameLayout embeddedFrame;
+ private TextView embeddedLabel;
+ private Button embeddedToggle;
+ private java.util.function.LongConsumer embeddedPosition;
+ private long requestedAt;
+ private boolean ignoreTick;
+ private void status(String value){if(embedded)embeddedLabel.setText(value);else label.setText(value);}
  private LyricTiming lyrics;
  private CompositionPlayer player;
  private CrossfadeRender crossfadeRender;
@@ -150,6 +158,29 @@ final class ProjectPreview {
  }
  void show(){
   dialog.show();
+  inspectAsync();
+ }
+ void embed(FrameLayout frame,TextView status,Button play,long at,java.util.function.LongConsumer onPosition){
+  embedded=true;embeddedFrame=frame;embeddedLabel=status;embeddedToggle=play;
+  embeddedPosition=onPosition;requestedAt=at;pendingSeek=true;pendingPlay=true;
+  status("Готовлю предпросмотр монтажа…");embeddedToggle.setText("Ⅱ");
+  embeddedToggle.setContentDescription("Пауза");inspectAsync();
+ }
+ void inlineToggle(){
+  if(player!=null&&(player.getPlaybackState()==Player.STATE_READY||player.getPlaybackState()==Player.STATE_ENDED||player.getPlayWhenReady()))toggle();
+  else{
+   pendingPlay=!pendingPlay;
+   embeddedToggle.setText(pendingPlay?"Ⅱ":"▶");
+   embeddedToggle.setContentDescription(pendingPlay?"Пауза":"Воспроизвести монтаж");
+  }
+ }
+ void inlineSeek(long at){
+  requestedAt=at;
+  if(player==null||view==null||player.getPlaybackState()==Player.STATE_IDLE){pendingSeek=true;return;}
+  // While the timeline is being scrubbed it owns the pointer, not the player tick.
+  pendingPlay=false;ignoreTick=true;pause();seekAt(at,false);ignoreTick=false;
+ }
+ private void inspectAsync(){
   new Thread(()->{
    try{
     CompositionInfo info=inspect();
@@ -254,7 +285,7 @@ final class ProjectPreview {
   if(home.film.busy||!home.powerReady()){fail("Освободи обработку и проверь состояние телефона перед предпросмотром.");return;}
   crossfadeRender=new CrossfadeRender(home,clips,info.metas(),info.schedule(),info.mix(),aspect!=MontagePolicy.FIT_SOURCE&&crop,
    info.width(),info.height(),()->!closed.get()&&!home.isFinishing()&&!home.isDestroyed()&&!home.film.tooHot(),
-   n->label.setText("Готовлю наплыв "+n+" / "+info.schedule().joins().size()),
+   n->status("Готовлю наплыв "+n+" / "+info.schedule().joins().size()),
    ()->prepare(info,crossfadeRender.items(true)),this::fail);
   crossfadeRender.start();
  }
@@ -268,7 +299,18 @@ final class ProjectPreview {
   int h=Math.max(1,Math.round(w/ratio));
   FrameLayout frame=new FrameLayout(home); frame.setBackgroundColor(0xff000000);
   SurfaceView surface=new SurfaceView(home);frame.addView(surface,new FrameLayout.LayoutParams(w,h,Gravity.CENTER));
-  body.addView(frame,2,new LinearLayout.LayoutParams(-1,h));
+  if(embedded){
+   embeddedFrame.removeAllViews();
+   embeddedFrame.addView(frame,new FrameLayout.LayoutParams(-1,-1));
+   surface.setLayoutParams(new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+   frame.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,orr,ob)->{
+    if(r-l<=0||b-t<=0)return;
+    int width=Math.min(r-l,Math.max(1,Math.round((b-t)*ratio)));
+    int height=Math.max(1,Math.round(width/ratio));
+    FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)surface.getLayoutParams();
+    if(lp.width!=width||lp.height!=height){lp.width=width;lp.height=height;surface.setLayoutParams(lp);}
+   });
+  }else body.addView(frame,2,new LinearLayout.LayoutParams(-1,h));
   try{
    CompositionPlayer candidate=new CompositionPlayer.Builder(home).build();player=candidate;
    candidate.addListener(new Player.Listener(){
@@ -279,7 +321,9 @@ final class ProjectPreview {
       if(comparison!=null)comparison.setEnabled(true);
       if(comparisonStart>0){long at=comparisonStart;comparisonStart=0;seekAt(at,true);}
 
-      label.setText((music==null?"Звук клипов":mixOriginal?"Звук клипов + музыка":"Музыка проекта")+(extraTracks.isEmpty()?"":" + дополнительные дорожки")+(dip?" · Затемнения видны только в экспорте.":""));
+      if(embedded&&pendingSeek){pendingSeek=false;seekAt(requestedAt,false);}
+      status((music==null?"Звук клипов":mixOriginal?"Звук клипов + музыка":"Музыка проекта")+(extraTracks.isEmpty()?"":" + дополнительные дорожки")+(dip?" · Затемнения видны только в экспорте.":""));
+      if(embedded&&pendingPlay){pendingPlay=false;toggle();}
      }else if(state==Player.STATE_ENDED){pause();controls(true);}
      render();
     }
@@ -302,7 +346,7 @@ final class ProjectPreview {
   if(player==null)return;
   if(player.getPlayWhenReady()&&player.getPlaybackState()!=Player.STATE_ENDED){pause();return;}
   if(audio!=null&&releasedFocus){
-   if(audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){label.setText("Звук сейчас занят. Попробуй ещё раз.");return;}
+   if(audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){status("Звук сейчас занят. Попробуй ещё раз.");return;}
    releasedFocus=false;
   }
   if(player.getPlaybackState()==Player.STATE_ENDED)seekAt(0,true);
@@ -335,9 +379,20 @@ final class ProjectPreview {
   long pos=position();
   if(!moving&&(pos<view.start()||pos>view.end()))view=ProjectPreviewPolicy.window(total,pos,zoom);
   if(!moving)renderAt(pos);
-  toggle.setText(player.getPlayWhenReady()&&player.getPlaybackState()!=Player.STATE_ENDED?"Пауза":"Воспроизвести проект");
+  boolean playing=player.getPlayWhenReady()&&player.getPlaybackState()!=Player.STATE_ENDED;
+  if(embedded){
+   String value=playing?"Ⅱ":"▶";
+   if(!value.contentEquals(embeddedToggle.getText())){
+    embeddedToggle.setText(value);embeddedToggle.setContentDescription(playing?"Пауза":"Воспроизвести монтаж");
+   }
+  }else toggle.setText(playing?"Пауза":"Воспроизвести проект");
  }
  private void renderAt(long pos){
+  if(embedded){
+   if(!ignoreTick&&embeddedPosition!=null&&player!=null&&player.getPlaybackState()==Player.STATE_READY&&player.getPlayWhenReady())
+    embeddedPosition.accept(pos);
+   return;
+  }
   seek.setMax((int)(view.end()-view.start()));
   seek.setProgress((int)Math.max(0,Math.min(view.end()-view.start(),pos-view.start())));
   timeLabel(pos);strip.position=pos;strip.invalidate();
@@ -346,7 +401,12 @@ final class ProjectPreview {
  private void timeLabel(long pos){
   clock.setText(MontagePolicy.clock(pos)+" / "+MontagePolicy.clock(total)+"   ·   "+MontagePolicy.seconds(view.end()-view.start())+" с на шкале");
  }
- private void fail(String error){releasePlayer();busy.setVisibility(View.GONE);controls(false);label.setText(error);}
+ private void fail(String error){
+  releasePlayer();failPending();busy.setVisibility(View.GONE);controls(false);status(error);
+  if(embedded){embeddedToggle.setText("▶");embeddedToggle.setContentDescription("Повторить предпросмотр монтажа");}
+ }
+ boolean inlineFailed(){return embedded&&player==null&&!pendingSeek;}
+ private void failPending(){pendingSeek=false;pendingPlay=false;}
  private void releasePlayer(){
   timer.removeCallbacks(tick);audioBack();CompositionPlayer prior=player;player=null;
   if(prior!=null)try{prior.release();}catch(RuntimeException ignored){}

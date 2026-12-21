@@ -312,7 +312,10 @@ public class Home extends Activity {
   if(productHeader!=null)productHeader.setVisibility(open?View.GONE:View.VISIBLE);
   if(body!=null)body.setBackgroundColor(open?MontageUi.PAGE:Color.TRANSPARENT);
   if(bottomActions!=null)bottomActions.setVisibility(open||dashboardIme?View.GONE:View.VISIBLE);
-  if(montage!=null)montage.dock().setVisibility(open&&!dashboardIme?View.VISIBLE:View.GONE);
+  if(montage!=null){
+   montage.top().setVisibility(open&&!dashboardIme?View.VISIBLE:View.GONE);
+   montage.dock().setVisibility(open&&!dashboardIme?View.VISIBLE:View.GONE);
+  }
  }
  void panel(String key,String title){
   LinearLayout area=new LinearLayout(this);
@@ -477,7 +480,7 @@ public class Home extends Activity {
 
   panel("sound","Звук");
   add("ANDRIK Mastering Studio",MAIN_ACTION,()->startActivity(new Intent(this,MasteringActivity.class)));
-  add("Выровнять папку · −14 LUFS",MAIN_ACTION,()->startActivity(new Intent(this,TrackLevelActivity.class)));
+  add("Выровнять папку · LUFS",MAIN_ACTION,()->startActivity(new Intent(this,TrackLevelActivity.class)));
   add("Извлечь звук из видео",MAIN_ACTION,()->pick(20,30));
   add("Прослушать последний M4A",CARD,this::playAudio);
   add("Редактировать дорожки в монтаже",CARD,()->{showPanel("montage");montage.showAudioLane();});
@@ -492,6 +495,7 @@ public class Home extends Activity {
   list.getChildAt(0).setVisibility(View.GONE);
   montage=new MontageProject(this);
   list.addView(montage);
+  dashboardPage.addView(montage.top(),dashboardPage.indexOfChild(dashboard),new LinearLayout.LayoutParams(-1,-2));
   dashboardPage.addView(montage.dock(),new LinearLayout.LayoutParams(-1,-2));
   updateMontageChrome();
 

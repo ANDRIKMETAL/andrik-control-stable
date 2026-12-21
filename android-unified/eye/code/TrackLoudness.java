@@ -7,13 +7,25 @@ import java.util.function.BooleanSupplier;
 
 /** Local mono/stereo BS.1770 integrated loudness and fixed-gain/peak-safe WAV rendering. */
 final class TrackLoudness {
- static final double TARGET=-14, PEAK=-1, TOLERANCE=.25;
+ static final double PEAK=-1, TOLERANCE=.25;
+ enum Goal {
+  LUFS_14(-14), LUFS_15(-15), LUFS_16(-16);
+  static final Goal DEFAULT=LUFS_14;
+  final int lufs;
+  Goal(int lufs){this.lufs=lufs;}
+  static Goal stored(int value){
+   for(Goal goal:values())if(goal.lufs==value)return goal;
+   return DEFAULT;
+  }
+  String label(){return "−"+(-lufs)+" LUFS";}
+  String directory(){return lufs+" LUFS";}
+ }
  static final long MAX_BYTES=1_000_000_000;
  private static final double FLOOR=Math.pow(10,(-70+.691)/10);
  private static final int TAPS=16;
  private static final double[][] FIR=peakKernel();
  record Result(double before, double after, double peak, boolean limited) {
-  boolean reached(){ return Math.abs(after-TARGET)<=TOLERANCE; }
+  boolean reached(Goal goal){ return Math.abs(after-goal.lufs)<=TOLERANCE; }
  }
 
  static final class Meter {
@@ -101,8 +113,8 @@ final class TrackLoudness {
   return k;
  }
  static void check(BooleanSupplier canceled){if(canceled.getAsBoolean())throw new CancellationException();}
- static Result render(File raw,File wav,Meter input,BooleanSupplier canceled)throws IOException{
-  return render(raw,wav,input,TARGET,PEAK,canceled);
+ static Result render(File raw,File wav,Meter input,Goal goal,BooleanSupplier canceled)throws IOException{
+  return render(raw,wav,input,goal.lufs,PEAK,canceled);
  }
  static Result render(File raw,File wav,Meter input,double target,double ceiling,BooleanSupplier canceled)throws IOException{
   double before=input.integrated(0);

@@ -17,6 +17,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.InputType;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -68,6 +70,8 @@ public final class MasteringActivity extends Activity {
  private MasterBackend backend;
  private MasterCompare compare;
  private ShortTermChart shortTerm;
+ private MasterEqGraph eqGraph;
+ private boolean graphEditing;
  private MasterBackend.Source source;
  private MasterBackend.Scan analysis,reference;
  private List<MasterBackend.Source> album=List.of();
@@ -172,29 +176,55 @@ public final class MasteringActivity extends Activity {
   referenceLabel=text(automatic,"Эталон не выбран. При выборе автомастеринг сможет сравнить баланс и динамику.",15,Home.SUBTLE);
 
   LinearLayout manual=pages[2];
-  text(manual,"Ручная обработка",22,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
   button(manual,"Прослушать текущую обработку",Home.MAIN_ACTION,()->render(false),true);
+  LinearLayout tone=new LinearLayout(this);tone.setOrientation(LinearLayout.VERTICAL);
+  tone.setPadding(Home.px(this,10),Home.px(this,3),Home.px(this,10),Home.px(this,6));
+  tone.setBackground(Home.bg(this,Home.CARD));
+  manual.addView(tone,new LinearLayout.LayoutParams(-1,-2));
+  CheckBox eqOn=check(tone,"Параметрический эквалайзер",false);
+  eqOn.setTypeface(Typeface.DEFAULT_BOLD);
+  eqGraph=new MasterEqGraph(this,(hz,gain)->{
+   graphEditing=true;
+   try{eq.fields[0].put(hz);eq.fields[2].put(gain);}
+   finally{graphEditing=false;}
+   updateEqGraph();
+  });
+  tone.addView(eqGraph,new LinearLayout.LayoutParams(-1,Home.px(this,140)));controls.add(eqGraph);
+  text(tone,"Перетащи точку: вправо — выше частота, вверх — громче. Больше Q — у́же полоса.",12,Home.SUBTLE);
+  LinearLayout bell=new LinearLayout(this);
+  boolean wide=getResources().getConfiguration().screenWidthDp>=330
+   &&getResources().getConfiguration().fontScale<=1.35f;
+  bell.setOrientation(wide?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
+  tone.addView(bell,new LinearLayout.LayoutParams(-1,-2));
+  NumberField frequency=number(bell,n("Частота, Гц",20,20000),wide);
+  // Accept saved legacy values (the DSP has always clamped them before processing).
+  NumberField range=number(bell,n("Ширина (Q)",.2,12),wide);
+  NumberField gain=number(bell,n("Усиление, дБ",-18,18),wide);
+  eq=new Group(eqOn,bell,new NumberField[]{frequency,range,gain});
+  bass=group(tone,"Низкие частоты · 120 Гц",n("Низкая полка, дБ",-12,12));
+  high=group(tone,"Высокие частоты · верхняя полка",n("Высокая полка, дБ",-12,12));
+  watchEq();
+
+  LinearLayout dynamics=section(manual,"Динамика",false);
+  compression=group(dynamics,"Многополосная компрессия",
+   n("Порог полос, dBFS",-60,0),n("Коэффициент :1",1,12));
+  dynamic=group(dynamics,"Динамический эквалайзер",
+   n("Частота, Гц",20,20000),n("Порог, dBFS",-60,0),n("Макс. ослабление, дБ",0,18));
+  deEss=group(dynamics,"De-esser",
+   n("Частота, Гц",2000,16000),n("Порог, dBFS",-60,0),n("Макс. ослабление, дБ",0,18));
+  LinearLayout stereo=section(manual,"Стерео и сатурация",false);
+  width=group(stereo,"Стереоширина",n("Множитель (1 = исходная)",0,2));
+  ms=group(stereo,"Mid / Side",n("Центр, дБ",-12,12),n("Боковые каналы, дБ",-12,12));
+  saturation=group(stereo,"Мягкая сатурация",n("Интенсивность (0–1)",0,1));
+  LinearLayout levels=section(manual,"Громкость и лимитер",false);
+  normalize=check(levels,"Двухпроходная нормализация",true);
+  limit=check(levels,"Защита True Peak / лимитер",true);
+  target=spinner(levels,"Целевая громкость",new String[]{"−9 LUFS","−10 LUFS","−12 LUFS","−14 LUFS","−16 LUFS","Ввести значение"});
+  customTarget=number(levels,n("Пользовательская цель, LUFS",-30,-4));
+  ceiling=number(levels,n("Потолок True Peak, dBTP",-6,0));
   LinearLayout profiles=section(manual,"Сохранение профиля",false);
   button(profiles,"Сохранить настройки профиля",Home.CARD,this::savePreset,true);
   button(profiles,"Сбросить профиль к заводскому",Home.CARD,this::resetPreset,true);
-  eq=group(manual,"Параметрический эквалайзер",
-   n("Частота, Гц",20,20000),n("Добротность Q",.2,12),n("Усиление, дБ",-18,18));
-  bass=group(manual,"Низкие частоты",n("Низкая полка, дБ",-12,12));
-  high=group(manual,"Высокие частоты",n("Высокая полка, дБ",-12,12));
-  compression=group(manual,"Многополосная компрессия",
-   n("Порог полос, dBFS",-60,0),n("Коэффициент :1",1,12));
-  dynamic=group(manual,"Динамический эквалайзер",
-   n("Частота, Гц",20,20000),n("Порог, dBFS",-60,0),n("Макс. ослабление, дБ",0,18));
-  deEss=group(manual,"De-esser",
-   n("Частота, Гц",2000,16000),n("Порог, dBFS",-60,0),n("Макс. ослабление, дБ",0,18));
-  width=group(manual,"Стереоширина",n("Множитель (1 = исходная)",0,2));
-  ms=group(manual,"Mid / Side",n("Центр, дБ",-12,12),n("Боковые каналы, дБ",-12,12));
-  saturation=group(manual,"Мягкая сатурация",n("Интенсивность (0–1)",0,1));
-  normalize=check(manual,"Двухпроходная нормализация",true);
-  limit=check(manual,"Защита True Peak / лимитер",true);
-  target=spinner(manual,"Целевая громкость",new String[]{"−9 LUFS","−10 LUFS","−12 LUFS","−14 LUFS","−16 LUFS","Ввести значение"});
-  customTarget=number(manual,n("Пользовательская цель, LUFS",-30,-4));
-  ceiling=number(manual,n("Потолок True Peak, dBTP",-6,0));
   target.setOnItemSelectedListener(selected(i->customTarget.row.setVisibility(i==TARGETS.length?View.VISIBLE:View.GONE)));
 
   LinearLayout albums=section(pages[3],"Альбомный мастеринг",false);
@@ -310,14 +340,18 @@ public final class MasteringActivity extends Activity {
    throw new IllegalArgumentException(spec.label+": "+range.toLowerCase(Locale.ROOT));
   }
  }
- private NumberField number(LinearLayout in,Spec spec){
+ private NumberField number(LinearLayout in,Spec spec){return number(in,spec,false);}
+ private NumberField number(LinearLayout in,Spec spec,boolean compact){
   LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.VERTICAL);
-  text(row,spec.label,14,Home.SUBTLE);
+  TextView label=text(row,spec.label,compact?12:14,Home.SUBTLE);
+  if(compact)label.setPadding(0,Home.px(this,4),0,0);
   EditText e=new EditText(this);e.setSingleLine(true);e.setTextColor(Color.WHITE);
   e.setBackgroundTintList(ColorStateList.valueOf(Home.ACCENT));
   e.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL|InputType.TYPE_NUMBER_FLAG_SIGNED);
   e.setContentDescription(spec.label);e.setMinHeight(Home.px(this,48));row.addView(e,new LinearLayout.LayoutParams(-1,-2));
-  in.addView(row,new LinearLayout.LayoutParams(-1,-2));controls.add(e);return new NumberField(row,e,spec);
+  LinearLayout.LayoutParams lp=compact?new LinearLayout.LayoutParams(0,-2,1):new LinearLayout.LayoutParams(-1,-2);
+  if(compact)lp.rightMargin=Home.px(this,4);
+  in.addView(row,lp);controls.add(e);return new NumberField(row,e,spec);
  }
  private record Group(CheckBox enabled,LinearLayout body,NumberField[] fields){
   void put(boolean on,double... values){
@@ -333,6 +367,31 @@ public final class MasteringActivity extends Activity {
   NumberField[] fields=new NumberField[specs.length];for(int i=0;i<specs.length;i++)fields[i]=number(body,specs[i]);
   body.setVisibility(View.GONE);
   on.setOnCheckedChangeListener((b,v)->body.setVisibility(v?View.VISIBLE:View.GONE));return new Group(on,body,fields);
+ }
+ private void watchEq(){
+  for(Group group:new Group[]{eq,bass,high}){
+   group.enabled.setOnCheckedChangeListener((b,on)->{
+    group.body.setVisibility(on?View.VISIBLE:View.GONE);updateEqGraph();
+   });
+   for(NumberField field:group.fields)field.input.addTextChangedListener(new TextWatcher(){
+    @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+    @Override public void onTextChanged(CharSequence s,int start,int before,int count){}
+    @Override public void afterTextChanged(Editable s){if(!graphEditing)updateEqGraph();}
+   });
+  }
+ }
+ private double graphValue(NumberField field,double fallback){
+  try{
+   double value=Double.parseDouble(field.input.getText().toString().strip().replace(',','.'));
+   return Double.isFinite(value)?value:fallback;
+  }catch(NumberFormatException ignored){return fallback;}
+ }
+ private void updateEqGraph(){
+  if(eqGraph==null)return;
+  int nativeRate=analysis==null?48000:analysis.stats().rate();
+  eqGraph.update(nativeRate,graphValue(eq.fields[0],1000),graphValue(eq.fields[1],1),graphValue(eq.fields[2],0),
+   bass.enabled.isChecked()?graphValue(bass.fields[0],0):0,
+   high.enabled.isChecked()?graphValue(high.fields[0],0):0,eq.enabled.isChecked());
  }
  private static String numberText(double value){
   if(value==(long)value)return Long.toString((long)value);
@@ -447,7 +506,7 @@ public final class MasteringActivity extends Activity {
   clearCompare();source=s;analysis=null;sourceLabel.setText(album.isEmpty()?"Обработка на телефоне. Исходник не меняется.":"В папке "+album.size()+" треков. Выбери трек для прослушивания.");
   compare.setVisibility(View.VISIBLE);
   trackTitle.setText(s.name());
-  inputMeasurements.setText("Трек ещё не измерен.");shortTerm.update(null);
+  inputMeasurements.setText("Трек ещё не измерен.");shortTerm.update(null);updateEqGraph();
   loudnessCard.setText("—\nLUFS-I");peakCard.setText("—\ndBTP");rangeCard.setText("—\nLRA");
   resultText.setText("");resultText.setVisibility(View.GONE);
  }
@@ -465,7 +524,7 @@ public final class MasteringActivity extends Activity {
   peakCard.setText(metric(stats.truePeakDbtp(),"")+"\ndBTP");
   rangeCard.setText(metric(stats.lra(),"")+"\nLU LRA");
   inputMeasurements.setText(analysis.properties()+"\n\n"+measure(stats,true));
-  shortTerm.update(analysis.stats());
+  shortTerm.update(analysis.stats());updateEqGraph();
   showReference();
  }
  private void showReference(){

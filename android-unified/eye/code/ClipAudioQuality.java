@@ -31,6 +31,13 @@ final class ClipAudioQuality {
   long sourceMs=AudioMetadata.read(context,uri).lengthUs()/1000;
   return capture.finish(sourceMs);
  }
+ record TimelineSignal(MusicWavePolicy.Envelope waveform,SpectrumPolicy.Spectrum spectrum){}
+ /** One PCM pass for both timeline displays, no microphone or duplicate decode. */
+ static TimelineSignal timelineSignal(Context context,Uri uri,long endMs,BooleanSupplier canceled)throws Exception{
+  var capture=new SpectrumPolicy.Capture();
+  var result=scan(context,uri,endMs,canceled,true,capture);
+  return new TimelineSignal(result.waveform(),capture.finish(result.analyzedMs()));
+ }
  private static Result scan(Context context,Uri uri,long endMs,BooleanSupplier canceled,boolean forAccents,SpectrumPolicy.Capture spectrum)throws Exception{
   long limit=Math.min(Math.max(0L,endMs),MAX_US/1000)*1000;
   MediaExtractor reader=new MediaExtractor();

@@ -14,7 +14,7 @@ public final class TrackMp3Test {
   }
   File canceled=new File(folder,"canceled.incomplete");
   try{
-   TrackMp3.encode(new File(folder,"transients.wav"),canceled,()->true);
+   TrackMp3.encode(new File(folder,"transients_14LUFS.wav"),canceled,()->true);
    throw new AssertionError("cancel ignored");
   }catch(CancellationException expected){}
   System.out.println("MP3 JNI mono/stereo, WAV rates 44.1/48/96 kHz and cancellation passed.");

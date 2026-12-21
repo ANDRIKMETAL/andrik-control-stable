@@ -2,6 +2,8 @@ package com.andrikmetal.eyelocal;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Bitmap;
+import android.graphics.Rect;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
@@ -12,6 +14,7 @@ import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.widget.Button;
@@ -33,6 +36,7 @@ final class AudioCutLane extends LinearLayout {
   Span{if(label==null)label="";}
  }
  /** Suggested party points are not project edit/split markers. */
+ record Join(long at,int incoming,boolean effect){}
  record PartMarker(int track,long projectMs,int kind,int key){}
  interface Actions {
   default void seek(long projectMs){}
@@ -58,6 +62,7 @@ final class AudioCutLane extends LinearLayout {
   default void splitAtMarkers(){}
   default void removeMarker(){}
   default void openVideo(int index){}
+  default void openJoin(int incoming){}
   default void openTitles(int index){}
   default void openEffects(int index){}
  }
@@ -75,6 +80,11 @@ final class AudioCutLane extends LinearLayout {
  private int shownZoom=-1;
  private final int rulerHeight,videoHeight,audioHeight,extraHeight,gutter;
  private final LinearLayout laneRow,labels;
+ private final ScaleGestureDetector pinch;
+ private boolean multigesture;
+ private List<Bitmap> frames=List.of();
+ private List<Join> joins=List.of();
+ private int selectedVideo=-1;
  private List<Span> video=List.of(),titles=List.of(),soundEffects=List.of();
  private List<List<Span>> musicRows=List.of(List.of());
  private List<Long> markers=List.of();
@@ -92,7 +102,7 @@ final class AudioCutLane extends LinearLayout {
  AudioCutLane(Context context,Actions actions){
   super(context);this.actions=actions==null?new Actions(){}:actions;
   setOrientation(VERTICAL);
-  rulerHeight=dp(35);videoHeight=dp(42);audioHeight=dp(53);extraHeight=dp(40);gutter=dp(8);
+  rulerHeight=dp(29);videoHeight=dp(56);audioHeight=dp(42);extraHeight=dp(32);gutter=dp(8);
   float font=context.getResources().getConfiguration().fontScale;
   boolean roomy=font<1.35f&&context.getResources().getConfiguration().screenWidthDp>=330;
   LinearLayout toolbar=new LinearLayout(context);
@@ -113,18 +123,46 @@ final class AudioCutLane extends LinearLayout {
   zoomStrip.addView(more,new LayoutParams(dp(48),dp(48)));
   toolbar.addView(clock,roomy?new LayoutParams(0,-2,1):new LayoutParams(-1,-2));
   toolbar.addView(zoomStrip,new LayoutParams(roomy?-2:-1,-2));
-  addView(toolbar,new LayoutParams(-1,-2));
+
 
   laneRow=new LinearLayout(context);laneRow.setBackgroundColor(PAPER);
   labels=MontageUi.column(context);
   int labelWidth=dp((int)(61*Math.min(1.55f,Math.max(1f,font))));
   laneRow.addView(labels,new LayoutParams(labelWidth,-1));
   scroll=new HorizontalScrollView(context){
+   @Override public boolean dispatchTouchEvent(MotionEvent e){
+    int action=e.getActionMasked();
+    if(action==MotionEvent.ACTION_DOWN)multigesture=false;
+    if(action==MotionEvent.ACTION_POINTER_DOWN&&!multigesture){
+     MotionEvent stop=MotionEvent.obtain(e);stop.setAction(MotionEvent.ACTION_CANCEL);
+     super.dispatchTouchEvent(stop);stop.recycle();lanes.stopDrag();
+     multigesture=true;getParent().requestDisallowInterceptTouchEvent(true);
+    }
+    pinch.onTouchEvent(e);
+    if(multigesture){
+     if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
+      multigesture=false;getParent().requestDisallowInterceptTouchEvent(false);
+     }
+     return true;
+    }
+    return super.dispatchTouchEvent(e);
+   }
+   @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
+    super.onLayout(changed,l,t,r,b);applyZoom();
+   }
    @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){
     super.onSizeChanged(w,h,oldw,oldh);
     if(w!=oldw)post(()->updateWidth(false));
    }
   };
+  pinch=new ScaleGestureDetector(context,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
+   @Override public boolean onScale(ScaleGestureDetector d){
+    float pivot=Math.max(0,Math.min(scroll.getWidth(),d.getFocusX()));
+    zoomAt(d.getScaleFactor(),pivot);
+    return true;
+   }
+  });
+  pinch.setQuickScaleEnabled(false);
   scroll.setFillViewport(true);scroll.setHorizontalScrollBarEnabled(false);
   scroll.setLayoutDirection(LAYOUT_DIRECTION_LTR);scroll.setOverScrollMode(OVER_SCROLL_NEVER);
   lanes=new TrackCanvas(context);
@@ -134,7 +172,7 @@ final class AudioCutLane extends LinearLayout {
   rebuildRowLabels();
   partLegend=MontageUi.label(this,"",11,MontageUi.SUB);
   partLegend.setVisibility(GONE);
-  selection=MontageUi.label(this,"",13,MontageUi.SUB);
+  selection=new TextView(context);selection.setTextSize(13);selection.setTextColor(MontageUi.SUB);
   selection.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
   split=action("Разделить",true,()->this.actions.split(track,head));
   split.setContentDescription("Разделить аудио у указателя");
@@ -144,10 +182,11 @@ final class AudioCutLane extends LinearLayout {
   mark.setContentDescription("Поставить метку у указателя");
   drop=action("Удалить",false,()->this.actions.delete(track,chosen));
   drop.setContentDescription("Удалить выбранный аудиофрагмент");
-  pair(split,trim);pair(mark,drop);
+  LinearLayout tools=MontageUi.disclosure(this,"Инструменты дорожек и масштаб",false);
+  tools.addView(toolbar,new LayoutParams(-1,-2));
   trackToggle=action("Дорожка",false,this::chooseTrack);
   advanced=action("Ещё инструменты",false,this::showAdvanced);
-  pair(trackToggle,advanced);
+  tools.addView(selection);pair(tools,split,trim);pair(tools,mark,drop);pair(tools,trackToggle,advanced);
   syncControls();
  }
  private TextView laneLabel(Context context,String text,int color){
@@ -159,11 +198,11 @@ final class AudioCutLane extends LinearLayout {
   Button button=MontageUi.button(getContext(),label,primary,work);
   button.setTextSize(13);return button;
  }
- private void pair(Button first,Button second){
+ private void pair(LinearLayout into,Button first,Button second){
   LinearLayout row=new LinearLayout(getContext());row.setOrientation(HORIZONTAL);
   LayoutParams lp=new LayoutParams(0,-1,1);lp.setMarginEnd(dp(6));
   row.addView(first,lp);row.addView(second,new LayoutParams(0,-1,1));
-  LayoutParams margin=new LayoutParams(-1,-2);margin.topMargin=dp(3);addView(row,margin);
+  LayoutParams margin=new LayoutParams(-1,-2);margin.topMargin=dp(3);into.addView(row,margin);
  }
  private static void available(Button button,boolean enabled){
   if(button.isEnabled()!=enabled)button.setEnabled(enabled);
@@ -203,7 +242,7 @@ final class AudioCutLane extends LinearLayout {
   if(count==labelRows)return;
   labelRows=count;labels.removeAllViews();
   Context context=getContext();
-  labels.addView(laneLabel(context,"Время",MontageUi.SUB),new LayoutParams(-1,rulerHeight));
+  labels.addView(laneLabel(context,"Секунды",MontageUi.SUB),new LayoutParams(-1,rulerHeight));
   labels.addView(laneLabel(context,"Видео",0xffc4d2ec),new LayoutParams(-1,videoHeight));
   for(int n=0;n<musicRows.size();n++)
    labels.addView(laneLabel(context,trackLabel(n),MontageUi.TEAL),new LayoutParams(-1,audioHeight));
@@ -267,6 +306,15 @@ final class AudioCutLane extends LinearLayout {
   this.chosen=selectedAudio>=0&&selectedAudio<audio().size()?selectedAudio:-1;
   this.length=nextLength;this.head=Math.max(0,Math.min(length,playheadMs));
   rebuildRowLabels();updateWidth(false);syncPartLegend();syncControls();lanes.invalidate();
+ }
+ void videoArt(List<Bitmap> pictures,int picked,List<Join> transitions){
+  frames=new ArrayList<>(pictures);selectedVideo=picked;joins=List.copyOf(transitions);lanes.invalidate();
+ }
+ void follow(long ms){
+  position(ms);
+  if(multigesture||lanes.pressed)return;
+  int p=Math.round(lanes.x(head)),left=scroll.getScrollX(),width=scroll.getWidth();
+  if(p<left||p>left+width-dp(8))scroll.scrollTo(Math.max(0,p-width/4),0);
  }
  void partMarkers(List<PartMarker> marks){
   if(marks==null||marks.isEmpty())partPoints=List.of();
@@ -358,7 +406,7 @@ final class AudioCutLane extends LinearLayout {
  }
  private void syncClock(){
   String position=MontagePolicy.clock(head);
-  clock.setText(position);clock.setContentDescription("Указатель "+position);
+  if(!position.contentEquals(clock.getText())){clock.setText(position);clock.setContentDescription("Указатель "+position);}
   int percent=(int)Math.round(zoom*100);
   if(shownZoom!=percent){
    shownZoom=percent;zoomLabel.setText("Масштаб\n"+percent+"%");
@@ -373,9 +421,23 @@ final class AudioCutLane extends LinearLayout {
   int oldHead=Math.round(lanes.x(head));
   boolean headShown=oldHead>=oldLeft&&oldHead<=oldLeft+viewport;
   float pivot=headShown?oldHead-oldLeft:viewport*.5f;
-  long at=headShown?head:lanes.time(oldLeft+pivot);
-  zoom=Math.max(1,Math.min(maxZoom(),zoom*by));updateWidth(true);syncClock();
-  lanes.post(()->scroll.scrollTo(Math.max(0,Math.round(lanes.x(at)-pivot)),0));
+  zoomAt(by,pivot);
+ }
+ private long zoomAnchor;
+ private float zoomPivot;
+ private int predictedScroll=-1;
+ private void applyZoom(){
+  if(predictedScroll>=0){scroll.scrollTo(predictedScroll,0);predictedScroll=-1;}
+ }
+ private void zoomAt(double by,float pivot){
+  int from=predictedScroll>=0?predictedScroll:scroll.getScrollX();
+  zoomAnchor=lanes.time(from+pivot);zoomPivot=pivot;
+  double next=Math.max(1,Math.min(maxZoom(),zoom*by));
+  if(Math.abs(zoom-next)<.00001)return;
+  zoom=next;updateWidth(true);syncClock();
+  predictedScroll=Math.max(0,Math.min(lastWidth-scroll.getWidth(),Math.round(lanes.x(zoomAnchor)-zoomPivot)));
+  if(lanes.getWidth()==lastWidth)applyZoom();
+  lanes.invalidate();
  }
  private void updateWidth(boolean force){
   zoom=Math.min(zoom,maxZoom());int viewport=scroll.getWidth();
@@ -389,9 +451,12 @@ final class AudioCutLane extends LinearLayout {
  private final class TrackCanvas extends View {
   private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.SUBPIXEL_TEXT_FLAG);
   private final RectF rect=new RectF();
+  private final Rect bitmapCrop=new Rect();
+  private final RectF bitmapDst=new RectF();
   private final Path flag=new Path();
   private final float[][] lastPartDraw=new float[3][PART_COLORS.length];
   private final int slop;
+
   private float pressedX,pressedY,viewportFingerX,ghostX;
   private int pressTrack=-1,pending=-1,dragRow=-1,dragging=-1,destination=-1;
   private boolean ruler,pressed,moved;
@@ -418,6 +483,11 @@ final class AudioCutLane extends LinearLayout {
   TrackCanvas(Context context){
    super(context);slop=ViewConfiguration.get(context).getScaledTouchSlop();
    setClickable(true);setFocusable(true);setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+  }
+  @Override protected void onMeasure(int widthSpec,int heightSpec){
+   super.onMeasure(widthSpec,heightSpec);
+   if(lastWidth>0&&MeasureSpec.getMode(widthSpec)!=MeasureSpec.EXACTLY)
+    setMeasuredDimension(lastWidth,getMeasuredHeight());
   }
   private float runWidth(){return Math.max(1,(lastWidth>0?lastWidth:getWidth())-2f*gutter);}
   float x(long time){return gutter+(length<=0?0:runWidth()*(Math.max(0,Math.min(length,time))/(float)length));}
@@ -455,6 +525,16 @@ final class AudioCutLane extends LinearLayout {
     flag.reset();flag.moveTo(mx,dp(8));flag.lineTo(mx+dp(5),dp(13));flag.lineTo(mx,dp(18));flag.lineTo(mx-dp(5),dp(13));flag.close();c.drawPath(flag,p);
    }
    drawParts(c,left,right);
+   for(Join j:joins){
+    float px=x(j.at());if(px<left-dp(10)||px>right+dp(10))continue;
+    int py=rulerHeight+videoHeight/2;float r=dp(j.effect()?10:8);
+    p.setColor(j.effect()?MARKER:0xe9f0f8ff);c.drawRoundRect(px-r,py-r,px+r,py+r,dp(3),dp(3),p);
+    p.setColor(0xff102733);p.setStrokeWidth(dp(1));
+    float a=dp(4);
+    if(j.effect()){
+     c.drawLine(px-a,py-a,px+a,py+a,p);c.drawLine(px-a,py+a,px+a,py-a,p);
+    }else c.drawLine(px,py-a,px,py+a,p);
+   }
    if(dragRow>=0&&dragRow<musicRows.size()&&dragging>=0&&destination>=0&&destination<musicRows.get(dragRow).size()){
     Span slot=musicRows.get(dragRow).get(destination);float to=x(destination>dragging?slot.toMs():slot.fromMs());
     int top=audioTop()+dragRow*audioHeight,end=top+audioHeight;
@@ -510,9 +590,15 @@ final class AudioCutLane extends LinearLayout {
   }
   private void drawTicks(Canvas c,float left,float right){
    long step=STEPS[STEPS.length-1];
-   for(long tick:STEPS)if(tick*runWidth()/length>=dp(58)){step=tick;break;}
+   for(long tick:STEPS)if(tick*runWidth()/length>=dp(53)){step=tick;break;}
    long first=time(left-gutter)/step*step;
    float size=dp(11);p.setTextSize(size);p.setTypeface(Typeface.MONOSPACE);
+   long minor=step/5;
+   if(minor>=20&&minor*runWidth()/length>=dp(6)){
+    for(long t=time(left-gutter)/minor*minor;t<=length&&x(t)<right;t+=minor){
+     if(t%step==0)continue;p.setColor(GRID);c.drawLine(x(t),rulerHeight-dp(4),x(t),rulerHeight,p);
+    }
+   }
    for(long t=first;t<=length&&x(t)<right+dp(15);t+=step){
     float x=x(t);if(x<left-dp(60))continue;
     p.setColor(GRID);c.drawLine(x,rulerHeight-dp(10),x,rulerHeight,p);
@@ -532,34 +618,53 @@ final class AudioCutLane extends LinearLayout {
    c.drawText(label,left+dp(9),top+height*.59f,p);c.restore();
   }
   private void drawSpan(Canvas c,Span s,int index,int top,int height,int row,float left,float right){
-   boolean sound=row>=0,active=sound&&row==track&&index==chosen;
+   boolean sound=row>=0,active=sound&&row==track&&index==chosen||row==-1&&index==selectedVideo;
    if(s.fromMs()>=s.toMs())return;
    float a=x(s.fromMs()),b=x(s.toMs());
    if(b<left||a>right||b<=a)return;
    float cap=dp(4),mid=(top+height*.45f);
    rect.set(a+Math.min(dp(1),(b-a)*.15f),top+cap,b-Math.min(dp(1),(b-a)*.15f),top+height-cap);
    p.setStyle(Paint.Style.FILL);p.setColor(sound?AUDIO:row==-2?0xff53396c:row==-3?0xff69472f:VIDEO);c.drawRoundRect(rect,dp(5),dp(5),p);
-   p.setColor(sound?(active?SELECT:AUDIO_EDGE):row==-2?0xffae79d5:row==-3?MARKER:VIDEO_EDGE);
+   Bitmap bmp=row==-1&&index<frames.size()?frames.get(index):null;
+   if(bmp!=null&&!bmp.isRecycled()&&rect.width()>dp(5)){
+    c.save();c.clipRect(rect);
+    float tileW=dp(76),imageLeft=rect.left;
+    if(imageLeft<left)imageLeft+=Math.floor((left-imageLeft)/tileW)*tileW;
+    int cropW=Math.min(bmp.getWidth(),Math.max(1,Math.round(tileW*bmp.getHeight()/rect.height())));
+    int cx=(bmp.getWidth()-cropW)/2;
+    bitmapCrop.set(cx,0,cx+cropW,bmp.getHeight());p.setFilterBitmap(true);
+    for(float bx=imageLeft;bx<Math.min(right,rect.right);bx+=tileW){
+     int frameShade=0x24000000;
+     bitmapDst.set(bx,rect.top,bx+tileW,rect.bottom);
+     c.drawBitmap(bmp,bitmapCrop,bitmapDst,p);
+     p.setColor(frameShade);c.drawRect(bitmapDst,p);
+    }
+    c.restore();
+   }
+   p.setColor(active?SELECT:sound?AUDIO_EDGE:row==-2?0xffae79d5:row==-3?MARKER:VIDEO_EDGE);
    p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(active?2:1));c.drawRoundRect(rect,dp(5),dp(5),p);p.setStyle(Paint.Style.FILL);
    if(b-a<dp(14))return;
    c.save();c.clipRect(Math.max(a+dp(3),left),top+cap,Math.min(b-dp(3),right),top+height-cap);
    p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextSize(dp(11));p.setColor(MontageUi.INK);
    String label=s.label().isBlank()?(sound?"Аудио ":row==-2?"Титр ":row==-3?"Эффект ":"Клип ")+(index+1):s.label();
-   c.drawText(label,a+dp(5),top+(sound?dp(18):dp(25)),p);
+   float lx=Math.max(a+dp(5),left+dp(3));
+   if(bmp!=null){p.setColor(0xbc081321);c.drawRoundRect(lx-dp(2),top+height-dp(19),
+    lx+Math.min(p.measureText(label),dp(132))+dp(2),top+height-dp(5),dp(3),dp(3),p);p.setColor(MontageUi.INK);}
+   c.drawText(label,lx,top+(sound?dp(15):bmp!=null?height-dp(8):dp(21)),p);
    Wave wave=sound?waves[row]:null;
    if(wave!=null){
     boolean partRail=partRows[row];
-    float center=mid+dp(partRail?6:9);int spacing=dp(4);
+    float center=mid+dp(partRail?2:6);int spacing=Math.max(2,dp(2));
     long sourceLength=Math.max(1,s.sourceToMs()-s.sourceFromMs());
     long duration=Math.max(1,s.toMs()-s.fromMs());
     float bar=a+dp(5);
     if(bar<left)bar+=Math.max(0,Math.floor((left-bar)/spacing))*spacing;
-    p.setColor(0xc9a3f7de);p.setStrokeWidth(dp(1));
+    p.setColor(0xe694efdf);p.setStrokeWidth(Math.max(1,spacing-1));
     for(;bar<Math.min(b-dp(4),right+spacing);bar+=spacing){
      long local=Math.max(0,time(bar)-s.fromMs()),localNext=Math.max(local+1,time(bar+spacing)-s.fromMs());
      long f=s.sourceFromMs()+Math.min(duration,local)*sourceLength/duration;
      long t=s.sourceFromMs()+Math.min(duration,localNext)*sourceLength/duration;
-     float amplitude=peak(wave,f,Math.max(f+1,t));float h=dp(1)+amplitude*dp(partRail?8:13);
+     float amplitude=peak(wave,f,Math.max(f+1,t));float h=dp(1)+amplitude*dp(partRail?6:10);
      c.drawLine(bar,center-h,bar,center+h,p);
     }
    }
@@ -600,14 +705,13 @@ final class AudioCutLane extends LinearLayout {
     case MotionEvent.ACTION_DOWN->{
      if(length<=0)return false;pressed=true;moved=false;ruler=py<rulerHeight;pressedX=px;pressedY=py;
      pressTrack=hitTrack(py);pending=pressTrack<0?-1:hit(musicRows.get(pressTrack),px);
-     if(ruler){if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);seekTouch(px,false);}
-     else if(pending>=0&&editable&&hitPart(px,py)==null)postDelayed(hold,ViewConfiguration.getLongPressTimeout());
+     if(!ruler&&pending>=0&&editable&&hitPart(px,py)==null)postDelayed(hold,ViewConfiguration.getLongPressTimeout());
      return true;
     }
     case MotionEvent.ACTION_POINTER_DOWN->{stopDrag();return true;}
     case MotionEvent.ACTION_MOVE->{
      if(!pressed)return true;
-     if(ruler){seekTouch(px,false);return true;}
+
      if(dragging>=0){
       viewportFingerX=px-scroll.getScrollX();updateDrag(px);
       removeCallbacks(edge);postDelayed(edge,20);return true;
@@ -621,11 +725,16 @@ final class AudioCutLane extends LinearLayout {
      boolean wasRuler=ruler,wasMoved=moved;
      stopDrag();invalidate();
      if(from>=0){if(editable&&to>=0&&from!=to)actions.move(movingRow,from,to);return true;}
-     if(wasRuler){seekTouch(px,true);return true;}
+     if(wasRuler){if(!wasMoved)seekTouch(px,true);return true;}
      if(!wasMoved){
       PartMarker part=hitPart(px,py);
       if(part!=null){
        position(part.projectMs());actions.seek(head);performClick();actions.openPartMarker(part);return true;
+      }
+      if(py>=rulerHeight&&py<audioTop()&&editable){
+       Join hit=null;float nearest=dp(13);
+       for(Join j:joins){float d=Math.abs(px-x(j.at()));if(d<nearest){nearest=d;hit=j;}}
+       if(hit!=null){seekTouch(x(hit.at()),true);actions.openJoin(hit.incoming());return true;}
       }
       int videoIndex=py>=rulerHeight&&py<audioTop()?hit(video,px):-1;
       boolean blankAudio=row>=0&&row<musicRows.size()&&musicRows.get(row).isEmpty();
