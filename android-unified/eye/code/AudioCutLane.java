@@ -50,6 +50,8 @@ final class AudioCutLane extends LinearLayout {
   default void join(int leftIndex){}
   default void select(int track,int index){if(track==0)select(index);}
   default void move(int track,int from,int to){if(track==0)move(from,to);}
+  default void moveVideo(int from,int to){}
+  default void dragStarted(){}
   default void split(int track,long projectMs){if(track==0)split(projectMs);}
   default void trim(int track,int index){if(track==0)trim(index);}
   default void delete(int track,int index){if(track==0)delete(index);}
@@ -73,7 +75,7 @@ final class AudioCutLane extends LinearLayout {
           AUDIO=0xff20464b,AUDIO_EDGE=0xff5fb1b3,HIT=0xff70ecff,SELECT=0xffc7fff2,MARKER=0xffffbf63,PLAY=0xffff6d87;
  private static final int[] PART_COLORS={0xffff8c7c,0xff78e6a3,0xffd4a0ff,0xffffc363};
  private static final String[] PART_NAMES={"● Барабаны","■ Гитара","▲ Вокал","◆ Возможный гроул"};
- private static final int MAX_PARTS=1800;
+ private static final int MAX_PARTS=1800,VIDEO_ROW=-2;
  private final Actions actions;
  private final HorizontalScrollView scroll;
  private final TrackCanvas lanes;
@@ -306,7 +308,7 @@ final class AudioCutLane extends LinearLayout {
    rows.add(inputRows.get(i)==null?List.of():List.copyOf(inputRows.get(i)));
   if(rows.isEmpty())rows.add(List.of());
   List<List<Span>> nextRows=List.copyOf(rows);
-  if(length!=nextLength||!musicRows.equals(nextRows))lanes.stopDrag();
+  if(length!=nextLength||!musicRows.equals(nextRows)||!this.video.equals(nextVideo)||!editable)lanes.stopDrag();
   this.video=nextVideo;this.musicRows=nextRows;this.extras=extras;
   this.titles=titles==null?List.of():List.copyOf(titles);
   this.soundEffects=soundEffects==null?List.of():List.copyOf(soundEffects);
@@ -475,23 +477,23 @@ final class AudioCutLane extends LinearLayout {
   private final float[][] lastPartDraw=new float[3][PART_COLORS.length];
   private final int slop;
 
-  private float pressedX,pressedY,viewportFingerX,ghostX;
+  private float pressedX,pressedY,viewportFingerX,ghostX,ghostY;
   private int pressTrack=-1,pending=-1,dragRow=-1,dragging=-1,destination=-1;
   private boolean ruler,pressed,moved;
   private long lastSeek=-1;
   private final Runnable hold=()->{
-   if(!pressed||moved||pressTrack<0||pressTrack>=musicRows.size()||pending<0||!editable)return;
-   List<Span> audio=musicRows.get(pressTrack);
-   if(pending>=audio.size()||audio.size()<2)return;
-   dragRow=pressTrack;dragging=pending;destination=pending;ghostX=pressedX;
+   if(!pressed||moved||pending<0||!editable)return;
+   List<Span> pieces=spans(pressTrack);
+   if(pending>=pieces.size()||pieces.size()<2)return;
+   dragRow=pressTrack;dragging=pending;destination=pending;ghostX=pressedX;ghostY=pressedY;
    viewportFingerX=ghostX-scroll.getScrollX();
    if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);
    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-   select(dragRow,pending);invalidate();
+   actions.dragStarted();invalidate();
   };
   private final Runnable edge=new Runnable(){
    @Override public void run(){
-    if(dragging<0)return;
+    if(dragging<0||!onDragRow(ghostY))return;
     int margin=dp(30),view=scroll.getWidth(),delta=viewportFingerX<margin?-dp(12):viewportFingerX>view-margin?dp(12):0;
     if(delta==0)return;
     int was=scroll.getScrollX();scroll.scrollBy(delta,0);
@@ -560,16 +562,51 @@ final class AudioCutLane extends LinearLayout {
      c.drawLine(px-a,py-a,px+a,py+a,p);c.drawLine(px-a,py+a,px+a,py-a,p);
     }else c.drawLine(px,py-a,px,py+a,p);
    }
-   if(dragRow>=0&&dragRow<musicRows.size()&&dragging>=0&&destination>=0&&destination<musicRows.get(dragRow).size()){
-    Span slot=musicRows.get(dragRow).get(destination);float to=x(destination>dragging?slot.toMs():slot.fromMs());
-    int top=audioTop()+dragRow*audioHeight,end=top+audioHeight;
-    p.setColor(MARKER);p.setStrokeWidth(dp(3));c.drawLine(to,top+dp(4),to,end-dp(4),p);
-    p.setColor(SELECT);p.setStrokeWidth(dp(1));c.drawLine(ghostX,top+dp(8),ghostX,end-dp(8),p);
-   }
+   drawDrag(c,left,right);
    if(length>0){
     float at=x(head);p.setColor(PLAY);p.setStrokeWidth(dp(2));c.drawLine(at,dp(2),at,getHeight(),p);
     flag.reset();flag.moveTo(at-dp(5),0);flag.lineTo(at+dp(5),0);flag.lineTo(at,dp(8));flag.close();c.drawPath(flag,p);
    }
+  }
+  private List<Span> spans(int row){
+   return row==VIDEO_ROW?video:row>=0&&row<musicRows.size()?musicRows.get(row):List.of();
+  }
+  private int rowTop(int row){return row==VIDEO_ROW?rulerHeight:audioTop()+row*audioHeight;}
+  private int rowHeight(int row){return row==VIDEO_ROW?videoHeight:audioHeight;}
+  private boolean onDragRow(float y){
+   int top=rowTop(dragRow);return y>=top-slop&&y<top+rowHeight(dragRow)+slop;
+  }
+  private void drawDrag(Canvas c,float left,float right){
+   if(dragging<0)return;
+   List<Span> pieces=spans(dragRow);
+   if(dragging>=pieces.size()||destination<0||destination>=pieces.size())return;
+   float top=rowTop(dragRow),end=top+rowHeight(dragRow);
+   Span picked=pieces.get(dragging);
+   p.setColor(0xa0131c27);
+   c.drawRoundRect(x(picked.fromMs()),top+dp(3),x(picked.toMs()),end-dp(3),dp(5),dp(5),p);
+   boolean inside=onDragRow(ghostY);
+   if(inside&&destination!=dragging){
+    Span slot=pieces.get(destination);
+    float at=x(destination>dragging?slot.toMs():slot.fromMs());
+    p.setColor(HIT);p.setStrokeWidth(dp(3));c.drawLine(at,top+dp(2),at,end-dp(2),p);
+    c.drawCircle(at,top+dp(4),dp(3),p);
+   }
+   String caption=picked.label().isBlank()?(dragRow==VIDEO_ROW?"Клип ":"Аудио ")+(dragging+1):picked.label();
+   p.setTextSize(dp(11));p.setTypeface(Typeface.DEFAULT_BOLD);
+   caption=android.text.TextUtils.ellipsize(caption,new android.text.TextPaint(p),dp(94),
+    android.text.TextUtils.TruncateAt.END).toString();
+   float width=p.measureText(caption)+dp(18);
+   float start=Math.max(left+dp(3),Math.min(right-width-dp(3),ghostX-width/2));
+   float y=top+(end-top-dp(22))/2;
+   p.setColor(inside?0xff126c72:0xff465361);
+   c.drawRoundRect(start,y,start+width,y+dp(22),dp(5),dp(5),p);
+   p.setColor(MontageUi.INK);c.drawText(caption,start+dp(9),y+dp(15),p);
+  }
+  private Join hitJoin(float px,float py){
+   if(py<rulerHeight||py>=audioTop()||Math.abs(py-(rulerHeight+videoHeight/2f))>dp(14))return null;
+   Join picked=null;float nearest=dp(13);
+   for(Join j:joins){float d=Math.abs(px-x(j.at()));if(d<nearest){nearest=d;picked=j;}}
+   return picked;
   }
   private float partX(PartMarker point){
    float px=x(point.projectMs())+dp(7)*(point.kind()-1);
@@ -712,7 +749,8 @@ final class AudioCutLane extends LinearLayout {
   }
   private void updateDrag(float contentX){
    ghostX=contentX;
-   int target=0;List<Span> audio=musicRows.get(dragRow);
+   int target=0;List<Span> audio=spans(dragRow);
+   if(audio.isEmpty())return;
    for(int i=0;i<audio.size();i++){
     if(i==dragging)continue;
     Span s=audio.get(i);if(x(s.fromMs()+(s.toMs()-s.fromMs())/2)<contentX)target++;
@@ -729,8 +767,10 @@ final class AudioCutLane extends LinearLayout {
    switch(event.getActionMasked()){
     case MotionEvent.ACTION_DOWN->{
      if(length<=0)return false;pressed=true;moved=false;ruler=py<rulerHeight;pressedX=px;pressedY=py;
-     pressTrack=hitTrack(py);pending=pressTrack<0?-1:hit(musicRows.get(pressTrack),px);
-     if(!ruler&&pending>=0&&editable&&hitPart(px,py)==null)postDelayed(hold,ViewConfiguration.getLongPressTimeout());
+     pressTrack=py>=rulerHeight&&py<audioTop()?VIDEO_ROW:hitTrack(py);
+     pending=hit(spans(pressTrack),px);
+     if(!ruler&&pending>=0&&editable&&hitPart(px,py)==null&&hitJoin(px,py)==null)
+      postDelayed(hold,ViewConfiguration.getLongPressTimeout());
      return true;
     }
     case MotionEvent.ACTION_POINTER_DOWN->{stopDrag();return true;}
@@ -738,7 +778,7 @@ final class AudioCutLane extends LinearLayout {
      if(!pressed)return true;
 
      if(dragging>=0){
-      viewportFingerX=px-scroll.getScrollX();updateDrag(px);
+      ghostY=py;viewportFingerX=px-scroll.getScrollX();updateDrag(px);
       removeCallbacks(edge);postDelayed(edge,20);return true;
      }
      if(Math.abs(px-pressedX)>slop||Math.abs(py-pressedY)>slop){moved=true;removeCallbacks(hold);}
@@ -746,10 +786,18 @@ final class AudioCutLane extends LinearLayout {
     }
     case MotionEvent.ACTION_UP->{
      if(!pressed){stopDrag();return true;}
-     int from=dragging,to=destination,which=pending,row=pressTrack,movingRow=dragRow;
+     int from=dragging,which=pending,row=pressTrack,movingRow=dragRow;
+     boolean validDrop=from>=0&&onDragRow(py);
+     if(validDrop)updateDrag(px);
+     int to=destination;
      boolean wasRuler=ruler,wasMoved=moved;
      stopDrag();invalidate();
-     if(from>=0){if(editable&&to>=0&&from!=to)actions.move(movingRow,from,to);return true;}
+     if(from>=0){
+      if(validDrop&&editable&&to>=0&&from!=to){
+       if(movingRow==VIDEO_ROW)actions.moveVideo(from,to);else actions.move(movingRow,from,to);
+      }
+      return true;
+     }
      if(wasRuler){
       if(!wasMoved){
        long best=-1;float distance=dp(8);
@@ -765,8 +813,7 @@ final class AudioCutLane extends LinearLayout {
        position(part.projectMs());actions.seek(head);performClick();actions.openPartMarker(part);return true;
       }
       if(py>=rulerHeight&&py<audioTop()&&editable){
-       Join hit=null;float nearest=dp(13);
-       for(Join j:joins){float d=Math.abs(px-x(j.at()));if(d<nearest){nearest=d;hit=j;}}
+       Join hit=hitJoin(px,py);
        if(hit!=null){seekTouch(x(hit.at()),true);actions.openJoin(hit.incoming());return true;}
       }
       int videoIndex=py>=rulerHeight&&py<audioTop()?hit(video,px):-1;

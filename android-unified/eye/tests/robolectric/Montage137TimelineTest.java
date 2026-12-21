@@ -143,6 +143,55 @@ public class Montage137TimelineTest {
   if(v instanceof ViewGroup g)for(int i=0;i<g.getChildCount();i++){var r=findTextButton(g.getChildAt(i),label);if(r!=null)return r;}
   return null;
  }
+ @Test public void actualLongPressReordersCutVideoAndAudioInTheirOwnRows(){
+  try(var controller=Robolectric.buildActivity(Home.class).setup()){
+   var home=controller.get();home.showPanel("montage");
+   var m=home.montage;
+   var draft=new android.os.Bundle();
+   draft.putInt("count",3);draft.putInt("selected",0);draft.putString("music","content://fixture/main");
+   draft.putString("musicSourceMs","9000");
+   var a=new AudioCutTrack.Span(0,3000);var b=new AudioCutTrack.Span(3000,6000);var c=new AudioCutTrack.Span(6000,9000);
+   draft.putString("musicCuts",AudioCutTrack.encode(List.of(a,b,c)));
+   for(int n=0;n<3;n++){
+    var clip=new android.os.Bundle();clip.putString("uri","content://fixture/same-source");
+    clip.putLong("duration",9000);clip.putString("from",Integer.toString(n*3));clip.putString("to",Integer.toString(n*3+3));
+    clip.putInt("width",1920);clip.putInt("height",1080);draft.putBundle("clip."+n,clip);
+   }
+   m.restore(draft);
+   var root=home.findViewById(android.R.id.content);
+   int w=Home.px(home,393),h=Home.px(home,780);
+   layout(root,w,h);shadowOf(Looper.getMainLooper()).idle();layout(root,w,h);
+   var lane=findLane(m);var scroll=findScroll(lane);assertNotNull(scroll);
+   float width=scroll.getWidth(),videoY=Home.px(home,45),audioY=Home.px(home,102);
+   assertTrue(width>0);
+   tap(scroll,width*.55f,Home.px(home,10));
+   String before=m.top().projectClock.getText().toString();
+   drag(scroll,width*.16f,width*.91f,videoY,videoY);
+   assertEquals("3",m.save().getBundle("clip.0").getString("from"));
+   assertEquals("6",m.save().getBundle("clip.1").getString("from"));
+   assertEquals("0",m.save().getBundle("clip.2").getString("from"));
+   assertEquals(before,m.top().projectClock.getText().toString());
+   assertEquals(List.of(a,b,c),AudioCutTrack.decode(m.save().getString("musicCuts")));
+   drag(scroll,width*.50f,width*.09f,audioY,audioY);
+   assertEquals(List.of(b,a,c),AudioCutTrack.decode(m.save().getString("musicCuts")));
+   drag(scroll,width*.16f,width*.91f,videoY,audioY);
+   assertEquals("3",m.save().getBundle("clip.0").getString("from"));
+   assertEquals("0",m.save().getBundle("clip.2").getString("from"));
+   assertEquals(before,m.top().projectClock.getText().toString());
+   assertTrue(m.top().undo.performClick());
+   assertEquals(List.of(a,b,c),AudioCutTrack.decode(m.save().getString("musicCuts")));
+  }
+ }
+ private static void drag(View viewport,float from,float to,float y,float endY){
+  long t=android.os.SystemClock.uptimeMillis();long held=android.view.ViewConfiguration.getLongPressTimeout()+20L;
+  MotionEvent down=MotionEvent.obtain(t,t,MotionEvent.ACTION_DOWN,from,y,0);
+  viewport.dispatchTouchEvent(down);down.recycle();
+  shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(held));
+  MotionEvent move=MotionEvent.obtain(t,t+held,MotionEvent.ACTION_MOVE,to,endY,0);
+  viewport.dispatchTouchEvent(move);move.recycle();
+  MotionEvent up=MotionEvent.obtain(t,t+held+15,MotionEvent.ACTION_UP,to,endY,0);
+  viewport.dispatchTouchEvent(up);up.recycle();
+ }
  private static void event(View view,long now,int action,float y,float... xs){
   var props=new MotionEvent.PointerProperties[xs.length];var coords=new MotionEvent.PointerCoords[xs.length];
   for(int n=0;n<xs.length;n++){

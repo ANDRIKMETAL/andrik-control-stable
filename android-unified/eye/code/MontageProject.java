@@ -181,6 +181,8 @@ final class MontageProject extends LinearLayout {
   audioLane=new AudioCutLane(home,new AudioCutLane.Actions(){
    @Override public void seek(long ms){seekTimeline(ms);}
    @Override public void splitVideo(long ms){splitVideoOnTimeline(ms);}
+   @Override public void moveVideo(int from,int to){moveVideoWithinRow(from,to);}
+   @Override public void dragStarted(){releasePreview();}
    @Override public void autoMarks(int track){openTimelineAutoMarks(track);}
    @Override public void openJoin(int incoming){if(incoming>0&&incoming<clips.size()&&studioIdle()){
     closeInline();editTransition(clips.get(incoming),true);
@@ -1138,7 +1140,7 @@ final class MontageProject extends LinearLayout {
      int from=clips.indexOf(d.clip()),to=clips.indexOf(clip);
      if(from<0||to<0||home.film.busy||importing)return false;
      int place=TimelineDragPolicy.insertion(clips.size(),from,to,event.getX()>=target.getWidth()/2f);
-     if(place!=from){checkpoint();clips.remove(from);clips.add(place,d.clip());select(place);}
+     if(place!=from)moveVideoWithinRow(from,place);
      return true;
     default:return true;
    }
@@ -1240,10 +1242,19 @@ final class MontageProject extends LinearLayout {
   if(restoring||importing||home.film.busy||!validSelection()||clips.get(selected)!=seg||seg.gain==value)return;
   checkpoint();seg.gain=value;refreshMixLevels();persist();checkFast();
  }
- void move(int delta){
-  int next=selected+delta;
-  if(next<0||next>=clips.size())return;
-  checkpoint();java.util.Collections.swap(clips,selected,next);selected=next;rebuildEdit();refresh();persist();
+ void move(int delta){moveVideoWithinRow(selected,selected+delta);}
+ private void moveVideoWithinRow(int from,int to){
+  if(from<0||to<0||from>=clips.size()||to>=clips.size()||from==to||loading()||home.film.busy)return;
+  var next=new ArrayList<>(clips);
+  next.add(to,next.remove(from));
+  try{
+   var sequence=next.stream().map(Segment::filmClip).toList();
+   MontageDecor.checkCrossfade(sequence,MontageDecor.crossfade(sequence,defaultTransition));
+  }catch(IllegalArgumentException problem){
+   message(problem.getMessage()==null?"Проверь границы и переходы клипов.":problem.getMessage());return;
+  }
+  checkpoint();releasePreview();clips.clear();clips.addAll(next);select(to);
+  message("Клип перемещён.");
  }
  private List<Long> clipLengths(){
   ArrayList<Long> lengths=new ArrayList<>(clips.size());
