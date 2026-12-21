@@ -17,6 +17,41 @@ try{
 }finally{rmSync(dir,{recursive:true,force:true});}
 
 async function checks(){
+  const seventh = [
+    ["01-bezdna-eto-ty.mp3", "Бездна это ты"],
+    ["02-ne-sotvori-sebe-kumira.mp3", "Не сотвори себе кумира"],
+    ["03-poka-ne-prishla-mysl.mp3", "Пока не пришла мысль"],
+    ["04-bezmolvnyy-svet.mp3", "Безмолвный свет"],
+    ["05-tishina-vnutri.mp3", "Тишина внутри"],
+    ["06-shakti-plamya-i-sut.mp3", "Шакти — Пламя и суть"],
+    ["07-zhivi-seychas.mp3", "Живи сейчас"],
+    ["08-zdes-i-seychas.mp3", "Здесь и сейчас"],
+    ["09-ne-derzhi-nebo.mp3", "Не держи небо"],
+    ["10-om-ya-okean.mp3", "ОМ (Я — ОКЕАН)"],
+    ["11-nothing-to-become.mp3", "Nothing To Become"]
+  ];
+  for (const [file,title] of seventh) {
+    const key='albums/vne-imen/'+file;
+    const track=prepareTrack({key,title,album:'Вне имён',url:'https://music.andrikmetal.com/'+key},'album');
+    assert.equal(radioBackgroundSlotForItemR1211(track),'vne-imen',title);
+    assert.equal(radioBackgroundSlotForItemR1211({...track,album:''}),'vne-imen');
+  }
+  for(const key of ['singles/tishina_vnutri.mp3','covers/another.mp3','albums/extended/another.mp3']){
+    assert.equal(radioBackgroundSlotForItemR1211({key,title:'Тишина внутри',album:'Вне имён'}),'extras');
+  }
+  assert.equal(radioBackgroundSlotForItemR1211({album:'Вне имен'}),'vne-imen');
+  assert.equal(radioBackgroundSlotForItemR1211({pickerAlbum:'vne-imen'}),'vne-imen');
+  assert.equal(radioBackgroundSlotForItemR1211({key:'albums/no-one-to-become/01.mp3'}),'no-one-to-become');
+  assert.equal(radioBackgroundSlotForItemR1211({type:'clip',album:'Вне имён'}),'');
+  assert.deepEqual(RADIO_BACKGROUND_SLOTS_R1211,[...RADIO_STUDIO_ALBUM_SLOTS_R1321,'extras']);
+  assert.equal(RADIO_STUDIO_ALBUM_SLOTS_R1321.at(-1),'vne-imen');
+  assert.equal(RADIO_STUDIO_COVER_URLS_R1321['vne-imen'],'https://andrikmetal.com/assets/vne-imen-cover.webp');
+  assert(isAlbumLoopR1456('album-loop-r1442-vne-imen.mp4'));
+  assert(isAlbumLoopR1456('album-loop-r1473-vne-imen-0123456789abcdef.mp4'));
+  assert(isStudioAlbumBedR1321('studio-bed-r1321-vne-imen.mp4'));
+  assert(isPreparedAlbumBedR1277('album-background-video-r1227-vne-imen.mp4'));
+  console.log('Вне имён: all 11 tracks, aliases, loops, studio, and separate extras passed');
+
   assert.equal(clipPrepRateR1635({cpu:65,load:3.13}),0.5);
   assert.equal(clipPrepRateR1635({cpu:45,load:1.9}),0.75);
   assert.equal(clipPrepRateR1635({cpu:75,load:3.1}),0.35);

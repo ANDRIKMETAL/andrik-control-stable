@@ -11,8 +11,17 @@ concurrency:
 jobs:
   album-background:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 13
     steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate the catalogue and background selection
+        run: |
+          set -euo pipefail
+          node --check ops/radio/server.mjs
+          node ops/radio/test-rotation.mjs
+          node .github/tests/radio-vne-imen.cjs
       - name: Configure existing verified SSH connection
         env:
           HOST: ${{ secrets.RADIO_SSH_HOST }}
@@ -27,28 +36,10 @@ jobs:
           printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
           ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
-      - name: Verify installed background modules (read only)
+      - name: Radio album module check
         env:
           HOST: ${{ secrets.RADIO_SSH_HOST }}
           USER: ${{ secrets.RADIO_SSH_USER }}
         run: |
           set -euo pipefail
-          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I -' <<'PY'
-          from pathlib import Path
-          import re,hashlib
-          # Check dependencies of the reverse-loop builder. Report only slot counts and module basenames.
-          root=Path('/opt/andrik-radio/radio247')
-          seen=set()
-          def check(name):
-              if name in seen: return
-              seen.add(name)
-              p=root/name
-              if not p.is_file() or p.is_symlink(): raise RuntimeError('Unexpected loop module')
-              s=p.read_text()
-              print('SLOT_CHECK',name,hashlib.sha256(s.encode()).hexdigest(),len(s),'sixth',s.count('no-one-to-become'),'fifth',s.count('silent'),'array',s.count("'silent','no-one-to-become'"),'extra',s.count('extras'))
-              for child in set(re.findall(r"""['"]\./([a-zA-Z0-9_-]+\.mjs)['"]""",s)):
-                  if 'album' in child or 'visual' in child or 'loop' in child or 'pingpong' in child:
-                      check(child)
-          check('album-pingpong-r1479.mjs')
-          check('visual-controls-r1442.mjs')
-          PY
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --check' < ops/radio/install-vne-imen.py

@@ -208,7 +208,7 @@ const RADIO_SESSION_FILE_R1517=String(process.env.RADIO_SESSION_FILE_R1517||'/et
 function radioSessionSelectionR1517(){
   try{
     const x=JSON.parse(readFileSync(RADIO_SESSION_FILE_R1517,'utf8'));
-    const supported=['illusion','ocean','trika','beyond','silent','no-one-to-become'];
+    const supported=['illusion','ocean','trika','beyond','silent','no-one-to-become','vne-imen'];
     if(x?.mode!=='timed'||!Array.isArray(x.albums)||!x.albums.length||x.albums.some(v=>!supported.includes(v)))return null;
     return {sessionId:String(x.sessionId||'').slice(0,40),albums:new Set(x.albums),clips:x.clips!==false};
   }catch(_){return null}
@@ -295,7 +295,7 @@ const EVENING_VISUAL_URL = EVENING_VISUAL;
 const NIGHT_VISUAL_URL = NIGHT_VISUAL;
 const RADIO_BACKGROUND_BASE_URL_R1211 = String(process.env.RADIO_BACKGROUND_BASE_URL_R1211 || 'https://andrikmetal.com/api/media/radio-background-r1211').trim();
 const RADIO_BACKGROUND_REFRESH_MS_R1211 = Math.max(10000,Number(process.env.RADIO_BACKGROUND_REFRESH_MS_R1211||30000)); // R1279: cover changes visible without restart; HEAD only unless ETag changes
-const RADIO_BACKGROUND_SLOTS_R1211 = Object.freeze(['illusion','ocean','trika','beyond','silent','no-one-to-become','extras']);
+const RADIO_BACKGROUND_SLOTS_R1211 = Object.freeze(['illusion','ocean','trika','beyond','silent','no-one-to-become','vne-imen','extras']);
 const radioBackgroundCheckR1211 = new Map();
 // R1321: single moving studio loop used by the five official albums.
 const RADIO_STUDIO_BASE_URL_R1321=String(process.env.RADIO_STUDIO_BASE_URL_R1321||'https://andrikmetal.com/api/media/radio-studio-r1321').trim();
@@ -304,13 +304,14 @@ const RADIO_STUDIO_RAW_R1321=`${VISUAL_CACHE_DIR}/studio-loop-r1321.source.mp4`;
 const RADIO_STUDIO_NORMALIZED_R1321=`${VISUAL_CACHE_DIR}/studio-loop-r1321.1080p25.mp4`;
 const RADIO_STUDIO_META_R1321=`${VISUAL_CACHE_DIR}/studio-loop-r1321.meta.json`;
 const RADIO_STUDIO_SECONDS_R1321=8;
-const RADIO_STUDIO_ALBUM_SLOTS_R1321=Object.freeze(['illusion','ocean','trika','beyond','silent','no-one-to-become']);
+const RADIO_STUDIO_ALBUM_SLOTS_R1321=Object.freeze(['illusion','ocean','trika','beyond','silent','no-one-to-become','vne-imen']);
 const RADIO_STUDIO_COVER_URLS_R1321=Object.freeze({
   illusion:'https://andrikmetal.com/assets/illusion-of-life-static-v52.jpg',
   ocean:'https://andrikmetal.com/assets/ocean-cover-v5148-clean.webp',
   trika:'https://andrikmetal.com/assets/trika-third-album-cover-r479.webp',
   beyond:'https://andrikmetal.com/assets/beyond-cover-r601.webp',
   silent:'https://andrikmetal.com/assets/silent-picker-cover-r1161.webp',
+  'vne-imen':'https://andrikmetal.com/assets/vne-imen-cover.webp',
   'no-one-to-become':'https://andrikmetal.com/assets/no-one-to-become-cover.webp'
 });
 const LIVE_STUDIO_CURRENT_FILE_R1321=`${CACHE_DIR}/studio-current-r1321.txt`;
@@ -767,7 +768,7 @@ const DISABLED_ALBUM_PREFIXES = Object.freeze([]);
 
 const state = {
   service: 'ANDRIK Metal Radio 24/7',
-  version: 'R1640-SELECTABLE-ROTATION+R1639-SYNC+R1479-ALBUM+R1643-DIAG-PACING+R1646-MP3-CACHE',
+  version: 'R1640-SELECTABLE-ROTATION+R1639-SYNC+R1479-ALBUM+R1643-DIAG-PACING+R1646-MP3-CACHE+VNE-IMEN',
   cpuHeadroomProfileR794:'R796-LIVE-FAST-SCALE-COMPACT-EQ-FINITE-FADE-PRESCALED-STATIC',
   cpuHeadroomProfileR1129:CPU_HEADROOM_PROFILE_R1129,
   liveClipPrepThrottleR1277:'READRATE-0.35+NICE19+THREAD1',
@@ -2681,7 +2682,7 @@ let albumTickerPrewarmIndexR1224=0;
 function prewarmAlbumTickerVideosR1224(){
   try{
     if(albumTickerBuildJobsR1224.size){setTimeout(prewarmAlbumTickerVideosR1224,15000).unref?.();return;}
-    const slots=['illusion','ocean','trika','beyond','silent','no-one-to-become'];
+    const slots=['illusion','ocean','trika','beyond','silent','no-one-to-become','vne-imen'];
     while(albumTickerPrewarmIndexR1224<slots.length){
       const slot=slots[albumTickerPrewarmIndexR1224++];
       const path=radioBackgroundLocalPathR1211(slot);
@@ -4659,6 +4660,9 @@ function radioBackgroundSlotForItemR1211(item){
   const title=cleanTitleCoreR989(item.title||'','').toLowerCase();
   // R1487: an actual singles/covers catalog key wins over a reused album title.
   if(/^(?:covers?|cover-tracks?|singles)\//i.test(key)||['single','cover'].includes(String(item.sourceType||'').toLowerCase())||isCoverTrackR1160B(item))return 'extras';
+  if(/^albums\/vne-imen\//i.test(key))return 'vne-imen';
+  if(!/^albums\//i.test(key) && (String(item.pickerAlbum||item.albumSlug||'').toLowerCase()==='vne-imen' ||
+     /^(?:вне им[её]н|vne[-_ ]imen)(?: \(.*\))?$/iu.test(album)))return 'vne-imen';
   if(/^albums\/no-one-to-become\//i.test(key)||/^(?:no one to become|no one to become \(.*\))$/iu.test(album))return 'no-one-to-become';
   if(/^monument to the great void$/iu.test(title.trim()))return 'silent';
   if(/^albums\/silent\//i.test(key)||/^(?:silent|silent\s*\(\s*тишина\s*\)|тишина)$/iu.test(album))return 'silent';
@@ -4674,12 +4678,12 @@ function radioBackgroundSlotForItemR1211(item){
 function radioBackgroundLocalPathR1211(slot){return `${VISUAL_CACHE_DIR}/album-background-r1211-${slot}.jpg`}
 function radioBackgroundMetaPathR1211(slot){return `${VISUAL_CACHE_DIR}/album-background-r1211-${slot}.meta.json`}
 function isStaticBackgroundR1211(path){return /album-background-r1211-[a-z-]+\.jpg$/i.test(String(path||''))}
-function isAlbumLoopR1456(path){return /album-loop-(?:r1442-(?:illusion|ocean|trika|beyond|silent|no-one-to-become|extras)|r1473-(?:illusion|ocean|trika|beyond|silent|no-one-to-become|extras)-[a-f0-9]{16})\.mp4$/i.test(String(path||''))}
+function isAlbumLoopR1456(path){return /album-loop-(?:r1442-(?:illusion|ocean|trika|beyond|silent|no-one-to-become|vne-imen|extras)|r1473-(?:illusion|ocean|trika|beyond|silent|no-one-to-become|vne-imen|extras)-[a-f0-9]{16})\.mp4$/i.test(String(path||''))}
 function isAlbumBackgroundR1213(path){
   return isAlbumLoopR1456(path)||isStaticBackgroundR1211(path)||isPreparedAlbumBedR1277(path);
 }
 function isPreparedAlbumBedR1277(path){
-  return /album-background-video-r1227-(?:illusion|ocean|trika|beyond|silent|no-one-to-become)\.mp4$/i.test(String(path||''));
+  return /album-background-video-r1227-(?:illusion|ocean|trika|beyond|silent|no-one-to-become|vne-imen)\.mp4$/i.test(String(path||''));
 }
 
 const RADIO_BACKGROUND_NORMALIZE_VERSION_R1214=1;
@@ -4691,7 +4695,9 @@ function normalizeRadioBackgroundFileR1214(path,slot){
     execFile('ffmpeg',[
       '-y','-hide_banner','-loglevel','error',
       '-i',path,
-      '-vf','scale=1920:1080:flags=lanczos,setsar=1,format=yuv420p',
+      '-vf',slot==='vne-imen'
+        ? 'scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=0x060b12,setsar=1,format=yuv420p'
+        : 'scale=1920:1080:flags=lanczos,setsar=1,format=yuv420p',
       '-frames:v','1','-c:v','mjpeg','-q:v','3',
       tmp
     ],{encoding:'utf8',timeout:30000,killSignal:'SIGKILL',maxBuffer:512*1024},(error,_stdout,stderr)=>{
@@ -4859,7 +4865,7 @@ function scheduleAlbumBedRebuildR1279(imagePath,slot,out,metaPath,signature,tick
 
 async function ensureAlbumBaseVideoR1227(imagePath,slot){
   if(visualControlsR1442.configured&&(!visualControlsR1442.tickerEnabled||visualControlsR1442.albumStyle==='scroll'||visualControlsR1442.kind(slot)==='video'))return imagePath;
-  if(!['illusion','ocean','trika','beyond','silent','no-one-to-become'].includes(String(slot||'')))return imagePath;
+  if(!['illusion','ocean','trika','beyond','silent','no-one-to-become','vne-imen'].includes(String(slot||'')))return imagePath;
   const out=albumBaseVideoPathR1227(slot),metaPath=albumBaseVideoMetaPathR1227(slot);
   const livePublisher=Boolean(publisher&&publisher.exitCode===null&&state.publisherRunning);
 
@@ -4977,7 +4983,7 @@ async function refreshRadioBackgroundR1211(slot,{force=false}={}){
 function radioStudioCoverLocalPathR1321(slot){return `${VISUAL_CACHE_DIR}/studio-cover-r1321-${slot}.img`}
 function radioStudioBedPathR1321(slot){return `${VISUAL_CACHE_DIR}/studio-bed-r1321-${slot}.mp4`}
 function radioStudioBedMetaPathR1321(slot){return `${VISUAL_CACHE_DIR}/studio-bed-r1321-${slot}.meta.json`}
-function isStudioAlbumBedR1321(path){return /studio-bed-r1321-(?:illusion|ocean|trika|beyond|silent|no-one-to-become)\.mp4$/i.test(String(path||''))}
+function isStudioAlbumBedR1321(path){return /studio-bed-r1321-(?:illusion|ocean|trika|beyond|silent|no-one-to-become|vne-imen)\.mp4$/i.test(String(path||''))}
 
 async function downloadR1321(url,dest,{minBytes=4096,label='R1321 media'}={}){
   const tmp=`${dest}.part-${process.pid}-${Date.now()}`;
@@ -5240,7 +5246,7 @@ function prefetchAlbumBackgroundsR1211(){
   for(const slot of RADIO_BACKGROUND_SLOTS_R1211){
     chain=chain.then(async()=>{
       const imagePath=await refreshRadioBackgroundR1211(slot);
-      if(['illusion','ocean','trika','beyond','silent','no-one-to-become'].includes(String(slot))){
+      if(['illusion','ocean','trika','beyond','silent','no-one-to-become','vne-imen'].includes(String(slot))){
         await ensureAlbumBaseVideoR1227(imagePath,slot);
       }
     }).catch(()=>{});
@@ -5272,7 +5278,7 @@ async function pollAlbumBackgroundChangesR1279(){
 }
 
 async function prewarmExistingAlbumVideosR1274(){
-  for(const slot of ['illusion','ocean','trika','beyond','silent','no-one-to-become']){
+  for(const slot of ['illusion','ocean','trika','beyond','silent','no-one-to-become','vne-imen']){
     try{
       const imagePath=radioBackgroundLocalPathR1211(slot);
       if(existsSync(imagePath)&&statSync(imagePath).size>4096){
@@ -10606,8 +10612,8 @@ function readyMp3ScrollCacheR1646(sourcePath){
     if(!visualControlsR1442.tickerEnabled||visualControlsR1442.albumStyle!=='scroll'||MP3_TICKER_DISABLED_R1269)return '';
     if(!String(sourcePath).startsWith(VISUAL_CACHE_DIR+'/'))return '';
     const name=String(sourcePath).split('/').pop();
-    const m=/^album-background-r1211-(illusion|ocean|trika|beyond|silent|no-one-to-become|extras)\.jpg$/.exec(name);
-    const v=/^album-loop-(?:r1442-(illusion|ocean|trika|beyond|silent|no-one-to-become|extras)|r1473-(illusion|ocean|trika|beyond|silent|no-one-to-become|extras)-[a-f0-9]{16})\.mp4$/.exec(name);
+    const m=/^album-background-r1211-(illusion|ocean|trika|beyond|silent|no-one-to-become|vne-imen|extras)\.jpg$/.exec(name);
+    const v=/^album-loop-(?:r1442-(illusion|ocean|trika|beyond|silent|no-one-to-become|vne-imen|extras)|r1473-(illusion|ocean|trika|beyond|silent|no-one-to-become|vne-imen|extras)-[a-f0-9]{16})\.mp4$/.exec(name);
     const slot=m?.[1]||v?.[1]||v?.[2];if(!slot)return '';
     const path=VISUAL_CACHE_DIR+'/album-scroll-r1646-'+slot+(m?'-image':'-video')+'.mp4';
     const meta=JSON.parse(readFileSync(path+'.json','utf8')),src=statSync(sourcePath),out=statSync(path);
@@ -16057,7 +16063,7 @@ async function refreshTickerCacheR1434(){
     await prepareTickerSpriteR1294();
     // The queue warms missing clips. The gated one-at-a-time refresher handles
     // cosmetic ticker changes on existing ready clips.
-    for(const slot of ['illusion','ocean','trika','beyond','silent','no-one-to-become']){
+    for(const slot of ['illusion','ocean','trika','beyond','silent','no-one-to-become','vne-imen']){
       try{
         const imagePath=radioBackgroundLocalPathR1211(slot);
         if(existsSync(imagePath)&&statSync(imagePath).size>4096)
