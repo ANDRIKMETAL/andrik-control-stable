@@ -8,7 +8,7 @@ import java.util.List;
 /** Read-only view of a saved project; opening it never activates or rewrites the draft. */
 record ProjectRevision(List<Film.Clip> clips,Uri music,int aspect,boolean crop,boolean dip,
  int musicGain,long musicDelay,boolean mix,int originalGain,List<Long> marks,List<TitleTrackPolicy.Cue> titles,
- StudioAudio.Settings audio,BrandKit.Settings brand,StudioVisualizer.Settings visualizer,List<AudioCutTrack.Span> musicCuts,List<ExtraAudioTracks.Track> extraTracks) {
+ StudioAudio.Settings audio,BrandKit.Settings brand,StudioVisualizer.Settings visualizer,List<AudioCutTrack.Span> musicCuts,List<ExtraAudioTracks.Track> extraTracks,MontageTransitions.Settings projectTransition) {
  static ProjectRevision read(Bundle source,boolean bypassAutoColor){
   int count=source.getInt("count");
   if(count<1||count>12)throw new IllegalArgumentException("Для предпросмотра в версии должны быть клипы.");
@@ -26,7 +26,8 @@ record ProjectRevision(List<Film.Clip> clips,Uri music,int aspect,boolean crop,b
    int color=Math.min(2,Math.max(0,c.getInt("color")));
    if(!bypassAutoColor&&SceneGrade.automatic(c.getInt("autoGrade")))color=c.getInt("autoGrade");
    clips.add(new Film.Clip(uri,from,to,Math.min(3,Math.max(0,c.getInt("turn"))),color,c.getBoolean("mute"),
-    Math.min(100,Math.max(0,c.getInt("gain",100))),rate,ReframePolicy.decode(c.getString("reframe"),c.getLong("duration"))));
+    Math.min(100,Math.max(0,c.getInt("gain",100))),rate,ReframePolicy.decode(c.getString("reframe"),c.getLong("duration")),
+    c.getInt("videoFx"),c.getInt("fxIntensity",2),MontageDecor.read(c,"incoming130",null)));
   }
   if(total>MontagePolicy.MAX_MS)throw new IllegalArgumentException("Версия длиннее 10 минут.");
   List<TitleTrackPolicy.Cue> titles=List.of();
@@ -49,13 +50,13 @@ record ProjectRevision(List<Film.Clip> clips,Uri music,int aspect,boolean crop,b
   return new ProjectRevision(List.copyOf(clips),readUri(source.getString("music")),Math.max(0,Math.min(3,source.getInt("aspect"))),
    source.getInt("framing")==1,source.getInt("transition")==1,clampGain(source.getInt("musicGain",100)),delay,
    source.getBoolean("mixOriginal"),clampGain(source.getInt("originalGain",100)),AccentPolicy.decode(source.getString("accents")),titles,
-   studio,BrandKit.Settings.restore(source.getBundle("studioBrand")),StudioVisualizer.Settings.restore(source.getBundle("studioVisualizer")).timing(delay),cuts,ExtraAudioTracks.decode(source.getString("extraAudio")));
+   studio,BrandKit.Settings.restore(source.getBundle("studioBrand")),StudioVisualizer.Settings.restore(source.getBundle("studioVisualizer")).timing(delay),cuts,ExtraAudioTracks.decode(source.getString("extraAudio")),MontageDecor.readBase(source));
  }
  private static int clampGain(int g){return Math.max(0,Math.min(100,g));}
  private static Uri readUri(String raw){
   if(raw==null)return null;Uri uri=Uri.parse(raw);return "content".equals(uri.getScheme())?uri:null;
  }
  ProjectPreview open(Home home){
-  return new ProjectPreview(home,clips,music,aspect,crop,dip,musicGain,musicDelay,mix,originalGain,marks,titles,audio,brand,musicCuts.isEmpty()?visualizer:visualizer.noSpectrum(),musicCuts,extraTracks);
+  return new ProjectPreview(home,clips,music,aspect,crop,false,musicGain,musicDelay,mix,originalGain,marks,titles,audio,brand,musicCuts.isEmpty()?visualizer:visualizer.noSpectrum(),musicCuts,extraTracks,projectTransition);
  }
 }

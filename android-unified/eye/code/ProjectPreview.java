@@ -43,6 +43,7 @@ final class ProjectPreview {
  private final StudioAudio.Settings studioAudio;
  private final List<AudioCutTrack.Span> musicCuts;
  private final List<ExtraAudioTracks.Track> extraTracks;
+ private final MontageTransitions.Settings projectTransition;
  private long editedMusicEnd;
  private final AtomicLong audioSeekMs=new AtomicLong();
  private final BrandKit.Settings brand;
@@ -88,6 +89,10 @@ final class ProjectPreview {
   this(home,clips,music,aspect,crop,dip,musicGain,musicDelay,mixOriginal,originalGain,marks,titles,studioAudio,brand,visualizer,List.of(),List.of());
  }
  ProjectPreview(Home home,List<Film.Clip> clips,Uri music,int aspect,boolean crop,boolean dip,int musicGain,long musicDelay,boolean mixOriginal,int originalGain,List<Long> marks,List<TitleTrackPolicy.Cue> titles,StudioAudio.Settings studioAudio,BrandKit.Settings brand,StudioVisualizer.Settings visualizer,List<AudioCutTrack.Span> musicCuts,List<ExtraAudioTracks.Track> extraTracks){
+  this(home,clips,music,aspect,crop,dip,musicGain,musicDelay,mixOriginal,originalGain,marks,titles,studioAudio,brand,visualizer,musicCuts,extraTracks,null);
+ }
+ ProjectPreview(Home home,List<Film.Clip> clips,Uri music,int aspect,boolean crop,boolean dip,int musicGain,long musicDelay,boolean mixOriginal,int originalGain,List<Long> marks,List<TitleTrackPolicy.Cue> titles,StudioAudio.Settings studioAudio,BrandKit.Settings brand,StudioVisualizer.Settings visualizer,List<AudioCutTrack.Span> musicCuts,List<ExtraAudioTracks.Track> extraTracks,MontageTransitions.Settings projectTransition){
+  this.projectTransition=projectTransition;
   this.musicCuts=List.copyOf(musicCuts);this.extraTracks=ExtraAudioTracks.validate(extraTracks);
   this.studioAudio=studioAudio;this.brand=brand;this.visualizer=visualizer;
   this.home=home;this.clips=List.copyOf(clips);this.music=music;this.aspect=aspect;
@@ -196,6 +201,7 @@ final class ProjectPreview {
    SceneGradeAndroid.append(filters,c.color());
    filters.add(Presentation.createForWidthAndHeight(plan.width(),plan.height(),
     aspect!=MontagePolicy.FIT_SOURCE&&crop?Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP:Presentation.LAYOUT_SCALE_TO_FIT));
+   filters.addAll(MontageVideoFx.effects(c.videoFx(),c.fxIntensity()));
    boolean muted=!mix.keepClips()||c.mute();
    video.add(new EditedMediaItem.Builder(item.build()).setDurationUs(Math.multiplyExact(m.ms,1000L)).setRemoveAudio(muted)
     .setEffects(ClipRateEffects.of(c.rate(),!muted&&m.audio,true,mix.clip(c.gain()),filters)).build());
@@ -221,7 +227,7 @@ final class ProjectPreview {
    if(effect!=null)sequences.add(StudioAudio.effect(effect,levels.effectGain(),
     previewGap(app,gaps,effect.cue().offsetMs(),effect.audio())));
    ExtraAudioTracks.appendPreview(app,sequences,gaps,extra,plan.durationMs(),scaled.gains(),audioSeekMs);
-   Effects visual=BrandOverlay.append(app,StudioVisualizer.withEffects(ReframeEffect.withTitles(clips,titles),visualizer,plan.durationMs()),brand,plan.durationMs());
+   Effects visual=MontageDecor.withTransitions(BrandOverlay.append(app,StudioVisualizer.withEffects(ReframeEffect.withTitles(clips,titles),visualizer,plan.durationMs()),brand,plan.durationMs()),clips,projectTransition);
    return new CompositionInfo(new Composition.Builder(sequences).setEffects(visual).build(),ProjectPreviewPolicy.cuts(durations),
     plan.width(),plan.height(),delay,List.copyOf(gaps));
   }catch(Exception|LinkageError bad){removeSilence(gaps);throw bad;}

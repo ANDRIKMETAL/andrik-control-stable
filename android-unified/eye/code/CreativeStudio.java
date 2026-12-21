@@ -141,7 +141,7 @@ final class CreativeStudio {
   for(int n=0;n<count;n++)out.remove("clip."+n);
   for(int n=0;n<TitleTrackPolicy.CAP;n++)out.remove("title."+n);
   out.putInt("count",plan.pieces().size());out.putInt("selected",0);out.putInt("aspect",plan.aspect());
-  out.putInt("transition",0);
+  out.putInt("transition",0);out.remove("transition130");
   long at=0;int index=0,cap=0;
   int lockedCaptions=0;
   long[] originalStarts=new long[count+1];
@@ -153,6 +153,7 @@ final class CreativeStudio {
   }
   for(var piece:plan.pieces()){
    Bundle clip=new Bundle(base.getBundle("clip."+piece.source()));
+   clip.remove("incoming130");
    long ms;
    if(!clip.getBoolean("sceneLocked")){
     long start=MontagePolicy.milliseconds(clip.getString("from")),end=MontagePolicy.milliseconds(clip.getString("to"));

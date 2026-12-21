@@ -3,9 +3,9 @@ package com.andrikmetal.eyelocal;
 import android.widget.*;
 
 final class MontageExportPanel extends LinearLayout {
- final Spinner aspect,quality,framing,transition;
+ final Spinner aspect,quality,framing;
  final TextView framingReason,estimate,fastInfo;
- final Button bitrate,fps,save,fast;
+ final Button bitrate,fps,save,fast,transition;
  MontageExportPanel(Home h,MontageProject editor,Runnable chooseRate,Runnable chooseFps,Runnable normal,Runnable quick){
   super(h);setOrientation(VERTICAL);
   MontageUi.label(this,"Экспорт",17,MontageUi.INK).setAccessibilityHeading(true);
@@ -13,7 +13,7 @@ final class MontageExportPanel extends LinearLayout {
   framing=editor.choice(this,"Заполнение",new String[]{"Весь кадр · с полями","Заполнить · обрезка по центру"});
   framingReason=MontageUi.label(this,"Заполнение доступно для форматов 9:16, 16:9 и 1:1.",14,MontageUi.SUB);
   quality=editor.choice(this,"Разрешение",new String[]{"До 1080p","До 720p"});
-  transition=editor.choice(this,"Переход между клипами",new String[]{"Обычная склейка","Затемнение между клипами"});
+  transition=MontageUi.add(this,"Переходы",false,editor::showTransitions);
   estimate=MontageUi.label(this,"",14,MontageUi.TEAL);
   save=MontageUi.add(this,"Сохранить MP4",true,normal);
   fast=MontageUi.add(this,"Обрезать MP4 без перекодирования",false,quick);fast.setVisibility(GONE);
