@@ -13,6 +13,9 @@ final class TrackMp3 {
  }
  static boolean available(){return AVAILABLE;}
  static void encode(File wav,File mp3,BooleanSupplier canceled)throws IOException {
+  encode(wav,mp3,320,canceled);
+ }
+ static void encode(File wav,File mp3,int bitrate,BooleanSupplier canceled)throws IOException {
   if(!available())throw new IOException("Кодировщик MP3 не загрузился. Можно выбрать WAV.");
   try(DataInputStream in=new DataInputStream(new BufferedInputStream(new FileInputStream(wav),65536));
       RandomAccessFile out=new RandomAccessFile(mp3,"rw")){
@@ -24,9 +27,9 @@ final class TrackMp3 {
    int stride=le(in,2),bits=le(in,2);
    if((channels!=1&&channels!=2)||stride!=channels*3||bits!=24||in.readInt()!=0x64617461)throw new IOException("Не удалось прочитать PCM 24 бит.");
    int bytes=le(in,4);
-   if(bytes<=0||bytes%stride!=0||bytes+44L!=wav.length())throw new IOException("Размер WAV не совпадает.");
+   if(bytes<=0||bytes%stride!=0||(bytes+44L!=wav.length()&&bytes+44L+(bytes&1)!=wav.length()))throw new IOException("Размер WAV не совпадает.");
    int left=bytes/stride;
-   long handle=open(rate,channels);
+   long handle=open(rate,channels,bitrate);
    if(handle==0)throw new IOException("Кодировщик не поддерживает параметры файла.");
    try{
     int block=4096;byte[] blob=new byte[32768];byte[] pcm=new byte[block*stride];
@@ -52,7 +55,7 @@ final class TrackMp3 {
   }
  }
  private static int le(DataInputStream s,int n)throws IOException{int x=0;for(int i=0;i<n;i++)x|=s.readUnsignedByte()<<(i*8);return x;}
- private static native long open(int rate,int channels);
+ private static native long open(int rate,int channels,int bitrate);
  private static native int push(long handle,float[] samples,int frames,int channels,byte[] out);
  private static native int finish(long handle,byte[] out,boolean tag);
  private static native void close(long handle);

@@ -80,3 +80,7 @@ tasks.register('verifyBundledMp3') {
  }
 }
 tasks.named('preBuild').configure { dependsOn tasks.named('verifyBundledMp3') }
+
+// Opt-in Android mastering smoke run; fixtures are not bundled in release.
+if (providers.gradleProperty('eyeMasterDeviceFixtures').isPresent())
+ apply from: 'tests/master-device.gradle'

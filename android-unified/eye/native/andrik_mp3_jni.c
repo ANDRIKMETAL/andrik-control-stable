@@ -5,20 +5,21 @@
 static lame_t ctx(jlong n) { return (lame_t)(intptr_t)n; }
 
 JNIEXPORT jlong JNICALL Java_com_andrikmetal_eyelocal_TrackMp3_open
-  (JNIEnv *env, jclass type, jint input_rate, jint channels) {
+  (JNIEnv *env, jclass type, jint input_rate, jint channels, jint bitrate) {
  (void)env; (void)type;
- if (input_rate<8000 || input_rate>192000 || (channels!=1 && channels!=2)) return 0;
+ if (input_rate<8000 || input_rate>192000 || (channels!=1 && channels!=2) ||
+     (bitrate!=128 && bitrate!=192 && bitrate!=256 && bitrate!=320)) return 0;
  lame_t p=lame_init();
  if(!p) return 0;
  int rate=input_rate<32000?44100:(input_rate>48000?48000:input_rate);
  if(rate!=32000 && rate!=44100 && rate!=48000) rate=44100;
  if(lame_set_in_samplerate(p,input_rate)<0 || lame_set_out_samplerate(p,rate)<0 ||
     lame_set_num_channels(p,channels)<0 || lame_set_mode(p,channels==1?MONO:JOINT_STEREO)<0 ||
-    lame_set_VBR(p,vbr_off)<0 || lame_set_brate(p,320)<0 || lame_set_quality(p,2)<0 ||
+    lame_set_VBR(p,vbr_off)<0 || lame_set_brate(p,bitrate)<0 || lame_set_quality(p,2)<0 ||
     lame_set_bWriteVbrTag(p,1)<0) { lame_close(p);return 0; }
  lame_set_write_id3tag_automatic(p,0);
  if(
-    lame_init_params(p)<0 || lame_get_brate(p)!=320) {
+    lame_init_params(p)<0 || lame_get_brate(p)!=bitrate) {
   lame_close(p);return 0;
  }
  return (jlong)(intptr_t)p;

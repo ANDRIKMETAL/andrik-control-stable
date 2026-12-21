@@ -39,12 +39,16 @@ final class TrackLevelDecoder {
   }
  }
  static TrackLoudness.Meter decode(Context context,Uri uri,File raw,BooleanSupplier canceled)throws IOException{
-  return decode(context,uri,new FileOutputStream(raw),canceled);
+  return decode(context,uri,new FileOutputStream(raw),null,true,canceled);
  }
  static TrackLoudness.Meter measure(Context context,File file,BooleanSupplier canceled)throws IOException{
-  return decode(context,Uri.fromFile(file),(OutputStream)null,canceled);
+  return decode(context,Uri.fromFile(file),null,null,true,canceled);
  }
- private static TrackLoudness.Meter decode(Context context,Uri uri,OutputStream raw,BooleanSupplier canceled)throws IOException{
+ @FunctionalInterface interface FrameSink {void add(int rate,int channels,float left,float right)throws IOException;}
+ static TrackLoudness.Meter capture(Context context,Uri uri,OutputStream raw,FrameSink sink,BooleanSupplier canceled)throws IOException{
+  return decode(context,uri,raw,sink,false,canceled);
+ }
+ private static TrackLoudness.Meter decode(Context context,Uri uri,OutputStream raw,FrameSink sink,boolean meterEnabled,BooleanSupplier canceled)throws IOException{
   MediaExtractor extractor=new MediaExtractor();
   MediaCodec codec=null;
   try(DataOutputStream dst=raw==null?null:new DataOutputStream(new BufferedOutputStream(raw,65536))){
@@ -65,7 +69,7 @@ final class TrackLevelDecoder {
     ByteBuffer b=ByteBuffer.allocateDirect(Math.max(262144,Math.min(16*1024*1024,capacity))).order(ByteOrder.LITTLE_ENDIAN);
     while(true){
      TrackLoudness.check(canceled);b.clear();int n=extractor.readSampleData(b,0);if(n<0)break;
-     b.limit(n).position(0);pcm(b,format,meter,dst,canceled);extractor.advance();
+     b.limit(n).position(0);pcm(b,format,meter,dst,sink,meterEnabled,canceled);extractor.advance();
     }
     return finish(meter);
    }
@@ -102,7 +106,7 @@ final class TrackLevelDecoder {
        ByteBuffer b=codec.getOutputBuffer(slot);
        if(b==null||info.offset<0||info.size>b.capacity()-info.offset)throw new IOException("Ошибка PCM-буфера.");
        b=b.duplicate().order(ByteOrder.LITTLE_ENDIAN);b.limit(info.offset+info.size).position(info.offset);
-       pcm(b,format,meter,dst,canceled);
+       pcm(b,format,meter,dst,sink,meterEnabled,canceled);
       }
       outputEnd=(info.flags&MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0;
       progress=SystemClock.elapsedRealtime();
@@ -119,7 +123,7 @@ final class TrackLevelDecoder {
   if(meter==null||meter.frames<meter.hop*4L)throw new IOException("Аудио короче 0,4 секунды или пустое.");
   meter.finish();return meter;
  }
- private static void pcm(ByteBuffer b,Format f,TrackLoudness.Meter meter,DataOutputStream dst,BooleanSupplier canceled)throws IOException{
+ private static void pcm(ByteBuffer b,Format f,TrackLoudness.Meter meter,DataOutputStream dst,FrameSink sink,boolean meterEnabled,BooleanSupplier canceled)throws IOException{
   int stride=f.channels*f.bytes();
   if(b.remaining()%stride!=0)throw new IOException("Неполный PCM-кадр.");
   if((meter.frames+b.remaining()/stride)*f.channels*4>TrackLoudness.MAX_BYTES)
@@ -128,7 +132,9 @@ final class TrackLevelDecoder {
   while(b.remaining()>=stride){
    if((i++&8191)==0)TrackLoudness.check(canceled);
    float left=f.sample(b),right=f.channels==2?f.sample(b):0;
-   meter.add(left,right);if(dst!=null){dst.writeFloat(left);if(f.channels==2)dst.writeFloat(right);}
+   if(meterEnabled)meter.add(left,right);else meter.frames++;
+   if(sink!=null)sink.add(f.rate,f.channels,left,right);
+   if(dst!=null){dst.writeFloat(left);if(f.channels==2)dst.writeFloat(right);}
   }
  }
  private TrackLevelDecoder(){}

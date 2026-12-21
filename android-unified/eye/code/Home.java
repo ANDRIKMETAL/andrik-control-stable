@@ -476,6 +476,7 @@ public class Home extends Activity {
   smartShorts=new SmartShorts(this);list.addView(smartShorts);
 
   panel("sound","Звук");
+  add("ANDRIK Mastering Studio",MAIN_ACTION,()->startActivity(new Intent(this,MasteringActivity.class)));
   add("Выровнять папку · −14 LUFS",MAIN_ACTION,()->startActivity(new Intent(this,TrackLevelActivity.class)));
   add("Извлечь звук из видео",MAIN_ACTION,()->pick(20,30));
   add("Прослушать последний M4A",CARD,this::playAudio);

@@ -1,0 +1,5 @@
+android {
+ defaultConfig { testInstrumentationRunner 'com.andrikmetal.eyelocal.MasterDeviceInstrument' }
+ sourceSets.androidTest.java.srcDirs=['tests/master-device']
+ sourceSets.androidTest.assets.srcDirs=[providers.gradleProperty('eyeMasterDeviceFixtures').get()]
+}
