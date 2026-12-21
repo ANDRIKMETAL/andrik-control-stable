@@ -63,12 +63,14 @@ final class AudioCutLane extends LinearLayout {
   default void removeMarker(){}
   default void openVideo(int index){}
   default void openJoin(int incoming){}
+  default void splitVideo(long projectMs){}
+  default void autoMarks(int track){}
   default void openTitles(int index){}
   default void openEffects(int index){}
  }
  private static final long[] STEPS={100,250,500,1000,2000,5000,10000,15000,30000,60000,120000,300000,600000};
  private static final int PAPER=0xff1a1b22,GRID=0xff535665,VIDEO=0xff374053,VIDEO_EDGE=0xff758aa4,
-          AUDIO=0xff20464b,AUDIO_EDGE=0xff5fb1b3,SELECT=0xffc7fff2,MARKER=0xffffbf63,PLAY=0xffff6d87;
+          AUDIO=0xff20464b,AUDIO_EDGE=0xff5fb1b3,HIT=0xff70ecff,SELECT=0xffc7fff2,MARKER=0xffffbf63,PLAY=0xffff6d87;
  private static final int[] PART_COLORS={0xffff8c7c,0xff78e6a3,0xffd4a0ff,0xffffc363};
  private static final String[] PART_NAMES={"● Барабаны","■ Гитара","▲ Вокал","◆ Возможный гроул"};
  private static final int MAX_PARTS=1800;
@@ -76,7 +78,7 @@ final class AudioCutLane extends LinearLayout {
  private final HorizontalScrollView scroll;
  private final TrackCanvas lanes;
  private final TextView clock,zoomLabel,partLegend,selection;
- private final Button less,more,split,mark,trim,drop,trackToggle,advanced;
+ private final Button less,more,split,videoSplit,autoMarks,mark,trim,drop,trackToggle,advanced;
  private int shownZoom=-1;
  private final int rulerHeight,videoHeight,audioHeight,extraHeight,gutter;
  private final LinearLayout laneRow,labels;
@@ -87,7 +89,7 @@ final class AudioCutLane extends LinearLayout {
  private int selectedVideo=-1;
  private List<Span> video=List.of(),titles=List.of(),soundEffects=List.of();
  private List<List<Span>> musicRows=List.of(List.of());
- private List<Long> markers=List.of();
+ private List<Long> markers=List.of(),rhythm=List.of();
  private List<PartMarker> partPoints=List.of();
  private final boolean[] partRows=new boolean[3];
  private int shownPartMask=-1;
@@ -170,12 +172,25 @@ final class AudioCutLane extends LinearLayout {
   laneRow.addView(scroll,new LayoutParams(0,-1,1));
   addView(laneRow,new LayoutParams(-1,lanesHeight()));
   rebuildRowLabels();
+  var quick=new LinearLayout(context);
+  quick.setOrientation(font>=1.55f?VERTICAL:HORIZONTAL);
+  quick.setPadding(0,dp(4),0,0);
+  videoSplit=action("Резать видео",true,()->this.actions.splitVideo(head));
+  videoSplit.setContentDescription("Разделить видео у указателя");
+  split=action("Резать аудио",false,()->this.actions.split(track,head));
+  split.setContentDescription("Разделить аудио у указателя");
+  autoMarks=action("Автометки",false,()->this.actions.autoMarks(track));
+  for(Button b:new Button[]{videoSplit,split,autoMarks}){
+   b.setMinimumWidth(0);b.setMinWidth(0);b.setPadding(dp(4),dp(7),dp(4),dp(7));
+   var lp=font>=1.55f?new LayoutParams(-1,-2):new LayoutParams(0,-1,1);
+   if(b!=autoMarks){lp.setMarginEnd(dp(font>=1.55f?0:4));lp.bottomMargin=dp(font>=1.55f?3:0);}
+   quick.addView(b,lp);
+  }
+  addView(quick,new LayoutParams(-1,-2));
   partLegend=MontageUi.label(this,"",11,MontageUi.SUB);
   partLegend.setVisibility(GONE);
   selection=new TextView(context);selection.setTextSize(13);selection.setTextColor(MontageUi.SUB);
   selection.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
-  split=action("Разделить",true,()->this.actions.split(track,head));
-  split.setContentDescription("Разделить аудио у указателя");
   trim=action("Обрезать",false,()->this.actions.trim(track,chosen));
   trim.setContentDescription("Обрезать выбранный аудиофрагмент");
   mark=action("+ Метка",false,()->this.actions.addMarker(head));
@@ -186,7 +201,7 @@ final class AudioCutLane extends LinearLayout {
   tools.addView(toolbar,new LayoutParams(-1,-2));
   trackToggle=action("Дорожка",false,this::chooseTrack);
   advanced=action("Ещё инструменты",false,this::showAdvanced);
-  tools.addView(selection);pair(tools,split,trim);pair(tools,mark,drop);pair(tools,trackToggle,advanced);
+  tools.addView(selection);pair(tools,trim,drop);pair(tools,mark,advanced);tools.addView(trackToggle,new LayoutParams(-1,-2));
   syncControls();
  }
  private TextView laneLabel(Context context,String text,int color){
@@ -316,6 +331,9 @@ final class AudioCutLane extends LinearLayout {
   int p=Math.round(lanes.x(head)),left=scroll.getScrollX(),width=scroll.getWidth();
   if(p<left||p>left+width-dp(8))scroll.scrollTo(Math.max(0,p-width/4),0);
  }
+ void rhythmMarkers(List<Long> times){
+  rhythm=AccentPolicy.ordered(times);syncPartLegend();lanes.invalidate();
+ }
  void partMarkers(List<PartMarker> marks){
   if(marks==null||marks.isEmpty())partPoints=List.of();
   else{
@@ -339,10 +357,12 @@ final class AudioCutLane extends LinearLayout {
    if(!visiblePart(point))continue;
    partRows[point.track()]=true;mask|=1<<point.kind();
   }
+  if(!rhythm.isEmpty())mask|=16;
   if(mask==shownPartMask)return;
   shownPartMask=mask;
   if(mask==0){partLegend.setVisibility(GONE);return;}
   StringBuilder label=new StringBuilder("Автометки:");
+  if(!rhythm.isEmpty())label.append("  ▾ Удары");
   int[] starts=new int[PART_NAMES.length];
   for(int n=0;n<PART_NAMES.length;n++)if((mask&(1<<n))!=0){label.append("  ");starts[n]=label.length();label.append(PART_NAMES[n]);}
   SpannableString styled=new SpannableString(label);
@@ -386,10 +406,6 @@ final class AudioCutLane extends LinearLayout {
   if(row<0||row>=musicRows.size()||index< -1||index>=musicRows.get(row).size())return;
   track=row;chosen=index;syncControls();lanes.invalidate();actions.select(row,index);
  }
- private boolean covered(long ms,boolean strictlyInside){
-  for(Span s:audio())if(strictlyInside?ms>s.fromMs()&&ms<s.toMs():ms>=s.fromMs()&&ms<s.toMs())return true;
-  return false;
- }
  private void syncControls(){
   syncClock();
   List<Span> audio=audio();
@@ -412,7 +428,9 @@ final class AudioCutLane extends LinearLayout {
    shownZoom=percent;zoomLabel.setText("Масштаб\n"+percent+"%");
    zoomLabel.setContentDescription("Масштаб "+percent+" процентов");
   }
-  available(split,editable&&covered(head,true));available(mark,editable&&length>0);
+  available(split,editable&&length>0&&!audio().isEmpty());
+  available(videoSplit,editable&&length>0&&!video.isEmpty());available(autoMarks,editable&&length>0);
+  available(mark,editable&&length>0);
   available(less,length>0&&zoom>1.001);available(more,length>0&&zoom+0.001<maxZoom());
  }
  private double maxZoom(){return Math.max(1,Math.min(128,length/1200d));}
@@ -517,6 +535,13 @@ final class AudioCutLane extends LinearLayout {
     if(soundEffects.isEmpty())empty(c,left,effectTop(),extraHeight,"Нет эффектов");
     for(int i=0;i<titles.size();i++)drawSpan(c,titles.get(i),i,titleTop(),extraHeight,-2,left,right);
     for(int i=0;i<soundEffects.size();i++)drawSpan(c,soundEffects.get(i),i,effectTop(),extraHeight,-3,left,right);
+   }
+   p.setColor(HIT);p.setStrokeWidth(dp(1));
+   for(long m:rhythm){
+    float px=x(m);if(px<left-dp(6)||px>right+dp(6))continue;
+    int y=rulerHeight-dp(7);
+    c.drawLine(px,y,px,getHeight(),p);
+    flag.reset();flag.moveTo(px-dp(4),y-dp(3));flag.lineTo(px+dp(4),y-dp(3));flag.lineTo(px,y+dp(4));flag.close();c.drawPath(flag,p);
    }
    p.setColor(MARKER);p.setStrokeWidth(dp(1));
    for(long m:markers){
@@ -725,7 +750,15 @@ final class AudioCutLane extends LinearLayout {
      boolean wasRuler=ruler,wasMoved=moved;
      stopDrag();invalidate();
      if(from>=0){if(editable&&to>=0&&from!=to)actions.move(movingRow,from,to);return true;}
-     if(wasRuler){if(!wasMoved)seekTouch(px,true);return true;}
+     if(wasRuler){
+      if(!wasMoved){
+       long best=-1;float distance=dp(8);
+       for(long mark:rhythm){float d=Math.abs(px-x(mark));if(d<distance){distance=d;best=mark;}}
+       for(long mark:markers){float d=Math.abs(px-x(mark));if(d<distance){distance=d;best=mark;}}
+       if(best>=0){position(best);actions.seek(head);}else seekTouch(px,true);
+      }
+      return true;
+     }
      if(!wasMoved){
       PartMarker part=hitPart(px,py);
       if(part!=null){

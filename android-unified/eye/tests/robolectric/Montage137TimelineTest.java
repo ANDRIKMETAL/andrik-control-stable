@@ -86,6 +86,63 @@ public class Montage137TimelineTest {
   assertEquals(-1,time.get());
   assertTrue("Pinch did not expand shared time canvas",viewport.getChildAt(0).getWidth()>original);
  }
+ @Test public void visibleQuickButtonsCutVideoAndAudioAndOpenAutoMarks() throws Exception {
+  try(var controller=Robolectric.buildActivity(Home.class).setup()){
+   var home=controller.get();home.showPanel("montage");
+   var m=home.montage;
+   var draft=new android.os.Bundle();
+   draft.putInt("count",1);draft.putInt("selected",0);draft.putString("music","content://fixture/main");
+   draft.putString("musicSourceMs","10000");
+   var clip=new android.os.Bundle();clip.putString("uri","content://fixture/clip");
+   clip.putLong("duration",10_000);clip.putString("from","0");clip.putString("to","10");
+   clip.putInt("width",1920);clip.putInt("height",1080);draft.putBundle("clip.0",clip);
+   var rhythm=new android.os.Bundle();rhythm.putString("content://fixture/main","5000");
+   draft.putBundle("timelineHits138",rhythm);
+   m.restore(MontageDraft.decode(MontageDraft.encode(draft)));
+   View root=home.findViewById(android.R.id.content);
+   int w=Home.px(home,393),h=Home.px(home,780);
+   layout(root,w,h);shadowOf(Looper.getMainLooper()).idle();layout(root,w,h);
+   var lane=findLane(m);assertNotNull(lane);
+   var scroll=findScroll(lane);assertNotNull(scroll);
+   var canvas=scroll.getChildAt(0);assertTrue(canvas.getWidth()>0);
+   var video=findButton(lane,"Разделить видео у указателя");
+   var audio=findButton(lane,"Разделить аудио у указателя");
+   var auto=findTextButton(lane,"Автометки");
+   assertTrue(video.isShown());assertTrue(audio.isShown());assertTrue(auto.isShown());
+   tap(canvas,canvas.getWidth()/2f,Home.px(home,10));
+   assertTrue(video.performClick());
+   assertEquals(2,m.save().getInt("count"));
+   assertEquals("5",m.save().getBundle("clip.0").getString("to"));
+   assertEquals("5",m.save().getBundle("clip.1").getString("from"));
+   assertNull(m.save().getString("musicCuts"));
+   assertTrue(audio.performClick());
+   assertEquals(List.of(new AudioCutTrack.Span(0,5000),new AudioCutTrack.Span(5000,10000)),
+    AudioCutTrack.decode(m.save().getString("musicCuts")));
+   assertEquals("5000",m.save().getBundle("timelineHits138").getString("content://fixture/main"));
+   assertTrue(auto.performClick());
+   var dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+   assertNotNull(dialog);
+   assertEquals("Удары и акценты",dialog.getListView().getAdapter().getItem(0));
+   assertEquals(2,dialog.getListView().getCount());dialog.dismiss();
+   tap(canvas,canvas.getWidth()/2f,Home.px(home,45));
+   assertNotSame(dialog,org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog());
+  }
+ }
+ @Test public void rhythmMarksFollowReorderedTrimmedAudioAndDoNotEscapeProject(){
+  var cuts=List.of(new AudioCutTrack.Span(3000,5000),new AudioCutTrack.Span(100,1000));
+  assertEquals(List.of(500L,2000L,2700L),TimelineHits.place(List.of(0L,300L,800L,3000L,4500L,5000L),cuts,500,3100));
+  assertEquals(List.of(),TimelineHits.place(List.of(3000L),cuts,500,300));
+ }
+ private static AudioCutLane findLane(View v){
+  if(v instanceof AudioCutLane a)return a;
+  if(v instanceof ViewGroup g)for(int i=0;i<g.getChildCount();i++){var r=findLane(g.getChildAt(i));if(r!=null)return r;}
+  return null;
+ }
+ private static Button findTextButton(View v,String label){
+  if(v instanceof Button b&&label.contentEquals(b.getText()))return b;
+  if(v instanceof ViewGroup g)for(int i=0;i<g.getChildCount();i++){var r=findTextButton(g.getChildAt(i),label);if(r!=null)return r;}
+  return null;
+ }
  private static void event(View view,long now,int action,float y,float... xs){
   var props=new MotionEvent.PointerProperties[xs.length];var coords=new MotionEvent.PointerCoords[xs.length];
   for(int n=0;n<xs.length;n++){

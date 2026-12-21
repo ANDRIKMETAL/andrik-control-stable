@@ -37,6 +37,7 @@ final class MontageProject extends LinearLayout {
  private java.util.Map<String,List<PartMarkerBank.Mark>> partBank=java.util.Map.of();
  private java.util.concurrent.atomic.AtomicBoolean partScan;
  private AlertDialog partProgress;
+ private final java.util.Map<String,List<Long>> rhythmBank=new java.util.LinkedHashMap<>();
  private List<ExtraAudioTracks.Track> extraTracks=List.of();
  private AudioCutLane audioLane;
  private ProjectPreview inlinePreview;
@@ -179,6 +180,8 @@ final class MontageProject extends LinearLayout {
   time=timeline.summary;stripScroll=timeline.scroll;strip=timeline.strip;
   audioLane=new AudioCutLane(home,new AudioCutLane.Actions(){
    @Override public void seek(long ms){seekTimeline(ms);}
+   @Override public void splitVideo(long ms){splitVideoOnTimeline(ms);}
+   @Override public void autoMarks(int track){openTimelineAutoMarks(track);}
    @Override public void openJoin(int incoming){if(incoming>0&&incoming<clips.size()&&studioIdle()){
     closeInline();editTransition(clips.get(incoming),true);
    }}
@@ -358,6 +361,8 @@ final class MontageProject extends LinearLayout {
   audioLane.show(videoRows,audioRows,textRows,effectsRows,audioMarks,total,audioCursor,audioTrack,audioPiece,
    !loading()&&!home.film.busy);
   audioLane.partMarkers(placedParts());
+  var rhythm=validTrack(audioTrack)?rhythmBank.getOrDefault(trackSource(audioTrack).toString(),List.of()):List.<Long>of();
+  audioLane.rhythmMarkers(validTrack(audioTrack)?TimelineHits.place(rhythm,trackPieces(audioTrack),partOffset(audioTrack,total),total):List.of());
   refreshVideoArt();
   for(int track=0;track<=extraTracks.size();track++){
    var signal=validTrack(track)?laneWaves.get(trackSource(track)):null;
@@ -470,6 +475,64 @@ final class MontageProject extends LinearLayout {
    .thenComparingInt(AudioCutLane.PartMarker::track).thenComparingInt(AudioCutLane.PartMarker::kind));
   return List.copyOf(marks);
  }
+ private void openTimelineAutoMarks(int requested){
+  if(!studioIdle()||partScan!=null)return;
+  int row=validTrack(requested)?requested:music!=null?0:extraTracks.isEmpty()?-1:1;
+  if(row<0){
+   new AlertDialog.Builder(home).setTitle("Автометки: добавь звуковую дорожку")
+    .setItems(new String[]{"Добавить аудио","Взять звук из клипа"},(d,which)->{
+     if(which==0)home.pickTimelineAudio(0);else detachClipAudio();
+    }).setNegativeButton("Отмена",null).show();
+   return;
+  }
+  new AlertDialog.Builder(home).setTitle("Автометки · "+laneName(row))
+   .setItems(new String[]{"Удары и акценты","Барабаны, гитара и вокал (в том числе возможный гроул)"},(d,which)->{
+    if(which==0)findTimelineHits(row);else findPartsOnTrack(row);
+   }).setNegativeButton("Отмена",null).show();
+ }
+ private void findTimelineHits(int track){
+  if(!studioIdle()||partScan!=null||!validTrack(track)||!home.powerReady())return;
+  Uri source=trackSource(track);
+  if(!available(source)){message("Аудиофайл недоступен. Выбери его заново.");return;}
+  List<AudioCutTrack.Span> spans=trackPieces(track);
+  long limit=spans.stream().mapToLong(AudioCutTrack.Span::to).max().orElse(0);
+  if(limit<=0){message("На шкале пока нет звучащих фрагментов этой дорожки.");return;}
+  if(spans.stream().allMatch(span->span.from()>=MontagePolicy.MAX_MS)){
+   message("Автометки ударов анализируют первые 10 минут исходной дорожки.");return;
+  }
+  releasePreview();cancelAccents();clearLaneWave();
+  var token=new java.util.concurrent.atomic.AtomicBoolean();
+  String project=importProjectId();int generation=home.generation;
+  var dialog=new AlertDialog.Builder(home).setTitle("Ищу удары и акценты")
+   .setMessage("Автометки появятся на шкале. Монтаж сам не изменится.")
+   .setNegativeButton("Остановить",(d,i)->cancelPartScan()).create();
+  partScan=token;partProgress=dialog;dialog.setOnCancelListener(d->cancelPartScan());dialog.show();refresh();
+  new Thread(()->{
+   ClipAudioQuality.Result checked=null;
+   try{checked=ClipAudioQuality.accents(home.getApplicationContext(),source,Math.min(limit,MontagePolicy.MAX_MS),token::get);}
+   catch(Exception|LinkageError ignored){}
+   var found=checked;
+   home.runOnUiThread(()->{
+    if(partScan!=token)return;
+    partScan=null;partProgress=null;dialog.dismiss();
+    if(token.get()||home.isDestroyed()||home.isFinishing()||generation!=home.generation||
+       !java.util.Objects.equals(project,importProjectId())||!validTrack(track)||!source.equals(trackSource(track))){refresh();return;}
+    if(found==null||!found.trackPresent()){refresh();message("Не удалось прочитать аудиодорожку.");return;}
+    String key=source.toString();
+    var next=new ArrayList<>(found.accents());
+    if(!found.complete())next.addAll(rhythmBank.getOrDefault(key,List.of()));
+    var marks=AccentPolicy.ordered(next);
+    if(!marks.equals(rhythmBank.getOrDefault(key,List.of()))){
+     checkpoint();rhythmBank.keySet().retainAll(partSourceKeys());
+     if(marks.isEmpty())rhythmBank.remove(key);else rhythmBank.put(key,marks);
+     persist();
+    }
+    audioTrack=track;refresh();showAudioLane();
+    int count=TimelineHits.place(marks,trackPieces(track),partOffset(track,projectLength()),projectLength()).size();
+    message(count>0?(found.complete()?"Ударов на шкале: ":"Частичный анализ. Ударов на шкале: ")+count+".":"В видимых фрагментах уверенных ударов не найдено.");
+   });
+  },"andrik-timeline-hits").start();
+ }
  private void findPartsOnTrack(int requestedTrack){
   if(partScan!=null)return;
   if(clips.isEmpty()){message("Сначала добавь видеоклипы на таймлайн.");return;}
@@ -575,16 +638,24 @@ final class MontageProject extends LinearLayout {
  }
  private void splitVideoAtPart(AudioCutLane.PartMarker marker){
   if(!studioIdle()||!placedParts().contains(marker))return;
+  splitVideoOnTimeline(marker.projectMs());
+ }
+ private void splitVideoOnTimeline(long projectMs){
+  if(!studioIdle())return;
+  if(full()){message("В проекте уже 12 клипов. Убери один, чтобы разделить другой.");return;}
   var clock=crossfadeClock();
-  if(clock.inOverlap(marker.projectMs())){message("Метка внутри наплыва. Выбери точку до или после перекрытия.");return;}
-  var pos=AccentPolicy.locate(clock.visible(),marker.projectMs());
-  if(pos==null||pos.clip()<0||pos.clip()>=clips.size())return;
+  if(clock.inOverlap(projectMs)){message("Указатель внутри наплыва. Выбери точку до или после перекрытия.");return;}
+  var pos=AccentPolicy.locate(clock.visible(),projectMs);
+  if(pos==null||pos.clip()<0||pos.clip()>=clips.size()){message("Поставь указатель внутри видеофрагмента.");return;}
   var clip=clips.get(pos.clip());
   try{
    long at=clip.begin()+ClipRatePolicy.sourceOffset(pos.offset(),clip.rate);
-   if(!MontagePolicy.canSplit(clip.begin(),at,clip.end())){message("Метка слишком близко к существующей склейке.");return;}
-   selected=pos.clip();
-   splitAt(at,"Видео разрезано по подсказке. Звук и исходник не изменены.");
+   if(!MontagePolicy.canSplit(clip.begin(),at,clip.end())||!ClipRatePolicy.valid(at-clip.begin(),clip.rate)||
+      !ClipRatePolicy.valid(clip.end()-at,clip.rate)){
+    message("Сдвинь указатель дальше от края клипа.");return;
+   }
+   audioCursor=projectMs;audioCursorActive=true;selected=pos.clip();
+   splitAt(at,"Видео разрезано. Нажми значок на стыке, чтобы выбрать переход.");
   }catch(IllegalArgumentException ex){message("Проверь границы клипа.");}
  }
  private void storeAudio(int track,List<AudioCutTrack.Span> next,int cursor){
@@ -2513,6 +2584,12 @@ final class MontageProject extends LinearLayout {
   if(!audioMarks.isEmpty())state.putString("audioMarks",AccentPolicy.encode(audioMarks));
   var activeParts=PartMarkerBank.keep(partBank,partSourceKeys());
   if(!activeParts.isEmpty())state.putString("partMarkers131",PartMarkerBank.encode(activeParts));
+  Bundle hitState=new Bundle();
+  for(String source:partSourceKeys()){
+   var points=rhythmBank.get(source);
+   if(points!=null&&!points.isEmpty())hitState.putString(source,AccentPolicy.encode(points));
+  }
+  if(!hitState.isEmpty())state.putBundle("timelineHits138",hitState);
   state.putBundle("studioBrand",brand.save());
   if(visualizer.rendering())state.putBundle("studioVisualizer",visualizer.save());
   if(studioAudio.fadeInMs()!=0||studioAudio.fadeOutMs()!=0||studioAudio.effect()!=null){
@@ -2560,6 +2637,11 @@ final class MontageProject extends LinearLayout {
   audioMarks=AccentPolicy.decode(state.getString("audioMarks"));partBank=PartMarkerBank.decode(state.getString("partMarkers131"));titles=List.of();
   requestedTimelineMusic=null;++timelineMusicTicket;audioCursor=0;audioCursorActive=false;
   try{extraTracks=ExtraAudioTracks.decode(state.getString("extraAudio"));}catch(IllegalArgumentException ignored){}
+  rhythmBank.clear();Bundle hitState=state.getBundle("timelineHits138");
+  if(hitState!=null&&hitState.size()<=3)for(String key:hitState.keySet()){
+   if(key==null||!key.startsWith("content://")||key.length()>2048)continue;
+   var hits=AccentPolicy.decode(hitState.getString(key));if(!hits.isEmpty())rhythmBank.put(key,hits);
+  }
   brand=BrandKit.Settings.restore(state.getBundle("studioBrand"));
   visualizer=StudioVisualizer.Settings.restore(state.getBundle("studioVisualizer"));
   studioAudio=StudioAudio.Settings.DEFAULT;Bundle sound=state.getBundle("studioAudio");
