@@ -14,7 +14,7 @@ return {maybeSendDailyOwnerSummary, getBratislavaSummaryWindow, getBratislavaCom
   getBratislavaSummaryWindowByKeyR271, getBratislavaClock, dailyOwnerSummarySlot,
   youtubeDutyStateR1501, recordYoutubeObservedLikeBatchR469, collectDailyOwnerSummaryFallback,
   handleControlHome, handleDailySummaryArchiveDayR442, getSiteWindowMetrics, completedYoutubeMetrics,
-  recoverOneSignalRetriesR1505, setPushState, queueSummaryAtSix};
+  recoverOneSignalRetriesR1505, setPushState, queueSummaryAtSix, classifySiteTrafficR932};
 `);
 function setup() {
   let now=Date.parse('2026-12-14T05:00:00Z');
@@ -32,7 +32,7 @@ function setup() {
     CREATE TABLE release_history(video_id TEXT,published_at TEXT);
     CREATE TABLE platform_snapshots(platform TEXT,metrics_json TEXT,created_at TEXT);
     CREATE TABLE site_visit_events(visitor_hash TEXT,traffic_class TEXT,city TEXT,created_at TEXT,
-      event_type TEXT DEFAULT 'visit',country TEXT DEFAULT 'SK',region TEXT DEFAULT '',
+      event_type TEXT DEFAULT 'visit',country TEXT DEFAULT 'SK',region TEXT DEFAULT '',traffic_reason TEXT DEFAULT '',
       acquisition_source TEXT DEFAULT 'direct',acquisition_medium TEXT DEFAULT '',referrer_host TEXT DEFAULT '');
     INSERT INTO site_visit_events(visitor_hash,traffic_class,city,created_at) VALUES
       ('early','human','Before','2026-12-13 04:59:59'),
@@ -43,6 +43,12 @@ function setup() {
       ('robot','TECHNICAL','Robot','2026-12-13 12:00:00'),
       ('legacy','','Ashburn','2026-12-14 02:00:00'),
       ('late','human','After','2026-12-14 05:00:00');
+    INSERT INTO site_visit_events(visitor_hash,traffic_class,city,created_at,traffic_reason) VALUES
+      ('mislabelled','human','Hosting','2026-12-13 12:00:00','verified-bot');
+    INSERT INTO site_visit_events(visitor_hash,traffic_class,city,created_at,event_type) VALUES
+      ('click','human','Only link','2026-12-13 12:00:00','youtube-open');
+    INSERT INTO push_subscribers(status,source,city,region,country,created_at,last_seen_at) VALUES
+      ('active','web','Push only','','SK','2026-12-13 12:00:00','2026-12-13 12:00:00');
     INSERT INTO platform_snapshots VALUES
       ('google-analytics','{"today":{"activeUsers":900,"screenPageViews":5000}}','2026-12-14 04:54:00'),
       ('youtube','{"views":900}','2026-12-13 03:00:00'),
@@ -105,7 +111,7 @@ test('Concurrent triggers send one complete human-only report with bounded YouTu
   const window=api.getBratislavaCompletedSummaryWindow();
   // A pre-cutoff entry in the live cache must not mask final visits.
   const token=(window.startAt+'|'+window.endAt).replace(/[^0-9A-Za-z]+/g,'-');
-  await api.setPushState(binding,'d1-cache:site-people-r1621:'+token,
+  await api.setPushState(binding,'d1-cache:site-people-r1702:'+token,
     JSON.stringify({...window,users:1234,views:4567}));
   at('2026-12-14T05:06:00Z');
   await Promise.all([1,2,3].map(()=>api.maybeSendDailyOwnerSummary(env)));
@@ -144,6 +150,8 @@ test('Concurrent triggers send one complete human-only report with bounded YouTu
     assert.equal(value.summary.websiteViews,3);
     assert.equal(value.summary.youtubeViewDelta,31);
     assert.equal(value.summary.youtubeLikes,1);
+    assert.deepEqual(value.cityActivity.map(row=>row.city),['Bratislava','Ashburn']);
+    assert.equal(value.siteVerification.technicalViews,4);
   }
 });
 test('A provider success with a lost marker cannot be sent again',async()=>{
@@ -198,4 +206,26 @@ test('Spring and autumn hourly like changes use the same elapsed time as visits'
     assert.equal(result.likes,2);
     assert.equal(result.partial,true);
   }
+});
+
+test('Hosting signal is not a city ban and requires a low bot score',()=>{
+ const {api}=setup();
+ const request=(city,asOrganization,score)=>({headers:new Request('https://example.test',{headers:{'user-agent':'Mozilla/5.0 (Windows NT 10.0) Chrome/141.0'}}).headers,cf:{city,asOrganization,botManagement:{score}}});
+ assert.equal(api.classifySiteTrafficR932(request('Kent','Amazon Web Services',22)).trafficReason,'hosting-bot-score');
+ assert.equal(api.classifySiteTrafficR932(request('Kent','Amazon Web Services',65)).trafficClass,'human');
+ assert.equal(api.classifySiteTrafficR932(request('Kent','Local ISP',22)).trafficClass,'human');
+});
+test('Archive recalculates website fields without overwriting the sent YouTube snapshot',async()=>{
+ const {api,env,binding,request}=setup();
+ const window=api.getBratislavaCompletedSummaryWindow();
+ await api.setPushState(binding,'daily-owner-summary-window:'+window.key,JSON.stringify({
+  windowKey:window.key,metrics:{siteUsers:54,siteViews:108,youtubeViewDelta:31,youtubeLikes:8,periodHours:24},
+  cities:[{city:'Push only',visitors:54}],sentAt:window.endAt
+ }));
+ const report=await (await api.handleDailySummaryArchiveDayR442(request('archive?window='+window.key),env)).json();
+ assert.equal(report.summary.websiteUsers,2);
+ assert.equal(report.summary.websiteViews,3);
+ assert.equal(report.summary.youtubeViewDelta,31);
+ assert.equal(report.summary.youtubeLikes,8);
+ assert.deepEqual(report.cityActivity.map(x=>x.city),['Bratislava','Ashburn']);
 });

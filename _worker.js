@@ -1598,7 +1598,8 @@ const TECHNICAL_UA_R932=/(?:bot|crawler|spider|slurp|headless|lighthouse|pagespe
 const TECHNICAL_ORG_R932=/(?:amazon|aws|microsoft|azure|google cloud|cloudflare|digitalocean|hetzner|ovh|oracle cloud|linode|akamai|fastly|github|netlify|vercel|render|fly\.io)/i;
 const LEGACY_TECHNICAL_CITIES_R932=new Set(['ashburn','boydton','moses lake','kent','san jose','boardman','quincy','the dalles']);
 const TECHNICAL_SQL_R932=`(CASE
-  WHEN LOWER(COALESCE(traffic_class,''))='technical' THEN 1
+  WHEN LOWER(TRIM(COALESCE(traffic_class,'')))='technical'
+    OR LOWER(TRIM(COALESCE(traffic_reason,''))) IN ('verified-bot','bot-score','automation-user-agent','cloud-network','hosting-bot-score') THEN 1
   WHEN LOWER(COALESCE(traffic_class,''))='human' THEN 0
   WHEN COALESCE(traffic_class,'')='' AND LOWER(COALESCE(city,'')) IN ('ashburn','boydton','moses lake','kent','san jose','boardman','quincy','the dalles') THEN 1
   ELSE 0 END)`;
@@ -1613,11 +1614,15 @@ if(verified)return {trafficClass:'technical',trafficReason:'verified-bot'};
 if(Number.isFinite(score)&&score>0&&score<=10)return {trafficClass:'technical',trafficReason:'bot-score'};
 if(TECHNICAL_UA_R932.test(ua))return {trafficClass:'technical',trafficReason:'automation-user-agent'};
 if(device==='other'&&TECHNICAL_ORG_R932.test(org))return {trafficClass:'technical',trafficReason:'cloud-network'};
+// Only a low bot score *and* clear hosting-network evidence qualify here. A city or a VPN alone does not.
+if(Number.isFinite(score)&&score>10&&score<=29&&/amazon data services|amazon web services|google cloud|microsoft azure|digitalocean|hetzner online|ovh sas|linode|oracle cloud/.test(org.toLowerCase()))
+  return {trafficClass:'technical',trafficReason:'hosting-bot-score'};
 return {trafficClass:'human',trafficReason:''};
 }
 function isTechnicalRecentR932(row={}){
-const cls=String(row?.trafficClass||row?.traffic_class||'').toLowerCase();
-if(cls==='technical')return true;
+const cls=String(row?.trafficClass||row?.traffic_class||'').trim().toLowerCase();
+const reason=String(row?.trafficReason||row?.traffic_reason||'').trim().toLowerCase();
+if(cls==='technical'||['verified-bot','bot-score','automation-user-agent','cloud-network','hosting-bot-score'].includes(reason))return true;
 if(cls==='human')return false;
 return !cls && LEGACY_TECHNICAL_CITIES_R932.has(String(row?.city||'').trim().toLowerCase());
 }
@@ -1889,7 +1894,7 @@ await ensureSiteMetricsSchema(db);
 const safeStart = cleanPlainText(startAt || '', 80);
 const safeEnd = cleanPlainText(endAt || '', 80);
 const token=(`${safeStart}|${safeEnd||'open'}`).replace(/[^0-9A-Za-z]+/g,'-').replace(/^-+|-+$/g,'').slice(0,120);
-const cacheKey=`d1-cache:site-people-r1621:${token||'default'}`;
+const cacheKey=`d1-cache:site-people-r1702:${token||'default'}`;
 const endMs=Date.parse(safeEnd||'');
 const completed=Boolean(safeEnd)&&Number.isFinite(endMs)&&endMs<=Date.now();
 const ttl=completed?D1_COMPLETED_WINDOW_CACHE_MS_R1212:D1_WINDOW_METRICS_CACHE_MS_R1212;
@@ -14288,11 +14293,11 @@ totalCountries:Number(metrics?.totalCountries || 0),
 countryDate:metrics?.countryDate || ''
 });
 }
-async function collectCityActivityWindowR395(db, windowStart, windowEnd, { limit = 50, includePush = true, pushAllActive = false } = {}) {
+async function collectCityActivityWindowR395(db, windowStart, windowEnd, { limit = 50, includePush = true, pushAllActive = false, visitsOnly = false } = {}) {
 const startAt = cleanPlainText(windowStart || '', 80);
 const endAt = cleanPlainText(windowEnd || '', 80);
 if (!startAt || !endAt) return [];
-const ecosystemTypes = [
+const ecosystemTypes = visitsOnly ? ['visit'] : [
 'visit','music-download','music-listen','telegram-open','youtube-open',
 'spotify-open','apple-music-open','soundcloud-open','amazon-music-open'
 ];
@@ -14306,7 +14311,7 @@ const eventRows = await db.prepare(`
     WHERE datetime(created_at) >= datetime(?1)
       AND datetime(created_at) < datetime(?2)
       AND event_type IN (${placeholders}) AND ${TECHNICAL_SQL_R932}=0
-      AND (city<>'' OR region<>'')
+      AND (${visitsOnly?"TRIM(COALESCE(city,''))<>''":"city<>'' OR region<>''"})
     GROUP BY country, region, city
     ORDER BY opens DESC, visitors DESC, datetime(lastAt) DESC
     LIMIT ${Math.max(50, Math.min(240, Number(limit || 50) * 3))}
@@ -14320,7 +14325,7 @@ const sourceRows = await db.prepare(`
     WHERE datetime(created_at) >= datetime(?1)
       AND datetime(created_at) < datetime(?2)
       AND event_type IN (${placeholders}) AND ${TECHNICAL_SQL_R932}=0
-      AND (city<>'' OR region<>'')
+      AND (${visitsOnly?"TRIM(COALESCE(city,''))<>''":"city<>'' OR region<>''"})
     GROUP BY country, region, city, acquisitionSource, acquisitionMedium
     ORDER BY events DESC
     LIMIT ${Math.max(120, Math.min(900, Number(limit || 50) * 12))}
@@ -14427,7 +14432,7 @@ const windowStart = cleanPlainText(window?.startAt || '', 80);
 const windowEnd = cleanPlainText(window?.endAt || '', 80);
 if (!windowStart || !windowEnd) return [];
 const activeWindowKey=!cutoffAt&&window?.key ? cleanPlainText(window.key,50) : '';
-const activeCacheKey=activeWindowKey ? 'd1-cache:city-window-people-r1621' : '';
+const activeCacheKey=activeWindowKey ? 'd1-cache:city-window-visits-r1702' : '';
 if(activeCacheKey){
 const cached=await readD1JsonCacheR638(db,activeCacheKey,D1_CITY_DAY_CACHE_MS_R638);
 if(cached?.value?.windowKey===activeWindowKey&&Array.isArray(cached.value.rows))return cached.value.rows;
@@ -14441,12 +14446,12 @@ effectiveEnd = new Date(Math.max(startMs, Math.min(endMs, cutoffMs))).toISOStrin
 } else if (Number.isFinite(endMs) && endMs > Date.now()) {
 effectiveEnd = new Date().toISOString();
 }
-const rows=await collectCityActivityWindowR395(db, windowStart, effectiveEnd, { limit:50, includePush:true });
+const rows=await collectCityActivityWindowR395(db, windowStart, effectiveEnd, { limit:50, includePush:false, visitsOnly:true });
 if(activeCacheKey)await writeD1JsonCacheR638(db,activeCacheKey,{windowKey:activeWindowKey,rows});
 return rows;
 }
 async function collectMapCityActivity30dR395(db, options={}) {
-const cacheKey='d1-cache:city-map-30d-people-r1621';
+const cacheKey='d1-cache:city-map-30d-people-r1702';
 if(!options?.force){
 const cached=await readD1JsonCacheR638(db,cacheKey,D1_CITY_30D_CACHE_MS_R638);
 if(Array.isArray(cached?.value))return cached.value;
@@ -14563,6 +14568,37 @@ const stored=Math.max(0,Number(metrics?.youtubeViewDelta || 0));
 if(repaired<=stored) return metrics || {};
 return {...(metrics||{}),youtubeViewDelta:repaired,youtubeViews:repaired,youtubeViewRepairSource:'platform-snapshots-r440'};
 }
+// Preserve the sent push; recheck only the recent website part against the same closed interval.
+async function reconcileClosedWebsiteR1702(db, window, metrics, cities) {
+const fallback={metrics,cities:Array.isArray(cities)?cities:[],siteVerification:null};
+const end=Date.parse(window?.endAt||'');
+if(!window?.completed||!Number.isFinite(end)||Date.now()-end>46*86400000)return fallback;
+const cacheKey='d1-cache:closed-site-audit-r1702:'+window.key;
+const cached=await readD1JsonCacheR638(db,cacheKey,46*86400000);
+let result=cached?.value;
+if(!result&&Date.now()-end>34*86400000)return fallback;
+if(!result) {
+ try{
+  await ensureSiteMetricsSchema(db);
+  const [counts,confirmedCities]=await Promise.all([
+   db.prepare(`SELECT COUNT(*) AS rawViews,
+     COUNT(DISTINCT CASE WHEN ${TECHNICAL_SQL_R932}=0 THEN visitor_hash END) AS users,
+     COALESCE(SUM(CASE WHEN ${TECHNICAL_SQL_R932}=0 THEN 1 ELSE 0 END),0) AS views
+     FROM site_visit_events WHERE event_type='visit'
+       AND datetime(created_at)>=datetime(?1) AND datetime(created_at)<datetime(?2)`)
+    .bind(window.startAt,window.endAt).first(),
+   collectDailyCityActivityR370(db,window,window.endAt)
+  ]);
+  if(!counts||(Number(counts.rawViews)===0&&Number(metrics?.siteViews||0)>0))return fallback;
+  result={counts,cities:confirmedCities};
+  await writeD1JsonCacheR638(db,cacheKey,result);
+ }catch(_){return fallback;}
+}
+if(!result?.counts||!Array.isArray(result.cities))return fallback;
+const siteUsers=Number(result.counts.users||0),siteViews=Number(result.counts.views||0);
+return {metrics:{...metrics,siteUsers,siteViews},cities:result.cities,
+ siteVerification:{source:'first-party-window-r1702',technicalViews:Math.max(0,Number(result.counts.rawViews||0)-siteViews)}};
+}
 async function handleControlHomePushSnapshotR271(db, window) {
 const snapshot = await findDailySummarySnapshotR271(db, window);
 if (!snapshot) {
@@ -14586,6 +14622,9 @@ const activityResult = await db.prepare(`
 const repairedMetricsR440=await repairHistoricalYoutubeViewsR440(db,window,snapshot.metrics || {});
 const exactYoutubeR467=snapshot.metrics?.periodHours===24 ? null : await resolveYoutubeExactDayMetricsR467(db,window.key);
 const exactMetricsR467=applyYoutubeExactDayMetricsR467(repairedMetricsR440,exactYoutubeR467);
+const storedCities=(Array.isArray(snapshot.cities)&&snapshot.cities.length)?snapshot.cities:
+ await collectDailyCityActivityR370(db,window,snapshot.sentAt||window.endAt).catch(()=>[]);
+const siteR1702=await reconcileClosedWebsiteR1702(db,window,exactMetricsR467,storedCities);
 return json({
 ok:true,
 period:'06:00-auto-cycle',
@@ -14593,10 +14632,9 @@ windowKey:window.key,
 windowStartAt:exactMetricsR467.windowStartAt || window.startAt,
 windowEndAt:exactMetricsR467.windowEndAt || window.endAt,
 periodHours:exactMetricsR467.periodHours,
-summary:controlHomeSummaryFromDailyMetricsR271(exactMetricsR467),
-cityActivity:(Array.isArray(snapshot.cities) && snapshot.cities.length)
-? snapshot.cities
-: await collectDailyCityActivityR370(db, window, snapshot.sentAt || window.endAt).catch(() => []),
+summary:controlHomeSummaryFromDailyMetricsR271(siteR1702.metrics),
+cityActivity:siteR1702.cities,
+siteVerification:siteR1702.siteVerification,
 activity:activityResult?.results || [],
 summarySource:'push-direct',
 summaryView:'completed-push',
@@ -14659,6 +14697,7 @@ new Promise(resolve=>setTimeout(()=>resolve(rawMetrics),1200))
 ]);
 const exactYoutubeR467=rawMetrics.periodHours===24 ? null : await resolveYoutubeExactDayMetricsR467(db,window.key);
 const exactArchiveMetricsR467=applyYoutubeExactDayMetricsR467(repairedMetrics,exactYoutubeR467);
+const siteR1702=await reconcileClosedWebsiteR1702(db,window,exactArchiveMetricsR467,snapshot.cities);
 return json({
 ok:true,
 archive:true,
@@ -14667,8 +14706,9 @@ windowKey:window.key,
 windowStartAt:exactArchiveMetricsR467.windowStartAt || window.startAt,
 windowEndAt:exactArchiveMetricsR467.windowEndAt || window.endAt,
 periodHours:exactArchiveMetricsR467.periodHours,
-summary:controlHomeSummaryFromDailyMetricsR271(exactArchiveMetricsR467),
-cityActivity:Array.isArray(snapshot.cities)?snapshot.cities.slice(0,50):[],
+summary:controlHomeSummaryFromDailyMetricsR271(siteR1702.metrics),
+cityActivity:siteR1702.cities,
+siteVerification:siteR1702.siteVerification,
 cityMapActivity:[],
 activity:[],
 summarySource:'archive-fast-r442',
@@ -14740,6 +14780,9 @@ const exact = await findExactDailySummarySnapshotR366(db, requestedPushWindow, r
 if (exact) {
 const exactYoutubeR467 = exact.metrics?.periodHours===24 ? null : await resolveYoutubeExactDayMetricsR467(db, requestedPushWindow.key);
 const exactPushMetricsR467 = applyYoutubeExactDayMetricsR467(exact.metrics, exactYoutubeR467);
+const storedCities=(Array.isArray(exact.cities)&&exact.cities.length)?exact.cities:
+ await collectDailyCityActivityR370(db,requestedPushWindow,exact.sentAt||requestedPushWindow.endAt).catch(()=>[]);
+const siteR1702=await reconcileClosedWebsiteR1702(db,requestedPushWindow,exactPushMetricsR467,storedCities);
 const activityResult = await db.prepare(`
           SELECT id, type, source, audience, title, message, url,
                  video_id AS videoId, video_title AS videoTitle,
@@ -14758,10 +14801,9 @@ windowKey:requestedPushWindow.key,
 windowStartAt:exactPushMetricsR467.windowStartAt || requestedPushWindow.startAt,
 windowEndAt:exactPushMetricsR467.windowEndAt || requestedPushWindow.endAt,
 periodHours:exactPushMetricsR467.periodHours,
-summary:controlHomeSummaryFromDailyMetricsR271(exactPushMetricsR467),
-cityActivity:(Array.isArray(exact.cities) && exact.cities.length)
-? exact.cities
-: await collectDailyCityActivityR370(db, requestedPushWindow, exact.sentAt || requestedPushWindow.endAt).catch(() => []),
+summary:controlHomeSummaryFromDailyMetricsR271(siteR1702.metrics),
+cityActivity:siteR1702.cities,
+siteVerification:siteR1702.siteVerification,
 activity:activityResult?.results || [],
 summarySource:'push-exact-r366',
 summaryView:'completed-push',
