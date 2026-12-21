@@ -1,0 +1,33 @@
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+const source=readFileSync(new URL('./server.mjs',import.meta.url),'utf8');
+const guardFactory=new Function(source.slice(source.indexOf('function makeClipGuard('),source.indexOf('let liveMusicClipBuildR1528='))+'return makeClipGuard')();
+const progress={},signals=[];
+const child={kill(signal){signals.push(signal);return true}};
+const guard=guardFactory(progress);
+guard.hold(90);
+guard.tick(child,35,0);
+assert.deepEqual(signals,[]);
+for(let i=0;i<10;i++){
+  const t=3000+i*9000;
+  if(i===0){guard.hold(80);guard.hold(120)}else guard.hold(250);
+  guard.tick(child,40,t);
+  assert.equal(progress.pauseReason,'frames');
+  guard.hold(400);
+  guard.tick(child,30,t+3000);
+  assert.equal(progress.paused,true);
+  guard.tick(child,null,t+6000);
+  assert.equal(progress.paused,false);
+  assert.deepEqual(signals.slice(-2),['SIGSTOP','SIGCONT']);
+}
+guard.hold(300);
+guard.tick(child,30);
+assert.equal(signals.length,20);
+guard.tick(child,95);
+guard.tick(child,93);
+assert.equal(progress.pauseReason,'cpu');
+guard.tick(child,82);
+assert.equal(progress.paused,true);
+guard.tick(child,77);
+assert.equal(progress.paused,false);
+assert.equal(signals.length,22);

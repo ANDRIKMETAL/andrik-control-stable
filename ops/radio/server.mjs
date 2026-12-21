@@ -768,7 +768,7 @@ const DISABLED_ALBUM_PREFIXES = Object.freeze([]);
 
 const state = {
   service: 'ANDRIK Metal Radio 24/7',
-  version: 'R1640-SELECTABLE-ROTATION+R1639-SYNC+R1479-ALBUM+R1643-DIAG-PACING+R1646-MP3-CACHE+VNE-IMEN',
+  version: 'R1640-SELECTABLE-ROTATION+FRAME-GUARD+R1639-SYNC+R1479-ALBUM+R1643-DIAG-PACING+R1646-MP3-CACHE+VNE-IMEN',
   cpuHeadroomProfileR794:'R796-LIVE-FAST-SCALE-COMPACT-EQ-FINITE-FADE-PRESCALED-STATIC',
   cpuHeadroomProfileR1129:CPU_HEADROOM_PROFILE_R1129,
   liveClipPrepThrottleR1277:'READRATE-0.35+NICE19+THREAD1',
@@ -3617,6 +3617,43 @@ async function probeStationLeadingSilenceR782(sourcePath,audioRelativeIndexR784=
 // Background encoders have low scheduling priority but also need admission control.
 const deferredMusicClipsR1528=new Map();
 const activeClipPrefetchR1528=new Map();
+let activeClipGuard=null;
+// Sample every 3 s. Limit extra pauses to 10 x 6 s within the build deadline.
+function makeClipGuard(progress){
+  let high=0,holds=0,pauses=0,resumeAt=0;
+  return {
+    hold(gap){
+      if(!progress.paused)holds+=gap>=250?2:1;
+    },
+    tick(child,cpu,now=Date.now()){
+      const pressure=holds>=2 && pauses<10;
+      holds=0;
+      if(cpu!=null)high=cpu>=90?high+1:0;
+      try{
+        if(!progress.paused && (pressure||high>=2)){
+          if(!child.kill('SIGSTOP'))return;
+          progress.paused=true;
+          progress.pauseReason=high>=2?'cpu':'frames';
+          if(progress.pauseReason==='frames'){
+            pauses++;
+            resumeAt=now+6000;
+          }
+        }else if(progress.paused){
+          if(progress.pauseReason==='frames'){
+            if(now<resumeAt)return;
+            if(high>=2)progress.pauseReason='cpu';
+          }
+          if(progress.pauseReason==='cpu' && !(cpu!=null && cpu<78))return;
+          if(child.kill('SIGCONT')){
+            progress.paused=false;
+            progress.pauseReason=null;
+          }
+        }
+      }catch(_){}
+    }
+  };
+}
+
 let liveMusicClipBuildR1528=false;
 let studioBedEncodesR1528=0;
 let cpuSampleR1528=null;
@@ -3892,16 +3929,9 @@ async function buildPreparedClipR742(item,sourcePath){
       const speed=/^speed=\s*([0-9.]+)x\r?$/.exec(line);if(speed&&Number.isFinite(Number(speed[1])))clipProgressR1634.actualRate=Number(speed[1]);
     }
   };
-  let highSamplesR1635=0,pausedR1635=false;
-  const onGuard=livePrepThrottleR1129&&!stationInsert?child=>{
-    const {cpu}=vpsPressureR1528();
-    if(cpu===null)return;
-    highSamplesR1635=cpu>=90?highSamplesR1635+1:0;
-    try{
-      if(!pausedR1635&&highSamplesR1635>=2&&child.kill('SIGSTOP')){pausedR1635=true;clipProgressR1634.paused=true;}
-      else if(pausedR1635&&cpu<78&&child.kill('SIGCONT')){pausedR1635=false;clipProgressR1634.paused=false;}
-    }catch(_){}
-  }:null;
+  const guard=makeClipGuard(clipProgressR1634);
+  const onGuard=livePrepThrottleR1129&&!stationInsert?child=>guard.tick(child,vpsPressureR1528().cpu):null;
+  if(onGuard)activeClipGuard=guard;
   try{
     await runCapture('nice',['-n',String(CLIP_PREP_NICE_R742),'ffmpeg','-nostdin',...(stationInsert?[]:['-progress','pipe:1','-nostats']),...args],{onStdout,onGuard,timeoutMs:livePrepThrottleR1129?Math.max(CLIP_PREP_TIMEOUT_MS_R742,(Math.max(1,duration)/livePrepRateR1632+300)*1000):cleanFilm?14400000:CLIP_PREP_TIMEOUT_MS_R742});
     if(clipProgressR1634)clipProgressR1634.stage='verifying';
@@ -3935,6 +3965,7 @@ async function buildPreparedClipR742(item,sourcePath){
     state.preparedClipLast=shortText(item?.title||sourcePath.split('/').pop(),52);
     return readyPath;
   }finally{
+    if(activeClipGuard===guard)activeClipGuard=null;
     if(!stationInsert){liveMusicClipBuildR1528=false;state.clipPrepCurrentR1634=null;}
     try{if(existsSync(tmp))unlinkSync(tmp)}catch(_){ }
   }
@@ -10388,7 +10419,12 @@ function startPublisher(){
         r1085.continuityStartedAtR1400=now;
         r1085.continuityFillsR1400=0;
         state.masterVideoContinuityActiveR1400=true;
-        continuityDiagnosticR1643('r1400-master-video-continuity-hold',{gapMs,current:shortText(state.current?.title||'',52),clip:Boolean(clipActive)});
+        if(!clipActive && state.current?.type==='track')activeClipGuard?.hold(gapMs);
+        continuityDiagnosticR1643('r1400-master-video-continuity-hold',{
+          gapMs,current:shortText(state.current?.title||'',52),clip:Boolean(clipActive),
+          preparing:liveMusicClipBuildR1528,paused:state.clipPrepCurrentR1634?.pauseReason||null,
+          encodedFrames:progressR1422.frame,heartbeatAgeMs:progressR1422.seen?now-progressR1422.lastFrameAt:null
+        });
       }
       r1085.originalVideoWrite(r1085.lastFrame);
       r1085.videoFrames++;r1085.actualVideoFramesR1160K++;r1085.duplicated++;r1085.continuityFillsR1400++;
