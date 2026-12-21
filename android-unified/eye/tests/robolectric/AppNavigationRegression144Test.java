@@ -1,0 +1,69 @@
+package com.andrikmetal.eyelocal;
+
+import android.content.Intent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk={34,35})
+public final class AppNavigationRegression144Test {
+ @Test public void visibleHomeRoutesOpenAndGoBackWithoutLaunchingRemoteWork(){
+  try(var controller=Robolectric.buildActivity(Home.class).setup()){
+   Home home=controller.get();
+   String[][] routes={
+    {"Монтажный стол","montage"},{"Video Master","video-master"},{"ИИ-помощник","assistant"},
+    {"Управление экраном","screen"},{"Медиатека","media-library"},{"Файлы","files"},
+    {"История заданий","history"},{"Состояние телефона","phone"},{"Настройки","settings"}
+   };
+   for(String[] route:routes){
+    Button entry=route[1].equals("settings")?home.navigation:button(home.hub,route[0]);
+    assertNotNull(route[0],entry);
+    assertTrue(route[0],entry.performClick());
+    assertEquals(route[1],home.activePanel);
+    assertEquals(View.VISIBLE,home.panels.get(route[1]).getVisibility());
+    assertEquals(View.GONE,home.hub.getVisibility());
+    assertNull(shadowOf(home).getNextStartedActivity());
+    home.backInside();
+    assertEquals("",home.activePanel);
+    assertEquals(View.VISIBLE,home.hub.getVisibility());
+   }
+  }
+ }
+
+ @Test public void studioAndNormalizerAreStillReachableFromSound(){
+  try(var controller=Robolectric.buildActivity(Home.class).setup()){
+   Home home=controller.get();
+   var sound=button(home.hub,"Звук");
+   assertNotNull(sound);assertTrue(sound.performClick());
+   assertEquals("sound",home.activePanel);
+   assertLaunch(home,"ANDRIK Mastering Studio",MasteringActivity.class);
+   assertLaunch(home,"Выровнять папку · LUFS",TrackLevelActivity.class);
+  }
+ }
+
+ private static void assertLaunch(Home home,String label,Class<?> target){
+  Button item=button(home.panels.get("sound"),label);
+  assertNotNull(label,item);assertTrue(item.performClick());
+  Intent intent=shadowOf(home).getNextStartedActivity();
+  assertNotNull(intent);assertNotNull(intent.getComponent());
+  assertEquals(target.getName(),intent.getComponent().getClassName());
+ }
+ private static Button button(View view,String label){
+  if(view instanceof Button b){
+   String text=b.getText().toString();
+   if(text.equals(label)||text.startsWith(label+"\n"))return b;
+  }
+  if(view instanceof ViewGroup g)for(int i=0;i<g.getChildCount();i++){
+   Button found=button(g.getChildAt(i),label);if(found!=null)return found;
+  }
+  return null;
+ }
+}

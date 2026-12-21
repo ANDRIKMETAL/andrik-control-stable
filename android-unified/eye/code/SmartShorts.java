@@ -61,9 +61,7 @@ final class SmartShorts extends LinearLayout {
  private void pick(){
   if(!idle()||scanning!=null){home.msg("Дождись завершения текущей обработки.");return;}
   picker=home.generation;
-  Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/*")
-    .putExtra(Intent.EXTRA_LOCAL_ONLY,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-  try{home.startActivityForResult(i,PICK);}catch(ActivityNotFoundException|SecurityException ex){picker=-1;home.msg("Не удалось открыть «Файлы».");}
+  ClipSourcePicker.show(home,PICK,PICK,1,()->{picker=-1;});
  }
  void picked(int result,Intent data){
   int token=picker;picker=-1;

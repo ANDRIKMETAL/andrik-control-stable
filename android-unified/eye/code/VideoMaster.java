@@ -82,9 +82,7 @@ final class VideoMaster extends LinearLayout {
  boolean valid(){return !home.isDestroyed()&&!home.isFinishing();}
  void pick(){
   if(home.film.busy){home.msg("Дождись завершения текущего задания.");return;}
-  Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-   .setType("video/*").putExtra(Intent.EXTRA_LOCAL_ONLY,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-  try{home.startActivityForResult(i,PICK);}catch(ActivityNotFoundException e){home.msg("Системный выбор файла недоступен.");}
+  ClipSourcePicker.show(home,PICK,PICK,1,()->{});
  }
  void open(Uri uri){
   if(uri==null||!"content".equals(uri.getScheme()))return;

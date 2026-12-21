@@ -1179,12 +1179,13 @@ final class MontageProject extends LinearLayout {
   },"andrik-import-mp4").start();
  }
  void addFiles(List<Uri> uris,boolean soundtrack,int generation){
-  addFiles(uris,soundtrack,generation,null);
+  addFiles(uris,soundtrack,generation,null,false);
  }
+ void addGalleryVideos(List<Uri> uris,int generation){addFiles(uris,false,generation,null,true);}
  void addDownloaded(VpsMediaDownload.Result file,int generation){
-  addFiles(List.of(file.uri()),false,generation,file.name());
+  addFiles(List.of(file.uri()),false,generation,file.name(),false);
  }
- private void addFiles(List<Uri> uris,boolean soundtrack,int generation,String vpsName){
+ private void addFiles(List<Uri> uris,boolean soundtrack,int generation,String vpsName,boolean gallery){
   if(importing||uris.isEmpty()||uris.size()>(soundtrack?1:slots()))return;
   refreshGrants();int ticket=++fileRequest;importing=true;refresh();
   message(soundtrack?"Проверяю аудиодорожку…":"Читаю параметры видео…");
@@ -1215,13 +1216,18 @@ final class MontageProject extends LinearLayout {
      checkpoint();if(!uris.get(0).equals(music)){resetAccents();clearLaneWave();musicDelay=0;musicCuts=List.of();visualizer=visualizer.noSpectrum();}
      music=uris.get(0);musicSourceMs=audioMs;retain(music);updateMusic();rebuildEdit();refresh();persist();message("");return;
     }
+    int beforeGrants=results.size();
+    if(gallery)results.removeIf(seg->!retainDurableVideo(seg.uri));
+    int noGrant=beforeGrants-results.size();
     if(!results.isEmpty()){
-     checkpoint();for(Segment seg:results)if(seg.vpsName==null)retain(seg.uri);
+     checkpoint();for(Segment seg:results)if(!gallery&&seg.vpsName==null)retain(seg.uri);
      clips.addAll(results);select(clips.size()-1);persist();
      stripScroll.post(()->stripScroll.fullScroll(View.FOCUS_RIGHT));
     }
-    int skipped=uris.size()-results.size();
-    message(skipped==0?"":"Не добавлено видео: "+skipped+". Проверь, что файлы читаются, минимум 0,35 с и до 4096 пикселей по стороне.");
+    int skipped=uris.size()-beforeGrants;
+    String reason=skipped==0?"":"Не добавлено видео: "+skipped+". Проверь, что файлы читаются, минимум 0,35 с и до 4096 пикселей по стороне.";
+    if(noGrant>0)reason+=(reason.isEmpty()?"":" " )+"Для "+noGrant+" видео Галерея не сохранила доступ. Выбери их через «Файлы» или «Импорт MP4 · Диск и файлы».";
+    message(reason);
    });
   },"andrik-montage-file").start();
  }
@@ -2001,6 +2007,13 @@ final class MontageProject extends LinearLayout {
     }
    });
   },"andrik-timeline-thumbnail").start();
+ }
+ private boolean retainDurableVideo(Uri uri){
+  if(readable.contains(uri.toString())||folderReadable(uri)||StudioPhotoProvider.contains(home,uri))return true;
+  try{
+   home.getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+   readable.add(uri.toString());return true;
+  }catch(SecurityException ex){return false;}
  }
  private void retain(Uri uri){
   sessionReadable.add(uri.toString());

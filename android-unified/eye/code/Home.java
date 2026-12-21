@@ -111,10 +111,6 @@ public class Home extends Activity {
 
 
  TextView capacity,controlState;
- void openPhoto(){
-  if(film.busy||reading||modelBusy()){msg("Сначала заверши обработку.");return;}
-  if(powerReady())startActivity(new Intent(this,JpegTool.class));
- }
  VpsPanel vps;
  Button vpsQuick;
  TextView connectionBadge;
@@ -138,9 +134,11 @@ public class Home extends Activity {
   label.setSpan(new android.text.style.RelativeSizeSpan(.78f),start,label.length(),0);
   label.setSpan(new android.text.style.ForegroundColorSpan(SUBTLE),start,label.length(),0);
   item.setText(label);
-  item.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-  item.setPadding(px(this,10),px(this,9),px(this,8),px(this,9));
-  item.setMinHeight(px(this,64));
+  item.setGravity(Gravity.CENTER);
+  item.setTextSize(14);
+  item.setPadding(px(this,2),px(this,8),px(this,2),px(this,8));
+  item.setMinWidth(0);item.setMinimumWidth(0);
+  item.setMinHeight(px(this,76));item.setMinimumHeight(px(this,76));
   GradientDrawable card=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{fill,0xff0a1725});
   card.setCornerRadius(px(this,16));card.setStroke(px(this,1),(tint&0xffffff)|0x55000000);
   item.setBackground(new RippleDrawable(ColorStateList.valueOf(0x3370ecdd),card,null));
@@ -149,7 +147,7 @@ public class Home extends Activity {
   Paint ink=icon.getPaint();ink.setColor(tint);ink.setStyle(Paint.Style.STROKE);
   ink.setStrokeWidth(1.8f);ink.setStrokeJoin(Paint.Join.ROUND);ink.setStrokeCap(Paint.Cap.ROUND);
   int size=px(this,22);icon.setBounds(0,0,size,size);
-  item.setCompoundDrawablesRelative(icon,null,null,null);item.setCompoundDrawablePadding(px(this,8));
+  item.setCompoundDrawablesRelative(null,icon,null,null);item.setCompoundDrawablePadding(px(this,3));
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);
   if(row.getChildCount()>0)lp.setMarginStart(px(this,8));
   row.addView(item,lp);
@@ -185,11 +183,10 @@ public class Home extends Activity {
   hub.addView(state,stateSize);
   TextView fast=line("Быстрые действия",16,Color.WHITE);
   fast.setTypeface(Typeface.DEFAULT_BOLD);fast.setAccessibilityHeading(true);
-  LinearLayout first=quickRow(),second=quickRow();
+  LinearLayout first=quickRow();
   quick(first,"Shorts","9:16",0xff66deff,0xff0d354b,"M5 2H19V22H5Z M10 8L15 12L10 16Z",()->showPanel("shorts"));
   quick(first,"Звук","M4A · LUFS",0xffc7a6ff,0xff2b2046,"M3 10V14 M7 6V18 M12 2V22 M17 7V17 M21 10V14",()->showPanel("sound"));
-  quick(second,"Фото","В JPG",0xff74e5c4,0xff0c3836,"M2 3H22V21H2Z M2 17L9 10L15 16L18 13L22 17 M16 8H17",this::openPhoto);
-  quick(second,"На VPS","SFTP",0xffffaa9b,0xff402330,"M3 15V21H21V15 M12 16V3 M5 10L12 3L19 10",()->showPanel("vps"));
+  quick(first,"На VPS","SFTP",0xffffaa9b,0xff402330,"M3 15V21H21V15 M12 16V3 M5 10L12 3L19 10",()->showPanel("vps"));
   hubItem("montage","Монтажный стол","Клипы, кадр и музыка");
   hubItem("video-master","Video Master","Проверка и просмотр видео");
   hubItem("assistant","ИИ-помощник","Текст и сценарии");
@@ -557,7 +554,7 @@ public class Home extends Activity {
  private static final int PICK_DUPLICATE_FOLDER=22;
  private static final int PICK_SCENE=23;
  private static final int PICK_PREVIEW=24;
- private static final int PICK_MONTAGE=25, PICK_MONTAGE_MUSIC=26, PICK_QUICK_MP4=27, PICK_TIMELINE_AUDIO=28;
+ private static final int PICK_MONTAGE=25, PICK_MONTAGE_MUSIC=26, PICK_QUICK_MP4=27, PICK_TIMELINE_AUDIO=28, PICK_MONTAGE_GALLERY=29;
  MontageProject montage;
  private int montagePickerGeneration=-1;
  private int inventoryPickerGeneration=-1;
@@ -956,17 +953,20 @@ public class Home extends Activity {
   if(!music&&montage.full()){montage.message("В проекте уже 12 клипов.");return;}
   montage.releasePreview();
   montagePickerGeneration=generation;
-  Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-   .putExtra(Intent.EXTRA_LOCAL_ONLY,!music).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,!music).setType(music?"audio/*":"video/*");
-  try{startActivityForResult(picker,music?PICK_MONTAGE_MUSIC:PICK_MONTAGE);}
+  if(!music){
+   ClipSourcePicker.show(this,PICK_MONTAGE_GALLERY,PICK_MONTAGE,montage.slots(),this::clearMontagePicker);return;
+  }
+  Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*");
+  try{startActivityForResult(picker,PICK_MONTAGE_MUSIC);}
   catch(ActivityNotFoundException|SecurityException e){montagePickerGeneration=-1;montage.message("Нет приложения для выбора файлов.");}
  }
  void pick(int code,int n){
   if(film.busy||reading||modelBusy()){msg("Уже идёт обработка.");return;}
   if(code!=11&&code!=PICK_PREVIEW&&!powerReady())return;
   length=n;
+  if(code!=12){ClipSourcePicker.show(this,code,code,1,()->{});return;}
   Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-   .putExtra(Intent.EXTRA_LOCAL_ONLY,true).setType(code==12?"image/*":"video/*");
+   .putExtra(Intent.EXTRA_LOCAL_ONLY,true).setType("image/*");
   try{startActivityForResult(picker,code);}
   catch(ActivityNotFoundException|SecurityException e){
    msg("Нет приложения для выбора файлов.");
@@ -1085,7 +1085,7 @@ public class Home extends Activity {
    }
    showPanel("montage");montage.importMp4(source,token);return;
   }
-  if(n==PICK_MONTAGE||n==PICK_MONTAGE_MUSIC){
+  if(n==PICK_MONTAGE||n==PICK_MONTAGE_GALLERY||n==PICK_MONTAGE_MUSIC){
    int token=montagePickerGeneration;montagePickerGeneration=-1;
    if(token!=generation||result!=RESULT_OK||data==null||isFinishing()||isDestroyed()||montage==null)return;
    boolean music=n==PICK_MONTAGE_MUSIC;
@@ -1105,7 +1105,7 @@ public class Home extends Activity {
    }
    if(film.busy||reading||modelBusy()){montage.message("Сначала заверши обработку.");return;}
    showPanel("montage");
-   montage.addFiles(chosen,music,token);
+   if(n==PICK_MONTAGE_GALLERY)montage.addGalleryVideos(chosen,token);else montage.addFiles(chosen,music,token);
    return;
   }
   if(n==PICK_LEGACY_FOLDER||n==PICK_DUPLICATE_FOLDER){
