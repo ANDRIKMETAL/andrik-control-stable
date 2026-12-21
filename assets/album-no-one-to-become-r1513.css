@@ -38,3 +38,23 @@
     --breath-end: 1.016;
   }
 }
+
+/* Only the seventh album has three platform buttons; its player and ZIP remain full-width. */
+#album-vne-imen .no-one-release-actions-r1513 {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+#album-vne-imen .no-one-release-actions-r1513 > .album-platform-link {
+  min-height: 48px !important;
+  gap: 5px !important;
+  padding-inline: 5px !important;
+}
+#album-vne-imen .album-platform-label {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 460px) {
+  #album-vne-imen .no-one-release-actions-r1513 > .album-platform-link {
+    flex-direction: column;
+  }
+}
