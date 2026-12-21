@@ -20,7 +20,7 @@ final class TimelinePolicy {
     throw new IllegalArgumentException("Укажи корректный фрагмент для каждого клипа: минимум 0,35 с с учётом скорости.");
    if(c.width<2||c.height<2||c.width>MAX_SOURCE_EDGE||c.height>MAX_SOURCE_EDGE)
     throw new IllegalArgumentException("В проекте есть клип с недоступным размером. Максимум 4096 пикселей по каждой стороне.");
-   if(c.color<0||c.color>2||c.turn<0||c.turn>3)
+   if(!SceneGrade.valid(c.color)||c.turn<0||c.turn>3)
     throw new IllegalArgumentException("Проверь параметры клипов.");
    sum+=ClipRatePolicy.duration(c.toMs-c.fromMs,c.rate);
    anySound|=c.keepAudio;allSound&=c.keepAudio;

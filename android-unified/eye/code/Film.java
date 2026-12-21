@@ -505,8 +505,7 @@ final class Film {
     }
     ArrayList<Effect> filters=new ArrayList<>();
     if(c.turn()!=0)filters.add(new ScaleAndRotateTransformation.Builder().setRotationDegrees(-90f*c.turn()).build());
-    if(c.color()==1)filters.add(new Brightness(0.035f));
-    if(c.color()==2)filters.add(new Contrast(0.12f));
+    SceneGradeAndroid.append(filters,c.color());
     filters.add(Presentation.createForWidthAndHeight(plan.width(),plan.height(),
      crop?Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP:Presentation.LAYOUT_SCALE_TO_FIT));
     if(project.dipToBlack()){

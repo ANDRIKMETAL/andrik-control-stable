@@ -19,8 +19,6 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
-import androidx.media3.effect.Brightness;
-import androidx.media3.effect.Contrast;
 import androidx.media3.effect.Presentation;
 import androidx.media3.effect.ScaleAndRotateTransformation;
 import androidx.media3.transformer.*;
@@ -58,7 +56,10 @@ final class ProjectPreview {
  private final Button toggle,zoomIn,zoomOut,prev,next;
  private final Strip strip;
  private AlertDialog dialog;
+ private LyricTiming lyrics;
  private CompositionPlayer player;
+ private Button comparison;
+ private long comparisonStart;
  private List<Long> cuts=List.of();
  private long total=0;
  private int zoom=0;
@@ -120,6 +121,19 @@ final class ProjectPreview {
   Button b=Home.button(home,name,Home.CARD,action);LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(0,-2,1);
   size.setMarginEnd(px(3));row.addView(b,size);return b;
  }
+ void lyricControls(LyricTiming timing){
+  if(lyrics!=null)throw new IllegalStateException("Lyric panel already set");
+  lyrics=timing;body.addView(timing.panel);
+  timing.bind(now->{pause();seekAt(now,true);},this::position);
+  dialog.setTitle("Lyric Video · разметка фраз");
+ }
+ void comparison(String name,String other,long start,java.util.function.LongConsumer swap){
+  comparisonStart=Math.max(0,start);
+  dialog.setTitle(name);
+  comparison=MontageUi.button(home,"Показать: "+other,false,()->swap.accept(position()));
+  body.addView(comparison,2,new LinearLayout.LayoutParams(-1,-2));
+  comparison.setEnabled(false);
+ }
  void show(){
   dialog.show();
   new Thread(()->{
@@ -169,8 +183,7 @@ final class ProjectPreview {
       .setStartPositionMs(c.startMs()).setEndPositionMs(c.endMs()).build());
    ArrayList<Effect> filters=new ArrayList<>();
    if(c.turn()!=0)filters.add(new ScaleAndRotateTransformation.Builder().setRotationDegrees(-90f*c.turn()).build());
-   if(c.color()==1)filters.add(new Brightness(.035f));
-   if(c.color()==2)filters.add(new Contrast(.12f));
+   SceneGradeAndroid.append(filters,c.color());
    filters.add(Presentation.createForWidthAndHeight(plan.width(),plan.height(),
     aspect!=MontagePolicy.FIT_SOURCE&&crop?Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP:Presentation.LAYOUT_SCALE_TO_FIT));
    boolean muted=!mix.keepClips()||c.mute();
@@ -223,6 +236,9 @@ final class ProjectPreview {
      if(player!=candidate||closed.get())return;
      if(state==Player.STATE_READY){
       busy.setVisibility(View.GONE);strip.setVisibility(View.VISIBLE);controls(true);
+      if(comparison!=null)comparison.setEnabled(true);
+      if(comparisonStart>0){long at=comparisonStart;comparisonStart=0;seekAt(at,true);}
+
       label.setText((music==null?"Звук клипов":mixOriginal?"Звук клипов + музыка":"Музыка проекта")+(dip?" · Затемнения видны только в экспорте.":""));
      }else if(state==Player.STATE_ENDED){pause();controls(true);}
      render();
@@ -231,11 +247,13 @@ final class ProjectPreview {
     @Override public void onPlayerError(PlaybackException error){if(player==candidate&&!closed.get())fail("Предпросмотр не открылся. Исходники и черновик не изменены.");}
    });
    candidate.setComposition(info.value);candidate.setVideoSurfaceView(surface);candidate.prepare();
+   if(lyrics!=null)lyrics.analyze();
    timer.post(tick);
   }catch(RuntimeException|LinkageError bad){fail("Предпросмотр недоступен для этой склейки на телефоне. Черновик сохранён.");}
  }
  private void controls(boolean enabled){
   for(View b:new View[]{seek,toggle,prev,next,zoomIn,zoomOut})b.setEnabled(enabled);
+  if(lyrics!=null)lyrics.setReady(enabled);
   if(enabled){zoomOut.setEnabled(zoom>0);zoomIn.setEnabled(zoom<4);}
  }
  private void toggle(){
@@ -281,6 +299,7 @@ final class ProjectPreview {
   seek.setMax((int)(view.end()-view.start()));
   seek.setProgress((int)Math.max(0,Math.min(view.end()-view.start(),pos-view.start())));
   timeLabel(pos);strip.position=pos;strip.invalidate();
+  if(lyrics!=null)lyrics.at(pos);
  }
  private void timeLabel(long pos){
   clock.setText(MontagePolicy.clock(pos)+" / "+MontagePolicy.clock(total)+"   ·   "+MontagePolicy.seconds(view.end()-view.start())+" с на шкале");
@@ -291,7 +310,7 @@ final class ProjectPreview {
   if(prior!=null)try{prior.release();}catch(RuntimeException ignored){}
   removeSilence(silence);silence=List.of();
  }
- private void release(){if(closed.compareAndSet(false,true))releasePlayer();}
+ private void release(){if(closed.compareAndSet(false,true)){if(lyrics!=null)lyrics.close();releasePlayer();}}
  private final class Strip extends View {
   private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
   long position;

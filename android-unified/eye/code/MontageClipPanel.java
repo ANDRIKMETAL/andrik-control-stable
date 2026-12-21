@@ -17,12 +17,12 @@ final class MontageClipPanel extends LinearLayout {
   Spinner rate=p.choice(this,"Скорость клипа",ClipRatePolicy.labels());
   rate.setSelection(ClipRatePolicy.index(s.rate));p.watch(rate,i->p.changeRate(s,rate,i));
   MontageUi.add(this,"Кадр и зум"+(s.reframes.isEmpty()?"":" · "+s.reframes.size()),false,()->p.showReframe(s));
+  MontageUi.label(this,"Цветокоррекция",16,MontageUi.INK).setAccessibilityHeading(true);
+  MontageUi.add(this,"Клип: "+p.clipLook(s),false,()->p.gradeClip(s));
+  MontageUi.add(this,"Цвет всех сцен",false,p::gradeScenes);
   LinearLayout extra=MontageUi.disclosure(this,"Дополнительно",false);
   Spinner turn=p.choice(extra,"Поворот",new String[]{"Без поворота","90° вправо","180°","90° влево"});
   turn.setSelection(s.turn);p.watch(turn,i->p.changeLook(s,true,i));
-  Spinner color=p.choice(extra,"Цвет",new String[]{"Без изменений","Слегка светлее","Слегка контрастнее"});
-  color.setSelection(s.color);p.watch(color,i->p.changeLook(s,false,i));
-  MontageUi.add(extra,"Цвет всех сцен",false,p::gradeScenes);
   CheckBox muted=new CheckBox(getContext());muted.setText(s.audio?"Убрать звук этого клипа":"В клипе нет звука");
   muted.setTextColor(MontageUi.SUB);muted.setChecked(s.mute);muted.setEnabled(s.audio);
   muted.setMinHeight(MontageUi.dp(getContext(),48));extra.addView(muted);

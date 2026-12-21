@@ -6,23 +6,25 @@ import java.util.function.Consumer;
 
 final class MontageTitlesPanel extends LinearLayout {
  private final LinearLayout rows;
- private final Button add,draft;
+ private final Button add,draft,sync;
  private List<TitleTrackPolicy.Cue> shown;
  private long shownLength=-1;
  private final Consumer<TitleTrackPolicy.Cue> edit;
- MontageTitlesPanel(Home home,Consumer<TitleTrackPolicy.Cue> edit,Runnable textDraft){
+ MontageTitlesPanel(Home home,Consumer<TitleTrackPolicy.Cue> edit,Runnable textDraft,Runnable syncTitles){
   super(home);this.edit=edit;setOrientation(VERTICAL);
   MontageUi.label(this,"Текст",17,MontageUi.INK).setAccessibilityHeading(true);
   MontageUi.label(this,"Титры привязаны к времени проекта. Они не накладываются друг на друга.",14,MontageUi.SUB);
   add=MontageUi.add(this,"Добавить титр",true,()->edit.accept(null));
   draft=MontageUi.add(this,"Из строк песни или сценария",false,textDraft);
+  sync=MontageUi.add(this,"Синхронизировать титры по музыке",false,syncTitles);
   rows=MontageUi.column(home);addView(rows);
  }
- void show(List<TitleTrackPolicy.Cue> entries,long length,boolean blocked){
+ void show(List<TitleTrackPolicy.Cue> entries,long length,boolean blocked,boolean music){
   boolean free=TitleTrackPolicy.suggestion(entries,length,MontagePolicy.MIN_MS)>=0;
   add.setEnabled(!blocked&&entries.size()<TitleTrackPolicy.CAP&&length<=MontagePolicy.MAX_MS&&free);
   draft.setVisibility(entries.isEmpty()&&length>=MontagePolicy.MIN_MS&&length<=MontagePolicy.MAX_MS?VISIBLE:GONE);
   draft.setEnabled(!blocked);
+  sync.setVisibility(music&&!entries.isEmpty()&&length>=MontagePolicy.MIN_MS?VISIBLE:GONE);sync.setEnabled(!blocked);
   rows.setEnabled(!blocked);
   if(entries.equals(shown)&&length==shownLength)return;
   shown=List.copyOf(entries);shownLength=length;rows.removeAllViews();
