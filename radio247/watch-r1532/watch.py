@@ -29,7 +29,11 @@ FFMPEG_FAILURE = re.compile(
     r"error|fail|invalid data|broken pipe|corrupt|missing picture|connection reset|timed out|"
     r"could not|conversion failed|no space left", re.I
 )
-CLIP_EVENTS = {"r1488-clip-mp3-failed", "r1139-normal-clip-soft-eof-cut"}
+CLIP_EVENTS = {"r1488-clip-mp3-failed"}
+RECOVERABLE_CLIP_EVENTS = {"r1139-normal-clip-soft-eof-cut"}
+NETWORK_RECONNECT = re.compile(r"\b(?:tls|rtmps?|tcp)\b", re.I)
+NETWORK_FAILURE = re.compile(r"broken pipe|connection reset|session has been invalidated|error in the push function|timed out", re.I)
+CODEC_FAILURE = re.compile(r"invalid data|corrupt|missing picture|conversion failed|no space left", re.I)
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -190,6 +194,23 @@ def classify(service, status, prior, now):
         handoff = just_switched or bool(status.get("stationHandoffActiveR804") and
                                         report["frameAgeMs"] is not None and report["frameAgeMs"] < STALL_MS)
 
+        # A healthy local sample does not prove external YouTube delivery.
+        local_healthy = (active and status["ok"] and status.get("publisherRunning") is True
+                         and status.get("transportHealthy") is True
+                         and report["frameAgeMs"] is not None and report["frameAgeMs"] < 5000)
+        handoff_stats = as_dict(status.get("clipMp3HandoffR1488") or engine.get("clipMp3HandoffR1488"))
+        last_handoff = as_dict(handoff_stats.get("last"))
+        clean_at = millis(last_handoff.get("completedAt")) if last_handoff.get("phase") == "clean" else None
+
+        def recovered_transition(at):
+            return (local_healthy and at is not None and
+                    ((item_at is not None and item_at >= at) or
+                     (clean_at is not None and clean_at >= at)))
+
+        def isolated_network_warning(line):
+            return (local_healthy and NETWORK_RECONNECT.search(line) and
+                    NETWORK_FAILURE.search(line) and not CODEC_FAILURE.search(line))
+
         if warming and not status["ok"]:
             report["state"] = "starting"
         if not warming and not handoff:
@@ -211,7 +232,8 @@ def classify(service, status, prior, now):
             report["ffmpegErrors"] = sum(number(as_dict(entry).get("chunks")) or 0 for entry in counters.values())
             failures = [millis(entry.get("lastAt")) for scope, entry in counters.items()
                         if scope in FFMPEG_SCOPES and isinstance(entry, dict) and
-                        FFMPEG_FAILURE.search(str(entry.get("lastLine", "")))]
+                        FFMPEG_FAILURE.search(str(entry.get("lastLine", ""))) and
+                        not isolated_network_warning(str(entry.get("lastLine", "")))]
             times = [at for at in failures if recent(at, now)]
             if times and not warming:
                 event["ffmpeg-error"] = max(times)
@@ -232,15 +254,22 @@ def classify(service, status, prior, now):
                                    "reason": " ".join(str(raw.get("reason") or
                                       ("Видео не было готово к переходу" if kind == "not-ready" else "Переход не удался после повторов")).split())[:150]})
         report["clipEvent"] = max(candidates, key=lambda x: x["at"]) if candidates else None
-        clip_events = [
+        # A soft EOF or fallback is a historical diagnostic once the next
+        # item (or the explicit clean PCM/video handoff) is confirmed locally.
+        # Explicit R1488 failures and persistent stalls still raise incidents.
+        recoverable_events = [
             millis(as_dict(status.get("lastClipGuardRecovery")).get("at")),
             millis(status.get("lastInsertRecoveryAt")),
             millis(as_dict(status.get("lastNormalClipSoftEofR1139")).get("at")),
         ]
+        clip_events = []
         events = as_dict(status.get("diagnosticsR802")).get("events")
         if isinstance(events, list):
             clip_events.extend(millis(e.get("at")) for e in events[-80:] if isinstance(e, dict)
                                and e.get("event") in CLIP_EVENTS)
+            recoverable_events.extend(millis(e.get("at")) for e in events[-80:] if isinstance(e, dict)
+                                      and e.get("event") in RECOVERABLE_CLIP_EVENTS)
+        clip_events.extend(at for at in recoverable_events if not recovered_transition(at))
         times = [at for at in clip_events if recent(at, now)]
         if times and not warming:
             event["clip-handoff"] = max(times)
