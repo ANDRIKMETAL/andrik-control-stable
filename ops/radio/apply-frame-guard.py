@@ -105,7 +105,14 @@ def main():
     for key,path in TARGETS.items():
         m=path.lstat()
         if not stat.S_ISREG(m.st_mode) or m.st_nlink!=1: raise RuntimeError("Unexpected source file type")
-        old=path.read_text();new=patch(old,PATCHES[key]);check(path,new);changes.append((path,old,new,m))
+        old=path.read_text()
+        if not args.apply:
+            for i,line in enumerate(old.splitlines()):
+                if re.search(r'R1671|R1661|pausedR1635|highSamplesR1635|onGuard=live|continuity-hold|liveMusicClipBuildR1528|SIGSTOP|SIGCONT',line) and not re.search(r'key|secret|token|https?://',line,re.I):
+                    log(i,line[:320])
+            verify(False)
+            return
+        new=patch(old,PATCHES[key]);check(path,new);changes.append((path,old,new,m))
     log("Exact anchors and Node syntax verified for radio.")
     if not args.apply: verify(False);return
     if all(old==new for _,old,new,_ in changes):
