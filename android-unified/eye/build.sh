@@ -4,6 +4,7 @@ cd "$(dirname "$0")"
 : "${ANDROID_HOME:?Укажи ANDROID_HOME (SDK 35)}"
 bt="$ANDROID_HOME/build-tools/35.0.0"
 mkdir -p assets
+bash fetch-yamnet.sh
 base64 -d sample.b64 > assets/test.mp4
 for lang in rus eng; do
   if [[ ! -s assets/$lang.traineddata ]]; then

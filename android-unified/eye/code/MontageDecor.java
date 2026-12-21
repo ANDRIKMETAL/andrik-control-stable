@@ -30,6 +30,19 @@ final class MontageDecor {
   if(setting==null){state.remove(key);return;}
   state.putString(key,setting.style()+":"+setting.durationMs()+":"+setting.strength());
  }
+ static MontageEdgeMotion.Settings readEdge(Bundle clip){
+  String raw=clip.getString("edge131");
+  if(raw==null||raw.length()>36)return MontageEdgeMotion.Settings.NONE;
+  try{
+   String[] fields=raw.split(":",-1);
+   if(fields.length!=4)return MontageEdgeMotion.Settings.NONE;
+   return new MontageEdgeMotion.Settings(Integer.parseInt(fields[0]),Integer.parseInt(fields[1]),
+    Integer.parseInt(fields[2]),Integer.parseInt(fields[3]));
+  }catch(IllegalArgumentException ex){return MontageEdgeMotion.Settings.NONE;}
+ }
+ static void writeEdge(Bundle clip,MontageEdgeMotion.Settings edge){
+  if(edge!=null&&edge.active())clip.putString("edge131",edge.inStyle()+":"+edge.inMs()+":"+edge.outStyle()+":"+edge.outMs());
+ }
  static MontageTransitions.Settings at(Film.Clip clip,MontageTransitions.Settings project){
   return clip.incoming()==null?project:clip.incoming();
  }
@@ -41,10 +54,13 @@ final class MontageDecor {
  }
  static Effects withTransitions(Effects base,List<Film.Clip> clips,MontageTransitions.Settings project){
   var joins=joins(clips,project);
-  if(joins.isEmpty()||joins.stream().noneMatch(MontageTransitions.Settings::enabled))return base;
+  boolean activeJoins=joins.stream().anyMatch(MontageTransitions.Settings::enabled);
+  boolean activeEdges=clips.stream().anyMatch(c->c.edgeMotion().active());
+  if(!activeJoins&&!activeEdges)return base;
   List<Long> lengths=clips.stream().map(c->ClipRatePolicy.duration(c.endMs()-c.startMs(),c.rate())).toList();
   // Apply to the picture before titles, animated overlays and the brand mark.
-  Effects bridge=TransitionAndroid.append(Effects.EMPTY,lengths,joins);
+  Effects edge=activeEdges?EdgeMotionAndroid.append(Effects.EMPTY,lengths,clips.stream().map(Film.Clip::edgeMotion).toList()):Effects.EMPTY;
+  Effects bridge=activeJoins?TransitionAndroid.append(edge,lengths,joins):edge;
   ArrayList<Effect> all=new ArrayList<>(bridge.videoEffects);
   all.addAll(base.videoEffects);
   return new Effects(base.audioProcessors,all);

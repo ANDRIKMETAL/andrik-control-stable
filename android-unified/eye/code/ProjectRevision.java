@@ -27,7 +27,7 @@ record ProjectRevision(List<Film.Clip> clips,Uri music,int aspect,boolean crop,b
    if(!bypassAutoColor&&SceneGrade.automatic(c.getInt("autoGrade")))color=c.getInt("autoGrade");
    clips.add(new Film.Clip(uri,from,to,Math.min(3,Math.max(0,c.getInt("turn"))),color,c.getBoolean("mute"),
     Math.min(100,Math.max(0,c.getInt("gain",100))),rate,ReframePolicy.decode(c.getString("reframe"),c.getLong("duration")),
-    c.getInt("videoFx"),c.getInt("fxIntensity",2),MontageDecor.read(c,"incoming130",null)));
+    c.getInt("videoFx"),c.getInt("fxIntensity",2),MontageDecor.read(c,"incoming130",null),MontageDecor.readEdge(c)));
   }
   if(total>MontagePolicy.MAX_MS)throw new IllegalArgumentException("Версия длиннее 10 минут.");
   List<TitleTrackPolicy.Cue> titles=List.of();
@@ -42,7 +42,7 @@ record ProjectRevision(List<Film.Clip> clips,Uri music,int aspect,boolean crop,b
   Bundle audio=source.getBundle("studioAudio");
   if(audio!=null)try{
    Uri uri=readUri(audio.getString("uri"));
-   StudioAudio.Cue cue=uri==null?null:new StudioAudio.Cue(uri,audio.getInt("start"),audio.getInt("end"),audio.getInt("offset"),audio.getInt("gain",100));
+   StudioAudio.Cue cue=uri==null?null:new StudioAudio.Cue(uri,audio.getInt("start"),audio.getInt("end"),audio.getInt("offset"),audio.getInt("gain",100),audio.getInt("sfxIn"),audio.getInt("sfxOut"));
    studio=new StudioAudio.Settings(audio.getInt("in"),audio.getInt("out"),cue);
   }catch(IllegalArgumentException ignored){}
   long delay=Math.max(0,source.getInt("musicDelay"));

@@ -1,0 +1,8 @@
+YAMNet (MediaPipe Audio Classifier, version 1)
+Model author shown in embedded metadata: MediaPipe.
+License shown in embedded metadata: Apache License, Version 2.0.
+The model is redistributed unmodified. Its embedded class labels are retained.
+Publisher and license: https://huggingface.co/litert-community/MediaPipe-AudioClassifier-YAMNet
+Official model documentation: https://developers.google.com/edge/mediapipe/solutions/audio/audio_classifier
+Official asset: https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite
+SHA-256: 4d8b4a53282dc83ef04e3e7dbc4fbc98082e34e44ed798e16c3a0cdd4c584faf

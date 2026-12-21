@@ -21,21 +21,25 @@ final class ExtraAudioTracks {
  private static final long MAX_SOURCE_MS=Long.MAX_VALUE/1000;
  private ExtraAudioTracks(){}
 
- record Track(Uri source,long sourceMs,long offsetMs,int gain,List<AudioCutTrack.Span> cuts){
+ record Track(Uri source,long sourceMs,long offsetMs,int gain,List<AudioCutTrack.Span> cuts,int fadeInMs,int fadeOutMs){
+  Track(Uri source,long sourceMs,long offsetMs,int gain,List<AudioCutTrack.Span> cuts){this(source,sourceMs,offsetMs,gain,cuts,0,0);}
   Track{
    if(source==null||!"content".equals(source.getScheme())||source.getAuthority()==null||source.getAuthority().isEmpty()
      ||source.toString().length()>MAX_URI||sourceMs<AudioCutTrack.MIN_MS||sourceMs>MAX_SOURCE_MS
      ||offsetMs<0||offsetMs>=MontagePolicy.MAX_MS)
     throw invalid();
    gain=TimelineMixPolicy.percent(gain);
+   fadeInMs=StudioAudioPolicy.fadeMs(fadeInMs);
+   fadeOutMs=StudioAudioPolicy.fadeMs(fadeOutMs);
    cuts=AudioCutTrack.validate(cuts,sourceMs);
    if(cuts.isEmpty())throw invalid();
   }
   static Track fromFile(Uri source,long sourceMs){return new Track(source,sourceMs,0,100,AudioCutTrack.single(sourceMs));}
-  Track withCuts(List<AudioCutTrack.Span> next){return new Track(source,sourceMs,offsetMs,gain,next);}
-  Track withGain(int value){return new Track(source,sourceMs,offsetMs,value,cuts);}
+  Track withCuts(List<AudioCutTrack.Span> next){return new Track(source,sourceMs,offsetMs,gain,next,fadeInMs,fadeOutMs);}
+  Track withGain(int value){return new Track(source,sourceMs,offsetMs,value,cuts,fadeInMs,fadeOutMs);}
   /** The project edit can be clipped at render time without changing retained source/placement metadata. */
-  Track withOffset(long value){return new Track(source,sourceMs,value,gain,cuts);}
+  Track withOffset(long value){return new Track(source,sourceMs,value,gain,cuts,fadeInMs,fadeOutMs);}
+  Track withFades(int inMs,int outMs){return new Track(source,sourceMs,offsetMs,gain,cuts,inMs,outMs);}
   long endMs(){return offsetMs+AudioCutTrack.duration(cuts);}
   boolean audible(long totalMs){return gain>0&&offsetMs<totalMs;}
  }
@@ -53,8 +57,13 @@ final class ExtraAudioTracks {
   if(checked.isEmpty())return "";
   try{
    JSONArray rows=new JSONArray();
-   for(Track t:checked)rows.put(new JSONObject().put("source",t.source().toString()).put("sourceMs",t.sourceMs())
-     .put("offsetMs",t.offsetMs()).put("gain",t.gain()).put("cuts",AudioCutTrack.encode(t.cuts())));
+   for(Track t:checked){
+    JSONObject row=new JSONObject().put("source",t.source().toString()).put("sourceMs",t.sourceMs())
+     .put("offsetMs",t.offsetMs()).put("gain",t.gain()).put("cuts",AudioCutTrack.encode(t.cuts()));
+    if(t.fadeInMs()!=0)row.put("fadeInMs",t.fadeInMs());
+    if(t.fadeOutMs()!=0)row.put("fadeOutMs",t.fadeOutMs());
+    rows.put(row);
+   }
    String encoded=new JSONObject().put("v",VERSION).put("tracks",rows).toString();
    if(encoded.length()>MAX_JSON)throw invalid();
    return encoded;
@@ -70,7 +79,7 @@ final class ExtraAudioTracks {
    for(int i=0;i<rows.length();i++){
     JSONObject row=rows.getJSONObject(i);
     out.add(new Track(Uri.parse(row.getString("source")),row.getLong("sourceMs"),row.getLong("offsetMs"),
-      row.getInt("gain"),AudioCutTrack.decode(row.getString("cuts"))));
+      row.getInt("gain"),AudioCutTrack.decode(row.getString("cuts")),row.optInt("fadeInMs",0),row.optInt("fadeOutMs",0)));
    }
    return List.copyOf(out);
   }catch(JSONException bad){throw invalid();}
@@ -149,8 +158,9 @@ final class ExtraAudioTracks {
  }
  private static EditedMediaItemSequence sequence(Input lane,long totalMs,int gain,Uri gap,AtomicLong seek){
   Track track=lane.track();
+  var settings=new StudioAudio.Settings(track.fadeInMs(),track.fadeOutMs(),null);
   return AudioCutComposition.music(track.source(),lane.audio().lengthUs(),totalMs,track.offsetMs(),gain,
-   StudioAudio.Settings.DEFAULT,track.cuts(),gap,seek);
+   settings,track.cuts(),gap,seek);
  }
  private static void checkProject(long totalMs){
   if(totalMs<=0||totalMs>MontagePolicy.MAX_MS)throw invalid();

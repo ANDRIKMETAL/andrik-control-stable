@@ -358,11 +358,12 @@ final class Film {
   }catch(Exception e){finish("Экспорт недоступен для этого видео.");}
  }
  record Clip(Uri uri,long startMs,long endMs,int turn,int color,boolean mute,int gain,int rate,List<ReframePolicy.Key> reframes,
-             int videoFx,int fxIntensity,MontageTransitions.Settings incoming){
+             int videoFx,int fxIntensity,MontageTransitions.Settings incoming,MontageEdgeMotion.Settings edgeMotion){
   Clip(Uri uri,long startMs,long endMs,int turn,int color,boolean mute,int gain,int rate,List<ReframePolicy.Key> reframes){
-   this(uri,startMs,endMs,turn,color,mute,gain,rate,reframes,0,2,null);
+   this(uri,startMs,endMs,turn,color,mute,gain,rate,reframes,0,2,null,MontageEdgeMotion.Settings.NONE);
   }
   Clip{
+   if(edgeMotion==null)edgeMotion=MontageEdgeMotion.Settings.NONE;
    videoFx=MontageVideoFxPolicy.safeMode(videoFx);
    fxIntensity=MontageVideoFxPolicy.safeIntensity(fxIntensity);
   }
@@ -438,7 +439,7 @@ final class Film {
      Clip c=clips.get(0);Meta m=metas.get(0);
      if(!FastTrimPolicy.plain(aspect==MontagePolicy.FIT_SOURCE,plan.width()==m.w&&plan.height()==m.h,
       c.rate(),c.turn(),c.color(),c.mute(),c.gain(),originalGain,
-      hasMusic||c.videoFx()!=0||!tracks.isEmpty()||effect!=null||brand.enabled()||visualizer.rendering()||!captions.isEmpty()||!c.reframes().isEmpty(),videoBps!=0||targetFps!=0))
+      hasMusic||c.videoFx()!=0||c.edgeMotion().active()||!tracks.isEmpty()||effect!=null||brand.enabled()||visualizer.rendering()||!captions.isEmpty()||!c.reframes().isEmpty(),videoBps!=0||targetFps!=0))
       throw new IOException("Без перекодирования можно только обрезать один MP4 без смены формата, качества, звука, титров и эффектов. Иначе выбери обычный экспорт.");
      try{fastCut=FastTrim.inspect(ui,c.uri(),m,c.startMs(),c.endMs());}
      catch(IOException|IllegalArgumentException ex){throw ex;}

@@ -68,6 +68,37 @@ final class MontageEffectDialogs {
     if(index>=0&&index<list.size())result.accept(list.get(index),Math.max(1,power.getSelectedItemPosition()+1),applyAll.isChecked());
    }).show();
  }
+ interface EdgeApply {void accept(MontageEdgeMotion.Settings motion,boolean all);}
+ static void edge(Home home,MontageEdgeMotion.Settings initial,EdgeApply result){
+  var scroll=new ScrollView(home);var box=panel(home,scroll);
+  MontageUi.label(box,"Вход и выход настраиваются отдельно. Анимации не сдвигают клип или звук. На коротком клипе эффекты сокращаются.",14,MontageUi.SUB);
+  String[] styles=MontageEdgeMotion.labels();
+  Spinner in=choice(home,box,"Вход клипа",styles),inTime=choice(home,box,"Длительность входа",TIME_LABELS);
+  Spinner out=choice(home,box,"Выход клипа",styles),outTime=choice(home,box,"Длительность выхода",TIME_LABELS);
+  in.setSelection(initial.inStyle());out.setSelection(initial.outStyle());
+  inTime.setSelection(closestTime(initial.inMs()));outTime.setSelection(closestTime(initial.outMs()));
+  connectTime(in,inTime);connectTime(out,outTime);
+  var all=new CheckBox(home);all.setText("Применить к незакреплённым клипам");
+  all.setTextColor(MontageUi.INK);all.setMinHeight(MontageUi.dp(home,48));box.addView(all);
+  new AlertDialog.Builder(home).setTitle("Появление и уход клипа").setView(scroll).setNegativeButton("Отмена",null)
+   .setPositiveButton("Применить",(dialog,which)->{
+    int a=Math.max(0,in.getSelectedItemPosition()),b=Math.max(0,out.getSelectedItemPosition());
+    result.accept(new MontageEdgeMotion.Settings(a,a==0?0:TIMES[Math.max(0,inTime.getSelectedItemPosition())],
+     b,b==0?0:TIMES[Math.max(0,outTime.getSelectedItemPosition())]),all.isChecked());
+   }).show();
+ }
+ private static int closestTime(int ms){
+  int value=ms<=0?360:ms,best=0;
+  for(int n=1;n<TIMES.length;n++)if(Math.abs(TIMES[n]-value)<Math.abs(TIMES[best]-value))best=n;
+  return best;
+ }
+ private static void connectTime(Spinner mode,Spinner time){
+  time.setEnabled(mode.getSelectedItemPosition()>0);
+  mode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+   @Override public void onItemSelected(AdapterView<?> view,View child,int selected,long id){time.setEnabled(selected>0);}
+   @Override public void onNothingSelected(AdapterView<?> view){time.setEnabled(false);}
+  });
+ }
  static void transition(Home home,String title,MontageTransitions.Settings initial,boolean inherit,Consumer<MontageTransitions.Settings> result){
   var scroll=new ScrollView(home);var box=panel(home,scroll);
   MontageUi.label(box,"Переход работает до и после склейки, не сдвигая музыку и клипы. На коротких клипах время подстраивается.",14,MontageUi.SUB);

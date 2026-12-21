@@ -225,7 +225,7 @@ final class ProjectPreview {
     sequences.add(new EditedMediaItemSequence.Builder(List.of(sound)).setIsLooping(plan.loopMusic()).build());
    }
    if(effect!=null)sequences.add(StudioAudio.effect(effect,levels.effectGain(),
-    previewGap(app,gaps,effect.cue().offsetMs(),effect.audio())));
+    previewGap(app,gaps,effect.cue().offsetMs(),effect.audio()),audioSeekMs));
    ExtraAudioTracks.appendPreview(app,sequences,gaps,extra,plan.durationMs(),scaled.gains(),audioSeekMs);
    Effects visual=MontageDecor.withTransitions(BrandOverlay.append(app,StudioVisualizer.withEffects(ReframeEffect.withTitles(clips,titles),visualizer,plan.durationMs()),brand,plan.durationMs()),clips,projectTransition);
    return new CompositionInfo(new Composition.Builder(sequences).setEffects(visual).build(),ProjectPreviewPolicy.cuts(durations),

@@ -36,9 +36,31 @@ dependencies {
  if (withLocalModel) implementation 'com.google.ai.edge.litertlm:litertlm-android:0.18.1'
  implementation 'androidx.media3:media3-transformer:1.6.1'
  implementation 'androidx.media3:media3-effect:1.6.1'
+ implementation 'com.google.ai.edge.litert:litert:1.4.2' // Standalone CPU interpreter for bundled YAMNet.
  implementation 'com.rmtheis:tess-two:9.1.0'
 }
 
 // Opt-in Android view tests; release dependencies and Media3 are unchanged.
 if (providers.gradleProperty('eyeRobolectric').orElse('false').get() == 'true')
  apply from: 'tests/robolectric.gradle'
+
+// Model bytes are provisioned by build.sh (or explicitly via fetch-yamnet.sh).
+// Gradle does not fetch models itself, preserving reproducibility/offline builds.
+tasks.register('verifyBundledYamnet') {
+ doLast {
+  def model = file('assets/yamnet.tflite')
+  def license = file('assets/licenses/YAMNet-Apache-2.0.txt')
+  def notice = file('assets/licenses/YAMNet-NOTICE.txt')
+  if (!model.isFile() || !license.isFile() || !notice.isFile())
+   throw new GradleException('Run bash fetch-yamnet.sh before building: YAMNet asset or license missing.')
+  def digest = java.security.MessageDigest.getInstance('SHA-256')
+  model.withInputStream { stream ->
+   byte[] buffer = new byte[32768]
+   int count
+   while ((count = stream.read(buffer)) != -1) digest.update(buffer, 0, count)
+  }
+  if (digest.digest().encodeHex().toString() != '4d8b4a53282dc83ef04e3e7dbc4fbc98082e34e44ed798e16c3a0cdd4c584faf')
+   throw new GradleException('Invalid bundled YAMNet. Re-run bash fetch-yamnet.sh.')
+ }
+}
+tasks.named('preBuild').configure { dependsOn tasks.named('verifyBundledYamnet') }

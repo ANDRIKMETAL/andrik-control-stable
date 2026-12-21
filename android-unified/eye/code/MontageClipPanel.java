@@ -18,6 +18,7 @@ final class MontageClipPanel extends LinearLayout {
   rate.setSelection(ClipRatePolicy.index(s.rate));p.watch(rate,i->p.changeRate(s,rate,i));
   MontageUi.add(this,"Кадр и зум"+(s.reframes.isEmpty()?"":" · "+s.reframes.size()),false,()->p.showReframe(s));
   MontageUi.add(this,"Видеоэффекты · "+MontageVideoFxPolicy.name(s.videoFx),false,()->p.showVideoEffects(s));
+  MontageUi.add(this,"Появление и уход"+(s.edgeMotion.active()?" · настроено":""),false,()->p.showClipMotion(s));
   MontageUi.label(this,"Цветокоррекция",16,MontageUi.INK).setAccessibilityHeading(true);
   MontageUi.add(this,"Клип: "+p.clipLook(s),false,()->p.gradeClip(s));
   MontageUi.add(this,"Цвет всех сцен",false,p::gradeScenes);

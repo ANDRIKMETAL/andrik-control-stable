@@ -14,11 +14,13 @@ import java.util.concurrent.atomic.AtomicLong;
 
 @UnstableApi
 final class StudioAudio {
- record Cue(Uri uri,long startMs,long endMs,long offsetMs,int gain){
+ record Cue(Uri uri,long startMs,long endMs,long offsetMs,int gain,int fadeInMs,int fadeOutMs){
+  Cue(Uri uri,long startMs,long endMs,long offsetMs,int gain){this(uri,startMs,endMs,offsetMs,gain,0,0);}
   Cue{
    if(uri==null||!"content".equals(uri.getScheme())||startMs<0||endMs-startMs<StudioAudioPolicy.MIN_EFFECT_MS
      ||offsetMs<0||offsetMs>MontagePolicy.MAX_MS)throw new IllegalArgumentException("Проверь настройки звукового эффекта.");
    gain=TimelineMixPolicy.percent(gain);
+   fadeInMs=StudioAudioPolicy.fadeMs(fadeInMs);fadeOutMs=StudioAudioPolicy.fadeMs(fadeOutMs);
   }
  }
  record Settings(int fadeInMs,int fadeOutMs,Cue effect){
@@ -54,10 +56,16 @@ final class StudioAudio {
   return builder.build();
  }
  static EditedMediaItemSequence effect(EffectInput input,int gain,Uri silence){
+  return effect(input,gain,silence,null);
+ }
+ static EditedMediaItemSequence effect(EffectInput input,int gain,Uri silence,AtomicLong clock){
   Cue cue=input.cue();
   var builder=new EditedMediaItemSequence.Builder();
   leading(builder,cue.offsetMs(),silence);
-  builder.addItem(item(cue.uri(),input.audio().lengthUs(),cue.startMs(),input.endMs(),MontageGain.processors(gain)));
+  long renderedUs=(input.endMs()-cue.startMs())*1000;
+  List<AudioProcessor> audio=cue.fadeInMs()>0||cue.fadeOutMs()>0
+   ?List.of(new StudioFade(0,renderedUs,cue.fadeInMs(),cue.fadeOutMs(),gain,cue.offsetMs(),clock)):MontageGain.processors(gain);
+  builder.addItem(item(cue.uri(),input.audio().lengthUs(),cue.startMs(),input.endMs(),audio));
   return builder.build();
  }
  private static void leading(EditedMediaItemSequence.Builder builder,long ms,Uri silence){
