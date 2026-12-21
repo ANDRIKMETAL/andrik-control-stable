@@ -34,13 +34,36 @@ public final class AudioMarkerPolicyTest {
   var many=new AudioMarkerPolicy.Detector(0,600_000);
   for(int i=0;i<400;i++){
    float z=i%4<2?.92f:0;
-   many.accept(i*500,z,z,z,0);
+   many.accept(i*500,z,z,z,0,0,z);
   }
   check(many.finish().size()==AudioMarkerPolicy.MAX_MARKS);
   for(var type:AudioMarkerPolicy.Type.values())
    check(many.finish().stream().filter(m->m.type()==type).count()==AudioMarkerPolicy.MAX_PER_TYPE);
+  growl();
   resample();
   System.out.println("AudioMarkerPolicyTest passed");
+ }
+ private static void growl(){
+  var rough=new AudioMarkerGrowl.Texture(.91f,.38f,.57f,.30f,.24f,.46f);
+  var weakHuman=new AudioMarkerGrowl.Labels(.15f,.01f,.03f);
+  var ambiguous=new AudioMarkerGrowl.Labels(.004f,.59f,.59f);
+  check(AudioMarkerGrowl.evidence(rough,weakHuman,.01f,.02f)>=.35f);
+  check(AudioMarkerGrowl.evidence(rough,ambiguous,.01f,.02f)>=.35f);
+  var canine=new AudioMarkerGrowl.Texture(.94f,.96f,.03f,.59f,.45f,.40f);
+  check(AudioMarkerGrowl.evidence(canine,new AudioMarkerGrowl.Labels(.002f,.67f,.67f),0,0)==0);
+  check(AudioMarkerGrowl.evidence(rough,weakHuman,.01f,.81f)==0);
+  check(AudioMarkerGrowl.evidence(rough,weakHuman,.83f,.01f)==0);
+  check(AudioMarkerGrowl.evidence(rough,new AudioMarkerGrowl.Labels(0,0,0),0,0)==0);
+  var d=new AudioMarkerPolicy.Detector(7500,12000);
+  d.accept(7500,.70f,.72f,.0f,.0f,0,.60f);
+  d.accept(8000,.69f,.70f,.0f,.0f,0,.45f);
+  check(d.finish().size()==3);
+  check(d.finish().get(2).type()==AudioMarkerPolicy.Type.GROWL&&d.finish().get(2).sourceMs()==7750);
+  float[] clean=new float[AudioMarkerResampler.WINDOW];
+  for(int i=0;i<clean.length;i++)clean[i]=(float)(.28*Math.sin(i*2*Math.PI*180/16000));
+  var worker=new AudioMarkerGrowl();
+  check(worker.assess(clean).periodicity()>.8f);
+  check(worker.score(clean,new AudioMarkerGrowl.Labels(.51f,.33f,.2f),0,0)==0);
  }
  private static void resample()throws Exception{
   long fromMs=52_330,fromNs=fromMs*1_000_000L;

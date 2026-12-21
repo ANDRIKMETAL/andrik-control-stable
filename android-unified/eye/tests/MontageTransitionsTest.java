@@ -5,7 +5,7 @@ import java.util.List;
 
 public final class MontageTransitionsTest {
  public static void main(String[] args){
-  check(MontageTransitions.labels().length==14);
+  check(MontageTransitions.labels().length==15);
   check(!MontageTransitions.plan(List.of(500L),s(1)).active());
   check(!MontageTransitions.plan(List.of(500L,1000L),List.of()).active());
   check(!MontageTransitions.plan(List.of(500L,1000L),new MontageTransitions.Settings(1,250,0)).active());
@@ -29,7 +29,7 @@ public final class MontageTransitionsTest {
   check(white.tint()&&!white.geometry()&&!white.curtain());
   near(white.at(750_000).tintAlpha(),.42f);
   check(!MontageTransitions.plan(List.of(110L,110L),s(1)).active());
-  for(int id=1;id<MontageTransitions.labels().length;id++){
+  for(int id=1;id<MontageTransitions.CROSSFADE;id++){
    var one=MontageTransitions.plan(List.of(1000L,1000L),s(id));
    check(one.active());
    for(long t=0;t<=2_000_000;t+=5500){

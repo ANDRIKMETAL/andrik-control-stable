@@ -24,6 +24,7 @@ import java.io.*;
 
 final class Film {
  final Home ui; Transformer tr; File file; boolean busy,test,ocrOk,audioExport; volatile boolean canceled; final Object publication = new Object(); boolean committed;
+ private CrossfadeRender crossfadeRender;
  Film(Home u){ui=u;}
  static class Meta{
   int w,h; long ms;boolean audio;String fps; int bitrate;
@@ -423,7 +424,9 @@ final class Film {
      if(track.audioTracks()!=1||!track.sample())throw new IOException("Выбери музыку с одной читаемой аудиодорожкой.");
      musicUs=track.lengthUs();
     }
-    TimelinePolicy.Plan basePlan=TimelinePolicy.plan(edits,aspect,quality,hasMusic,musicUs);
+    var schedule=MontageDecor.crossfade(clips,projectTransition);
+    MontageDecor.checkCrossfade(clips,schedule);
+    TimelinePolicy.Plan basePlan=schedule.adjust(TimelinePolicy.plan(edits,aspect,quality,hasMusic,musicUs),hasMusic,musicUs);
     StudioAudio.EffectInput effect=StudioAudio.inspect(ui,studioAudio.effect(),basePlan.durationMs());
     List<ExtraAudioTracks.Input> extra=ExtraAudioTracks.inspect(ui.getApplicationContext(),tracks,basePlan.durationMs());
     TimelinePolicy.Plan plan=effect==null&&extra.isEmpty()?basePlan:new TimelinePolicy.Plan(basePlan.durationMs(),basePlan.width(),basePlan.height(),
@@ -461,14 +464,26 @@ final class Film {
     if(hasMusic&&!cuts.isEmpty())AudioCutTrack.validate(cuts,sourceMusicUs/1000);
     else if(hasMusic&&(delay>0||studioAudio.fades()))TimelineDragPolicy.musicPieces(plan.durationMs(),delay,musicUs);
     Effects visuals=validatedCut==null?MontageDecor.withTransitions(BrandOverlay.append(ui.getApplicationContext(),
-     StudioVisualizer.withEffects(ReframeEffect.withTitles(clips,captions),visualizer,plan.durationMs()),brand,plan.durationMs()),clips,projectTransition):null;
+     StudioVisualizer.withEffects(ReframeEffect.withTitles(clips,captions,schedule),visualizer,plan.durationMs()),brand,plan.durationMs()),clips,projectTransition,schedule):null;
     ui.runOnUiThread(()->{
      if(canceled||requested!=ui.generation||!uiAlive()){finish("Монтаж остановлен");return;}
      if(!ui.powerReady()){finish("Экспорт отложен: проверь заряд и температуру телефона.");return;}
      TimelineExport job=new TimelineExport(plan,clips.size(),hasMusic,effect!=null||!extra.isEmpty(),dipToBlack&&clips.size()>1,videoBps,targetFps,validatedCut);
      if(validatedCut!=null)startFastTrim(clips.get(0),metas.get(0),job);
-     else startTimeline(clips,metas,music,aspect!=MontagePolicy.FIT_SOURCE&&crop,mix.soundtrack(),fillOriginalGaps,delay,sourceMusicUs,
-      studioAudio,effect,mix.effectGain(),visuals,job,cuts,extra,levels.gains());
+     else{
+      boolean fitCrop=aspect!=MontagePolicy.FIT_SOURCE&&crop;
+      Runnable render=()->startTimeline(clips,metas,music,fitCrop,mix.soundtrack(),fillOriginalGaps,delay,sourceMusicUs,
+       studioAudio,effect,mix.effectGain(),visuals,job,cuts,extra,levels.gains());
+      if(!schedule.active())render.run();
+      else{
+       ui.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+       crossfadeRender=new CrossfadeRender(ui,clips,metas,schedule,mix.soundtrack(),fitCrop,plan.width(),plan.height(),
+        ()->busy&&!canceled&&requested==ui.generation&&uiAlive()&&!tooHot(),
+        n->{String phase="Готовлю наплыв "+n+" / "+schedule.joins().size();ui.msg(phase);progress(phase);},
+        render,this::finish);
+       crossfadeRender.start();
+      }
+     }
     });
    }catch(IOException|IllegalArgumentException e){
     ui.runOnUiThread(()->finish(canceled?"Монтаж остановлен":e.getMessage()));
@@ -517,7 +532,8 @@ final class Film {
   try{
    ArrayList<EditedMediaItem> items=new ArrayList<>();
    long clipStartUs=0;
-   for(int i=0;i<clips.size();i++){
+   if(crossfadeRender!=null)items.addAll(crossfadeRender.items(false));
+   else for(int i=0;i<clips.size();i++){
     Clip c=clips.get(i);Meta m=metas.get(i);
     MediaItem.Builder source=new MediaItem.Builder().setUri(c.uri());
     if(project.dipToBlack()||c.startMs()!=0||c.endMs()!=m.ms){
@@ -832,6 +848,7 @@ final class Film {
  void stop(){
   synchronized(publication){if(!committed)canceled=true;}
   if(tr!=null){try{tr.cancel();}finally{finish("Экспорт остановлен");}}
+  else if(crossfadeRender!=null)finish("Экспорт остановлен");
  }
  void progress(String stage){if(uiAlive()&&ui.exportProgress!=null)ui.exportProgress.phase(stage);}
  void progressOnMain(String stage){
@@ -839,6 +856,7 @@ final class Film {
   ui.runOnUiThread(()->{if(file==job&&busy&&!canceled)progress(stage);});
  }
  void finish(String s){
+  if(crossfadeRender!=null){crossfadeRender.close();crossfadeRender=null;}
   if(ui.exportProgress!=null)ui.exportProgress.clear();
   if(test)android.util.Log.i("EyeSelfTest",s);test=false;tr=null;busy=false;audioExport=false;if(file!=null)file.delete();file=null;ui.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);ui.msg(s);
  }

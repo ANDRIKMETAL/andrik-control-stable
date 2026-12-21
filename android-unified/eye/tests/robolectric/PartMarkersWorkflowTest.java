@@ -27,7 +27,7 @@ public final class PartMarkersWorkflowTest {
  }
  @Test public void partSuggestionsRoundTripWithoutChangingClipsOrManualMarks()throws Exception{
   var draft=fixture();
-  var marks=List.of(new PartMarkerBank.Mark(0,2000,81),new PartMarkerBank.Mark(2,3400,63));
+  var marks=List.of(new PartMarkerBank.Mark(0,2000,81),new PartMarkerBank.Mark(2,3400,63),new PartMarkerBank.Mark(PartMarkerBank.GROWL,4600,57));
   draft.putString("partMarkers131",PartMarkerBank.encode(Map.of("content://fixture/music",marks)));
   draft.putString("audioMarks","1500");
   try(var controller=Robolectric.buildActivity(Home.class).setup()){
@@ -39,6 +39,7 @@ public final class PartMarkersWorkflowTest {
    Bundle result=home.montage.save();
    assertEquals(1,result.getInt("count"));assertEquals("6",result.getBundle("clip.0").getString("to"));
    assertEquals("1500",result.getString("audioMarks"));
+   assertEquals("Возможный гроул",PartMarkerBank.title(PartMarkerBank.GROWL));
    assertEquals(marks,PartMarkerBank.decode(result.getString("partMarkers131")).get("content://fixture/music"));
   }
  }

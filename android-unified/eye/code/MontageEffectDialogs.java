@@ -101,7 +101,7 @@ final class MontageEffectDialogs {
  }
  static void transition(Home home,String title,MontageTransitions.Settings initial,boolean inherit,Consumer<MontageTransitions.Settings> result){
   var scroll=new ScrollView(home);var box=panel(home,scroll);
-  MontageUi.label(box,"Переход работает до и после склейки, не сдвигая музыку и клипы. На коротких клипах время подстраивается.",14,MontageUi.SUB);
+  MontageUi.label(box,"Наплыв накладывает конец клипа на начало следующего и сокращает видео на длину перекрытия. Музыка и метки остаются на своих местах. На этой склейке наплыв заменяет анимации входа и выхода.",14,MontageUi.SUB);
   String[] styles=MontageTransitions.labels();
   if(inherit){
    String[] all=new String[styles.length+1];all[0]="Как в проекте";System.arraycopy(styles,0,all,1,styles.length);styles=all;
@@ -118,7 +118,7 @@ final class MontageEffectDialogs {
   power.setSelection(nearest);
   mode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
    @Override public void onItemSelected(AdapterView<?> view,View child,int selected,long id){
-    boolean edit=selected>(inherit?1:0);duration.setEnabled(edit);power.setEnabled(edit);
+    boolean edit=selected>(inherit?1:0);duration.setEnabled(edit);power.setEnabled(edit&&selected-(inherit?1:0)!=MontageTransitions.CROSSFADE);
    }
    @Override public void onNothingSelected(AdapterView<?> view){}
   });

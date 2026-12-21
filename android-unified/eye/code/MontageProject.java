@@ -302,7 +302,8 @@ final class MontageProject extends LinearLayout {
   long total=projectLength(),at=0;
   List<AudioCutLane.Span> videoRows=new ArrayList<>(),textRows=new ArrayList<>(),effectsRows=new ArrayList<>();
   List<List<AudioCutLane.Span>> audioRows=new ArrayList<>();
-  for(long length:clipLengths()){
+  var schedule=crossfadeClock();
+  for(long length:schedule.visible()){
    int index=videoRows.size();
    videoRows.add(new AudioCutLane.Span(at,at+length,"Клип "+(index+1)));
    if(index<clips.size()){
@@ -311,6 +312,7 @@ final class MontageProject extends LinearLayout {
    }
    at+=length;
   }
+  for(var join:schedule.joins())effectsRows.add(new AudioCutLane.Span(join.startMs(),join.endMs(),"Наплыв"));
   for(int track=0;track<=extraTracks.size();track++){
    List<AudioCutLane.Span> row=new ArrayList<>();
    List<AudioCutTrack.Span> pieces=trackPieces(track);
@@ -464,7 +466,9 @@ final class MontageProject extends LinearLayout {
  }
  private void splitVideoAtPart(AudioCutLane.PartMarker marker){
   if(!studioIdle()||!placedParts().contains(marker))return;
-  var pos=AccentPolicy.locate(clipLengths(),marker.projectMs());
+  var clock=crossfadeClock();
+  if(clock.inOverlap(marker.projectMs())){message("Метка внутри наплыва. Выбери точку до или после перекрытия.");return;}
+  var pos=AccentPolicy.locate(clock.visible(),marker.projectMs());
   if(pos==null||pos.clip()<0||pos.clip()>=clips.size())return;
   var clip=clips.get(pos.clip());
   try{
@@ -627,9 +631,9 @@ final class MontageProject extends LinearLayout {
       index>=clips.size()||clips.get(index)!=clip||clip.rate!=100)return;
     if(meta==null||meta.audioTracks()!=1||!meta.sample()){message("В клипе не найдена одна читаемая аудиодорожка.");return;}
     try{
-     var lengths=clipLengths();
-     if(lengths.size()!=clips.size())throw new IllegalArgumentException();
-     long at=0;for(int n=0;n<index;n++)at+=lengths.get(n);
+     var schedule=crossfadeClock();
+     if(schedule.starts().size()!=clips.size())throw new IllegalArgumentException();
+     long at=schedule.starts().get(index);
      long end=Math.min(clip.end(),meta.lengthUs()/1000);
      var cut=new AudioCutTrack.Span(clip.begin(),end);
      AudioCutTrack.validate(List.of(cut),meta.lengthUs()/1000);
@@ -717,12 +721,16 @@ final class MontageProject extends LinearLayout {
   }
   var targets=List.copyOf(clips);
   var names=new ArrayList<String>();names.add("По умолчанию для проекта · "+transitionName(defaultTransition));
-  var lengths=clipLengths();
-  long tick=0;
+  var lengths=crossfadeClock().starts();
   for(int n=1;n<targets.size();n++){
-   if(n-1<lengths.size())tick+=lengths.get(n-1);
+   long tick=n<lengths.size()?lengths.get(n):0;
    MontageTransitions.Settings custom=targets.get(n).incoming;
-   names.add(n+" → "+(n+1)+" · "+MontagePolicy.clock(tick)+" · "+(custom==null?"как в проекте":transitionName(custom)));
+   final int edge=n-1;
+   var clock=crossfadeClock();
+   var effective=custom==null?defaultTransition:custom;
+   String overlap=effective.style()!=MontageTransitions.CROSSFADE?"":clock.joins().stream().filter(j->j.outgoing()==edge)
+    .map(j->" · "+MontagePolicy.seconds(j.durationMs())+" с").findFirst().orElse(" · клипы короткие");
+   names.add(n+" → "+(n+1)+" · "+MontagePolicy.clock(tick)+" · "+(custom==null?"как в проекте":transitionName(custom))+overlap);
   }
   boolean custom=targets.stream().skip(1).anyMatch(s->s.incoming!=null);
   if(custom)names.add("Сбросить отдельные переходы");
@@ -742,6 +750,18 @@ final class MontageProject extends LinearLayout {
   MontageEffectDialogs.transition(home,title,perJoin?incoming.incoming:defaultTransition,perJoin,setting->{
    if(!studioIdle()||!java.util.Objects.equals(project,importProjectId())||perJoin&&clips.indexOf(incoming)!=index)return;
    if(java.util.Objects.equals(setting,perJoin?incoming.incoming:defaultTransition))return;
+   if(setting!=null&&setting.style()==MontageTransitions.CROSSFADE&&clips.size()>1){
+    var lengths=clipLengths();
+    if(lengths.size()!=clips.size()){message("Проверь границы клипов перед добавлением наплыва.");return;}
+    boolean any=false;
+    for(int n=1;n<clips.size();n++){
+     if(perJoin?n!=index:clips.get(n).incoming!=null)continue;
+     if(Math.min(lengths.get(n-1),lengths.get(n))<MontagePolicy.MIN_MS+2L*CrossfadeTimeline.MIN_MS)continue;
+     any=true;
+     if(clips.get(n-1).rate!=100||clips.get(n).rate!=100){message("Для наплыва выбери скорость 1× у обоих клипов.");return;}
+    }
+    if(!any&&perJoin){message("Для наплыва нужны два клипа не короче 0,67 с.");return;}
+   }
    checkpoint();releasePreview();
    if(perJoin)incoming.incoming=setting;else defaultTransition=setting;
    refresh();persist();
@@ -780,7 +800,7 @@ final class MontageProject extends LinearLayout {
   if(clipLengths().size()!=clips.size()){message("Проверь границы клипов перед импортом.");return;}
   releasePreview();
   int ticket=++fileRequest;
-  long remaining=MontagePolicy.MAX_MS-projectLength();
+  long remaining=MontagePolicy.MAX_MS-rawProjectLength();
   importing=true;refresh();message("Копирую MP4 в проект…");
   new Thread(()->{
    QuickMp4Import.Copy copy=null;String error=null;
@@ -796,7 +816,7 @@ final class MontageProject extends LinearLayout {
     }
     importing=false;refresh();
     if(ready==null){message(problem);return;}
-    if(full()||projectLength()+ready.meta().ms>MontagePolicy.MAX_MS){ready.file().delete();message("Проект достиг лимита клипов или длительности.");return;}
+    if(full()||rawProjectLength()+ready.meta().ms>MontagePolicy.MAX_MS){ready.file().delete();message("Проект достиг лимита клипов или длительности.");return;}
     Film.Meta meta=ready.meta();
     checkpoint();clips.add(new Segment(ready.uri(),meta.ms,meta.w,meta.h,meta.audio));
     select(clips.size()-1);message("MP4 добавлен в монтаж. Исходник не изменён.");persist();
@@ -852,17 +872,19 @@ final class MontageProject extends LinearLayout {
   },"andrik-montage-file").start();
  }
  void refresh(){
-  long total=0;boolean valid=!clips.isEmpty();
+  long raw=0;boolean valid=!clips.isEmpty();
   int missing=0;for(Segment s:clips)if(!available(s))missing++;
   boolean missingMusic=music!=null&&!available(music)||extraTracks.stream().anyMatch(track->!available(track.source()));
-  for(Segment seg:clips){try{total+=seg.timelineLength();}catch(IllegalArgumentException ex){valid=false;}}
+  for(Segment seg:clips){try{raw+=seg.timelineLength();}catch(IllegalArgumentException ex){valid=false;}}
+  var clock=crossfadeClock();long total=valid?clock.totalMs():raw;
   time.setText(clips.isEmpty()?"Добавь клип для экспорта":clips.size()+" / "+CAP+" · "+durationText(total)+(valid?"":" · проверь границы"));
+  if(clock.active())time.append(" · с наплывами");
   if(missing>0)time.append(" · недоступно: "+missing);
   if(missingMusic)time.append(" · музыка недоступна");
   refreshExportTuning(valid?total:0);
   int custom=0;for(int n=1;n<clips.size();n++)if(clips.get(n).incoming!=null)custom++;
   transition.setText("Переходы · "+transitionName(defaultTransition)+(custom==0?"":" · свои: "+custom));
-  export.setEnabled(valid&&missing==0&&!missingMusic&&!importing&&total<=600_000);
+  export.setEnabled(valid&&missing==0&&!missingMusic&&!importing&&raw<=600_000);
   previewProject.setEnabled(export.isEnabled());previewProject.setAlpha(previewProject.isEnabled()?1f:.55f);
   titlesPanel.show(titles,valid?total:0,importing||home.film.busy,music!=null);
   mediaPanel.selection(selected,clips.size(),importing||home.film.busy);
@@ -882,7 +904,7 @@ final class MontageProject extends LinearLayout {
   refreshAccents(valid?total:0);
   refreshMixLevels();
   refreshShift(valid?total:0);
-  if(total>600_000)time.append(" · максимум 10 мин");
+  if(raw>600_000)time.append(" · максимум 10 мин");
   undo.setEnabled(!undoStack.isEmpty()&&!importing);undo.setAlpha(undo.isEnabled()?1f:.55f);
   redo.setEnabled(!redoStack.isEmpty()&&!importing);redo.setAlpha(redo.isEnabled()?1f:.55f);
   projects.setEnabled(library!=null&&!importing);projects.setAlpha(projects.isEnabled()?1f:.55f);
@@ -890,7 +912,7 @@ final class MontageProject extends LinearLayout {
   long position=0;boolean known=true;
   for(int index=0;index<clips.size();index++){
    int i=index;Segment seg=clips.get(i);long len=0;try{len=seg.timelineLength();}catch(IllegalArgumentException ignored){}
-   String when=known?MontagePolicy.clock(position):"—";
+   String when=known?MontagePolicy.clock(index<clock.starts().size()?clock.starts().get(index):position):"—";
    if(len==0)known=false;else position+=len;
    boolean present=available(seg);
    Button card=MontageUi.button(home,(seg.sceneName.isEmpty()?"Клип "+(i+1):seg.sceneName)+" · "+when+"\n"+(!present?"Файл недоступен":len==0?"Проверь время":durationText(len)+(seg.rate==100?"":" · "+ClipRatePolicy.labels()[ClipRatePolicy.index(seg.rate)])),i==selected,
@@ -1000,12 +1022,16 @@ final class MontageProject extends LinearLayout {
  void changeRate(Segment seg,Spinner rate,int index){
   if(restoring||importing||home.film.busy||!validSelection()||clips.get(selected)!=seg)return;
   int value=ClipRatePolicy.at(index);if(value==seg.rate)return;
+  var clock=crossfadeClock();
+  if(value!=100&&clock.tails().size()==clips.size()&&(clock.head(selected)>0||clock.tail(selected)>0)){
+   rate.setSelection(ClipRatePolicy.index(seg.rate));message("Сначала отключи наплыв у этого клипа, затем меняй скорость.");return;
+  }
   long length;
   try{length=seg.end()-seg.begin();}catch(IllegalArgumentException ex){length=-1;}
   if(!ClipRatePolicy.valid(length,value)){
    rate.setSelection(ClipRatePolicy.index(seg.rate));message("Сначала обрежь клип. Длительность после смены скорости должна быть от 0,35 с до 10 минут.");return;
   }
-  long next=projectLength()-seg.timelineLength()+ClipRatePolicy.duration(length,value);
+  long next=rawProjectLength()-seg.timelineLength()+ClipRatePolicy.duration(length,value);
   if(next>MontagePolicy.MAX_MS){
    rate.setSelection(ClipRatePolicy.index(seg.rate));message("С этой скоростью проект выйдет за 10 минут. Сначала сократи клипы.");return;
   }
@@ -1034,7 +1060,14 @@ final class MontageProject extends LinearLayout {
   catch(IllegalArgumentException ex){return List.of();}
   return lengths;
  }
- private long projectLength(){long length=0;for(long clip:clipLengths())length+=clip;return length;}
+ private CrossfadeTimeline.Plan crossfadeClock(){
+  var lengths=clipLengths();
+  ArrayList<MontageTransitions.Settings> joins=new ArrayList<>();
+  for(int n=1;n<lengths.size();n++)joins.add(clips.get(n).incoming==null?defaultTransition:clips.get(n).incoming);
+  return CrossfadeTimeline.plan(lengths,joins);
+ }
+ private long rawProjectLength(){long length=0;for(long clip:clipLengths())length+=clip;return length;}
+ private long projectLength(){return crossfadeClock().totalMs();}
  private void refreshBeatGrid(long total,boolean track,boolean busy){
   beatScan.setVisibility(track?VISIBLE:GONE);
   beatScan.setText("Beat Sync · Оценить BPM");
@@ -1059,7 +1092,7 @@ final class MontageProject extends LinearLayout {
   if(beatGrid==null||!previewReady||!validSelection()||playable!=clips.get(selected)||home.film.busy||importing){
    message("Открой предпросмотр клипа и поставь указатель рядом с ударом.");return;
   }
-  List<Long> lengths=clipLengths();
+  List<Long> lengths=crossfadeClock().visible();
   if(lengths.size()!=clips.size())return;
   Segment seg=clips.get(selected);
   long clipStart=0;for(int i=0;i<selected;i++)clipStart+=lengths.get(i);
@@ -1174,7 +1207,7 @@ final class MontageProject extends LinearLayout {
  }
  private void jumpAccent(long time){
   if(importing||!accents.contains(time))return;
-  AccentPolicy.Position pos=AccentPolicy.locate(clipLengths(),time);
+  AccentPolicy.Position pos=AccentPolicy.locate(crossfadeClock().visible(),time);
   if(pos==null||!available(clips.get(pos.clip()))){message("Кадр по этой метке сейчас недоступен.");return;}
   selectedAccent=time;wavePoint=time;
   select(pos.clip());Segment target=clips.get(pos.clip());
@@ -1182,7 +1215,7 @@ final class MontageProject extends LinearLayout {
   preview(target);
  }
  private void addAccent(){
-  List<Long> lengths=clipLengths();
+  List<Long> lengths=crossfadeClock().visible();
   if(music==null||accentCancel!=null||importing||!validSelection()||lengths.size()!=clips.size())return;
   if(!previewReady){message("Открой предпросмотр и поставь указатель на нужный кадр.");return;}
   if(accents.size()>=AccentPolicy.CAP){message("Максимум 64 метки. Убери одну, чтобы добавить другую.");return;}

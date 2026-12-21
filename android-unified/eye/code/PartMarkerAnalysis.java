@@ -26,6 +26,7 @@ final class PartMarkerAnalysis {
   int[] last={-1};
   long done=0;int windows=0;boolean partial=false;
   ArrayList<PartMarkerBank.Mark> out=new ArrayList<>();
+  AudioMarkerGrowl growl=new AudioMarkerGrowl();
   try(var model=YamnetClassifier.open(app)){
    for(var region:ranges){
     if(region.to()-region.from()<MIN_WINDOW_MS){done+=region.to()-region.from();continue;}
@@ -39,7 +40,8 @@ final class PartMarkerAnalysis {
      var state=AudioMarkerPcm.scan(app,source,pos,end,stop,(at,window)->{
       if(stop.getAsBoolean())return false;
       var score=model.classify(window);
-      detector.accept(at,score.drums(),score.guitar(),score.vocals(),score.speech());
+      float rough=growl.score(window,score.roughVoice(),score.vocals(),score.speech());
+      detector.accept(at,score.drums(),score.guitar(),score.vocals(),score.speech(),0,rough);
       int pct=(int)Math.min(99,100L*(prior+Math.max(0,at-region.from()))/total);
       if(pct/5>last[0]){last[0]=pct/5;progress.accept(pct);}
       return !stop.getAsBoolean();
@@ -55,6 +57,7 @@ final class PartMarkerAnalysis {
       case DRUMS -> PartMarkerBank.DRUMS;
       case GUITAR -> PartMarkerBank.GUITAR;
       case VOCALS -> PartMarkerBank.VOCALS;
+      case GROWL -> PartMarkerBank.GROWL;
      };
      out.add(new PartMarkerBank.Mark(kind,mark.sourceMs(),mark.confidence()));
     }

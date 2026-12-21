@@ -55,7 +55,10 @@ public final class MontageEffectsProjectTest {
   }
   for(int style=1;style<MontageTransitions.labels().length;style++){
    var selected=new MontageTransitions.Settings(style,550,65);
-   assertFalse("Transition "+style,MontageDecor.withTransitions(Effects.EMPTY,clips,selected).videoEffects.isEmpty());
+   if(style==MontageTransitions.CROSSFADE){
+    assertTrue(MontageDecor.crossfade(clips,selected).active());
+    assertTrue(MontageDecor.withTransitions(Effects.EMPTY,clips,selected).videoEffects.isEmpty());
+   }else assertFalse("Transition "+style,MontageDecor.withTransitions(Effects.EMPTY,clips,selected).videoEffects.isEmpty());
    assertSame(Effects.EMPTY,MontageDecor.withTransitions(Effects.EMPTY,List.of(clips.get(0)),selected));
   }
  }

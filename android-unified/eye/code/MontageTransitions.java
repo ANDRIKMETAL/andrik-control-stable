@@ -9,13 +9,13 @@ import java.util.List;
 final class MontageTransitions {
  static final int CUT=0,DIP_BLACK=1,DIP_LIGHT=2,DIP_TEAL=3,
   PUSH_LEFT=4,PUSH_RIGHT=5,PUSH_UP=6,PUSH_DOWN=7,
-  ZOOM_IN=8,ZOOM_OUT=9,CURTAIN_LEFT=10,CURTAIN_DOWN=11,SQUEEZE=12,TURN=13;
+  ZOOM_IN=8,ZOOM_OUT=9,CURTAIN_LEFT=10,CURTAIN_DOWN=11,SQUEEZE=12,TURN=13,CROSSFADE=14;
  static final int MIN_DURATION_MS=160,MAX_DURATION_MS=1200;
  private static final long MAX_PROJECT_MS=600_000;
  private static final long MIN_HALF_US=65_000;
  private static final String[] NAMES={"Склейка","Уход в чёрный","Мягкий светлый перелив","Тёмно-бирюзовый перелив",
   "Сдвиг влево","Сдвиг вправо","Сдвиг вверх","Сдвиг вниз",
-  "Наезд","Отъезд","Шторка сбоку","Шторка сверху","Сжатие по горизонтали","Поворот"};
+  "Наезд","Отъезд","Шторка сбоку","Шторка сверху","Сжатие по горизонтали","Поворот","Наплыв (кроссфейд)"};
  record Settings(int style,int durationMs,int strength){
   static final Settings DEFAULT=new Settings(CUT,400,75);
   Settings{
@@ -81,7 +81,7 @@ final class MontageTransitions {
    long left=durationsMs.get(i),right=durationsMs.get(i+1);cutMs+=left;
    Settings s=joins.get(i);
    if(s==null)throw malformed();
-   if(!s.enabled())continue;
+   if(!s.enabled()||s.style()==CROSSFADE)continue;
    long neighbour=Math.min(left,right);
    // No repeated bright pulses on fast cuts; white opacity is also limited below.
    if(s.style()==DIP_LIGHT&&neighbour<750)continue;

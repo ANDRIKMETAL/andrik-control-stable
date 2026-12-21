@@ -11,11 +11,11 @@ import java.util.Map;
 
 /** Suggestions are source-time references, never changes to edit decisions. */
 final class PartMarkerBank {
- static final int DRUMS=0,GUITAR=1,VOCALS=2, CAP=72;
+ static final int DRUMS=0,GUITAR=1,VOCALS=2,GROWL=3, CAP=96;
  static final long SOURCE_LIMIT_MS=24L*60*60*1000;
  record Mark(int kind,long sourceMs,int confidence){
   Mark{
-   if(kind<DRUMS||kind>VOCALS||sourceMs<0||sourceMs>=SOURCE_LIMIT_MS||confidence<0||confidence>100)throw bad();
+   if(kind<DRUMS||kind>GROWL||sourceMs<0||sourceMs>=SOURCE_LIMIT_MS||confidence<0||confidence>100)throw bad();
   }
  }
  record Placed(long projectMs,int kind,int key){}
@@ -26,20 +26,21 @@ final class PartMarkerBank {
   .thenComparing(Comparator.comparingInt(Mark::confidence).reversed());
  private static final int VERSION=1,MAX_URI=2048,MAX_TRACKS=3,MAX_TEXT=22_000;
  private PartMarkerBank(){}
- static String title(int kind){return switch(kind){case DRUMS->"Барабаны";case GUITAR->"Гитара";case VOCALS->"Вокал";default->"";};}
+ static String title(int kind){return switch(kind){case DRUMS->"Барабаны";case GUITAR->"Гитара";case VOCALS->"Вокал";case GROWL->"Возможный гроул";default->"";};}
  static String cue(int kind){return switch(kind){
   case DRUMS->"Смени план на акценте или покажи барабанщика.";
   case GUITAR->"Попробуй перейти на руки гитариста или на общий план группы.";
   case VOCALS->"Попробуй перейти на крупный план Лиры в начале фразы.";
+  case GROWL->"Если слышен гроул, попробуй крупный план Лиры или резкую смену ракурса.";
   default->"Выбери план, который подходит музыке.";
  };}
  static List<Mark> normalize(List<Mark> source){
   if(source==null||source.size()>400||source.stream().anyMatch(x->x==null))throw bad();
   var sorted=new ArrayList<>(source);sorted.sort(ORDER);
-  int[] count=new int[3];long[] previous={-1000,-1000,-1000};
+  int[] count=new int[4];long[] previous={-1000,-1000,-1000,-1000};
   var out=new ArrayList<Mark>();
   for(var mark:sorted){
-   if(mark.sourceMs()-previous[mark.kind()]<450||count[mark.kind()]>=CAP/3)continue;
+   if(mark.sourceMs()-previous[mark.kind()]<450||count[mark.kind()]>=CAP/4)continue;
    previous[mark.kind()]=mark.sourceMs();count[mark.kind()]++;out.add(mark);
   }
   return List.copyOf(out);

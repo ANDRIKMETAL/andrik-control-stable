@@ -27,7 +27,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** Revision snapshot. Preview never writes a video file, shares media or changes a draft. */
+/** Revision snapshot. Temporary transitions stay in the app cache and never change a draft. */
 @UnstableApi
 final class ProjectPreview {
  private final Home home;
@@ -62,6 +62,7 @@ final class ProjectPreview {
  private AlertDialog dialog;
  private LyricTiming lyrics;
  private CompositionPlayer player;
+ private CrossfadeRender crossfadeRender;
  private Button comparison;
  private long comparisonStart;
  private List<Long> cuts=List.of();
@@ -152,7 +153,7 @@ final class ProjectPreview {
   new Thread(()->{
    try{
     CompositionInfo info=inspect();
-    home.runOnUiThread(()->{if(!closed.get())prepare(info);else removeSilence(info.silence());});
+    home.runOnUiThread(()->{if(!closed.get())prepareTransitions(info);else removeSilence(info.silence());});
    }catch(Exception|LinkageError bad){
     String error=(bad instanceof IllegalArgumentException||bad instanceof java.io.IOException)&&bad.getMessage()!=null?bad.getMessage():"Не удалось открыть клип или музыку. Проверь доступ к исходникам.";
     home.runOnUiThread(()->{if(!closed.get())fail(error);});
@@ -160,15 +161,22 @@ final class ProjectPreview {
   },"andrik-project-preview").start();
  }
  void dismiss(){if(dialog!=null)dialog.dismiss();release();}
- private record CompositionInfo(Composition value,List<Long> cuts,int width,int height,long delay,List<java.io.File> silence){}
+ private record CompositionInfo(List<EditedMediaItem> video,List<EditedMediaItemSequence> audio,Effects visual,
+  List<Long> cuts,int width,int height,long delay,List<java.io.File> silence,
+  List<Film.Meta> metas,TimelineMixPolicy.Plan mix,CrossfadeTimeline.Plan schedule){
+  Composition composition(List<EditedMediaItem> primary){
+   ArrayList<EditedMediaItemSequence> sequences=new ArrayList<>(audio.size()+1);
+   sequences.add(new EditedMediaItemSequence.Builder(primary).build());sequences.addAll(audio);
+   return new Composition.Builder(sequences).setEffects(visual).build();
+  }
+ }
  private CompositionInfo inspect()throws Exception{
   Context app=home.getApplicationContext();
   List<Film.Meta> metas=new ArrayList<>();
   List<TimelinePolicy.Input> input=new ArrayList<>();
-  List<Long> durations=new ArrayList<>();
   for(Film.Clip clip:clips){
    if(closed.get()||!"content".equals(clip.uri().getScheme()))throw new java.io.IOException();
-   Film.Meta m=new Film.Meta(app,clip.uri());metas.add(m);durations.add(ClipRatePolicy.duration(clip.endMs()-clip.startMs(),clip.rate()));
+   Film.Meta m=new Film.Meta(app,clip.uri());metas.add(m);
    input.add(new TimelinePolicy.Input(m.ms,clip.startMs(),clip.endMs(),m.w,m.h,clip.turn(),clip.color(),m.audio&&!clip.mute(),clip.rate()));
   }
   long musicUs=0;AudioMetadata audioSource=null;
@@ -178,7 +186,9 @@ final class ProjectPreview {
    if(a.audioTracks()!=1||!a.sample())throw new IllegalArgumentException("Выбери музыку с одной читаемой аудиодорожкой.");
    musicUs=a.lengthUs();audioSource=a;
   }
-  TimelinePolicy.Plan plan=TimelinePolicy.plan(input,aspect,720,music!=null,musicUs);
+  var schedule=MontageDecor.crossfade(clips,projectTransition);
+  MontageDecor.checkCrossfade(clips,schedule);
+  TimelinePolicy.Plan plan=schedule.adjust(TimelinePolicy.plan(input,aspect,720,music!=null,musicUs),music!=null,musicUs);
   long delay=music==null?0:TimelineDragPolicy.offset(plan.durationMs(),musicDelay);
   if(musicCuts.isEmpty()&&delay==0&&plan.loopMusic()&&!ProjectPreviewPolicy.audioLoopAllowed(plan.durationMs(),musicUs))
    throw new IllegalArgumentException("Музыка слишком короткая для предпросмотра этого проекта. Выбери трек подлиннее.");
@@ -207,7 +217,6 @@ final class ProjectPreview {
     .setEffects(ClipRateEffects.of(c.rate(),!muted&&m.audio,true,mix.clip(c.gain()),filters)).build());
   }
   List<EditedMediaItemSequence> sequences=new ArrayList<>();
-  sequences.add(new EditedMediaItemSequence.Builder(video).build());
   List<java.io.File> gaps=new ArrayList<>(2);
   try{
    if(music!=null&&!musicCuts.isEmpty()){
@@ -227,9 +236,9 @@ final class ProjectPreview {
    if(effect!=null)sequences.add(StudioAudio.effect(effect,levels.effectGain(),
     previewGap(app,gaps,effect.cue().offsetMs(),effect.audio()),audioSeekMs));
    ExtraAudioTracks.appendPreview(app,sequences,gaps,extra,plan.durationMs(),scaled.gains(),audioSeekMs);
-   Effects visual=MontageDecor.withTransitions(BrandOverlay.append(app,StudioVisualizer.withEffects(ReframeEffect.withTitles(clips,titles),visualizer,plan.durationMs()),brand,plan.durationMs()),clips,projectTransition);
-   return new CompositionInfo(new Composition.Builder(sequences).setEffects(visual).build(),ProjectPreviewPolicy.cuts(durations),
-    plan.width(),plan.height(),delay,List.copyOf(gaps));
+   Effects visual=MontageDecor.withTransitions(BrandOverlay.append(app,StudioVisualizer.withEffects(ReframeEffect.withTitles(clips,titles,schedule),visualizer,plan.durationMs()),brand,plan.durationMs()),clips,projectTransition,schedule);
+   return new CompositionInfo(video,sequences,visual,schedule.cuts(),
+    plan.width(),plan.height(),delay,List.copyOf(gaps),metas,mix,schedule);
   }catch(Exception|LinkageError bad){removeSilence(gaps);throw bad;}
  }
  private static Uri previewGap(Context app,List<java.io.File> gaps,long ms,AudioMetadata format)throws java.io.IOException{
@@ -239,8 +248,18 @@ final class ProjectPreview {
   return Uri.fromFile(gap);
  }
  private static void removeSilence(List<java.io.File> gaps){for(var f:gaps)f.delete();}
- private void prepare(CompositionInfo info){
-  silence=info.silence();effectiveDelay=info.delay();
+ private void prepareTransitions(CompositionInfo info){
+  silence=info.silence();
+  if(!info.schedule().active()){prepare(info,info.video());return;}
+  if(home.film.busy||!home.powerReady()){fail("Освободи обработку и проверь состояние телефона перед предпросмотром.");return;}
+  crossfadeRender=new CrossfadeRender(home,clips,info.metas(),info.schedule(),info.mix(),aspect!=MontagePolicy.FIT_SOURCE&&crop,
+   info.width(),info.height(),()->!closed.get()&&!home.isFinishing()&&!home.isDestroyed()&&!home.film.tooHot(),
+   n->label.setText("Готовлю наплыв "+n+" / "+info.schedule().joins().size()),
+   ()->prepare(info,crossfadeRender.items(true)),this::fail);
+  crossfadeRender.start();
+ }
+ private void prepare(CompositionInfo info,List<EditedMediaItem> primary){
+  effectiveDelay=info.delay();
   cuts=info.cuts;total=cuts.get(cuts.size()-1);editedMusicEnd=musicCuts.isEmpty()?total:Math.min(total,effectiveDelay+AudioCutTrack.duration(musicCuts));view=ProjectPreviewPolicy.window(total,0,zoom);
   int screenWidth=home.getResources().getDisplayMetrics().widthPixels;
   int screenHeight=home.getResources().getDisplayMetrics().heightPixels;
@@ -269,7 +288,7 @@ final class ProjectPreview {
      if(player==candidate&&!closed.get())fail("Предпросмотр не открылся · "+error.getErrorCodeName()+". Исходники и черновик не изменены.");
     }
    });
-   candidate.setComposition(info.value);candidate.setVideoSurfaceView(surface);candidate.prepare();
+   candidate.setComposition(info.composition(primary));candidate.setVideoSurfaceView(surface);candidate.prepare();
    if(lyrics!=null)lyrics.analyze();
    timer.post(tick);
   }catch(RuntimeException|LinkageError bad){fail("Предпросмотр недоступен для этой склейки на телефоне. Черновик сохранён.");}
@@ -331,6 +350,7 @@ final class ProjectPreview {
  private void releasePlayer(){
   timer.removeCallbacks(tick);audioBack();CompositionPlayer prior=player;player=null;
   if(prior!=null)try{prior.release();}catch(RuntimeException ignored){}
+  if(crossfadeRender!=null){crossfadeRender.close();crossfadeRender=null;}
   removeSilence(silence);silence=List.of();
  }
  private void release(){if(closed.compareAndSet(false,true)){if(lyrics!=null)lyrics.close();releasePlayer();}}

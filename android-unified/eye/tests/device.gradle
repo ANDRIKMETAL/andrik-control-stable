@@ -1,0 +1,5 @@
+android {
+ defaultConfig { testInstrumentationRunner 'com.andrikmetal.eyelocal.CrossfadeInstrument' }
+ sourceSets.androidTest.java.srcDirs=['tests/device']
+ sourceSets.androidTest.assets.srcDirs=[providers.gradleProperty('eyeDeviceFixtures').get()]
+}

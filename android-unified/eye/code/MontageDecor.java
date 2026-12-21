@@ -53,13 +53,29 @@ final class MontageDecor {
   return List.copyOf(list);
  }
  static Effects withTransitions(Effects base,List<Film.Clip> clips,MontageTransitions.Settings project){
+  return withTransitions(base,clips,project,crossfade(clips,project));
+ }
+ static CrossfadeTimeline.Plan crossfade(List<Film.Clip> clips,MontageTransitions.Settings project){
+  List<Long> lengths=clips.stream().map(c->ClipRatePolicy.duration(c.endMs()-c.startMs(),c.rate())).toList();
+  return CrossfadeTimeline.plan(lengths,joins(clips,project));
+ }
+ static void checkCrossfade(List<Film.Clip> clips,CrossfadeTimeline.Plan schedule){
+  for(var join:schedule.joins())if(clips.get(join.outgoing()).rate()!=100||clips.get(join.incoming()).rate()!=100)
+   throw new IllegalArgumentException("Для наплыва выбери скорость 1× у обоих клипов или другой переход.");
+ }
+ static Effects withTransitions(Effects base,List<Film.Clip> clips,MontageTransitions.Settings project,CrossfadeTimeline.Plan schedule){
   var joins=joins(clips,project);
   boolean activeJoins=joins.stream().anyMatch(MontageTransitions.Settings::enabled);
   boolean activeEdges=clips.stream().anyMatch(c->c.edgeMotion().active());
   if(!activeJoins&&!activeEdges)return base;
-  List<Long> lengths=clips.stream().map(c->ClipRatePolicy.duration(c.endMs()-c.startMs(),c.rate())).toList();
+  List<Long> lengths=schedule.visible();
   // Apply to the picture before titles, animated overlays and the brand mark.
-  Effects edge=activeEdges?EdgeMotionAndroid.append(Effects.EMPTY,lengths,clips.stream().map(Film.Clip::edgeMotion).toList()):Effects.EMPTY;
+  ArrayList<MontageEdgeMotion.Settings> edges=new ArrayList<>(clips.size());
+  for(int n=0;n<clips.size();n++){
+   var e=clips.get(n).edgeMotion();
+   edges.add(new MontageEdgeMotion.Settings(schedule.head(n)>0?0:e.inStyle(),e.inMs(),schedule.tail(n)>0?0:e.outStyle(),e.outMs()));
+  }
+  Effects edge=activeEdges?EdgeMotionAndroid.append(Effects.EMPTY,lengths,edges):Effects.EMPTY;
   Effects bridge=activeJoins?TransitionAndroid.append(edge,lengths,joins):edge;
   ArrayList<Effect> all=new ArrayList<>(bridge.videoEffects);
   all.addAll(base.videoEffects);

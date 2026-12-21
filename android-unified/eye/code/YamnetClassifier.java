@@ -31,7 +31,11 @@ final class YamnetClassifier implements AutoCloseable {
     private static final int[] VOCALS = {24, 25, 26, 27, 28, 29, 30, 31, 32};
     private static final int[] SPEECH = {0, 1, 2, 3, 4, 5, 12};
 
-    record Scores(float drums, float guitar, float vocals, float speech) {}
+    private static final int[] HARSH_HUMAN = {6, 7, 9, 11, 22, 33, 34};
+    private static final int[] GROWLING = {74};
+    private static final int[] ANIMAL_CONTEXT = {67, 68, 70, 71, 79, 103, 104, 105};
+
+    record Scores(float drums, float guitar, float vocals, float speech, AudioMarkerGrowl.Labels roughVoice) {}
 
     private final ByteBuffer modelBytes;
     private final Interpreter interpreter;
@@ -77,7 +81,8 @@ final class YamnetClassifier implements AutoCloseable {
             throw new IOException("Локальная модель не смогла классифицировать звук.", failure);
         }
         return new Scores(maxScore(output, DRUMS), maxScore(output, GUITAR),
-                maxScore(output, VOCALS), maxScore(output, SPEECH));
+                maxScore(output, VOCALS), maxScore(output, SPEECH),
+                new AudioMarkerGrowl.Labels(maxScore(output,HARSH_HUMAN),maxScore(output,GROWLING),maxScore(output,ANIMAL_CONTEXT)));
     }
 
     @Override public void close() {

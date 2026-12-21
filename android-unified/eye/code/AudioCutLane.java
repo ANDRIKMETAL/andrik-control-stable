@@ -64,8 +64,8 @@ final class AudioCutLane extends LinearLayout {
  private static final long[] STEPS={100,250,500,1000,2000,5000,10000,15000,30000,60000,120000,300000,600000};
  private static final int PAPER=0xff1a1b22,GRID=0xff535665,VIDEO=0xff374053,VIDEO_EDGE=0xff758aa4,
           AUDIO=0xff20464b,AUDIO_EDGE=0xff5fb1b3,SELECT=0xffc7fff2,MARKER=0xffffbf63,PLAY=0xffff6d87;
- private static final int[] PART_COLORS={0xffff8c7c,0xff78e6a3,0xffd4a0ff};
- private static final String[] PART_NAMES={"● Барабаны","■ Гитара","▲ Вокал"};
+ private static final int[] PART_COLORS={0xffff8c7c,0xff78e6a3,0xffd4a0ff,0xffffc363};
+ private static final String[] PART_NAMES={"● Барабаны","■ Гитара","▲ Вокал","◆ Возможный гроул"};
  private static final int MAX_PARTS=1800;
  private final Actions actions;
  private final HorizontalScrollView scroll;
@@ -390,7 +390,7 @@ final class AudioCutLane extends LinearLayout {
   private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.SUBPIXEL_TEXT_FLAG);
   private final RectF rect=new RectF();
   private final Path flag=new Path();
-  private final float[][] lastPartDraw=new float[3][3];
+  private final float[][] lastPartDraw=new float[3][PART_COLORS.length];
   private final int slop;
   private float pressedX,pressedY,viewportFingerX,ghostX;
   private int pressTrack=-1,pending=-1,dragRow=-1,dragging=-1,destination=-1;
@@ -486,6 +486,10 @@ final class AudioCutLane extends LinearLayout {
     switch(point.kind()){
      case 0->c.drawCircle(px,py,radius,p);
      case 1->c.drawRoundRect(px-radius,py-radius,px+radius,py+radius,dp(1),dp(1),p);
+     case 3->{
+      flag.reset();flag.moveTo(px,py-radius);flag.lineTo(px+radius,py);flag.lineTo(px,py+radius);flag.lineTo(px-radius,py);
+      flag.close();c.drawPath(flag,p);
+     }
      default->{
       flag.reset();flag.moveTo(px,py-radius);flag.lineTo(px+radius,py+radius);flag.lineTo(px-radius,py+radius);
       flag.close();c.drawPath(flag,p);

@@ -6,18 +6,18 @@ import java.util.List;
 
 /** Turns bounded local classifier evidence into approximate starts, not per-window labels or separated stems. */
 final class AudioMarkerPolicy {
- static final int MAX_MARKS=72, MAX_PER_TYPE=24;
+ static final int MAX_MARKS=96, MAX_PER_TYPE=24;
  static final long MAX_RANGE_MS=600_000;
  private static final long MAX_OFFSET_MS=86_400_000;
- enum Type { DRUMS, GUITAR, VOCALS }
+ enum Type { DRUMS, GUITAR, VOCALS, GROWL }
  record Mark(Type type,long sourceMs,int confidence){}
  private static final Type[] TYPES=Type.values();
- private static final float[] ENTER={.32f,.34f,.36f}, RELEASE={.18f,.18f,.20f};
- private static final long[] MERGE_MS={1600,1800,1800};
+ private static final float[] ENTER={.32f,.34f,.36f,.35f}, RELEASE={.18f,.18f,.20f,.22f};
+ private static final long[] MERGE_MS={1600,1800,1800,2100};
  private AudioMarkerPolicy(){}
  static final class Detector {
   private final long from,to;
-  private final Gate[] gates={new Gate(),new Gate(),new Gate()};
+  private final Gate[] gates={new Gate(),new Gate(),new Gate(),new Gate()};
   private final ArrayList<Mark> output=new ArrayList<>(MAX_MARKS);
   private long lastWindow=-1;
   Detector(long fromMs,long toMs){
@@ -29,6 +29,9 @@ final class AudioMarkerPolicy {
    accept(windowStartMs,drums,guitar,vocals,speech,0);
   }
   void accept(long windowStartMs,float drums,float guitar,float vocals,float speech,float drumAttack){
+   accept(windowStartMs,drums,guitar,vocals,speech,drumAttack,0);
+  }
+  void accept(long windowStartMs,float drums,float guitar,float vocals,float speech,float drumAttack,float growl){
    if(windowStartMs<from||windowStartMs>=to||windowStartMs<=lastWindow)return;
    if(lastWindow>=0&&windowStartMs-lastWindow>1250)for(Gate g:gates)g.dropRun();
    lastWindow=windowStartMs;
@@ -41,6 +44,7 @@ final class AudioMarkerPolicy {
    step(0,windowStartMs,reinforced,drum);
    step(1,windowStartMs,probability(guitar),probability(guitar));
    step(2,windowStartMs,sing,sing);
+   step(3,windowStartMs,probability(growl),probability(growl));
   }
   private void step(int index,long now,float score,float evidence){
    Gate g=gates[index];
