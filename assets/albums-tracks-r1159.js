@@ -15,6 +15,15 @@ const stopOthers=audio=>document.querySelectorAll('.album-track-spoiler-r1159 au
 document.addEventListener('play',e=>{if(e.target instanceof HTMLAudioElement&&e.target.closest('.album-track-spoiler-r1159'))stopOthers(e.target)},true);
 fetch('/api/music/albums/status?r1159='+Date.now(),{cache:'no-store'}).then(async r=>{const d=await r.json().catch(()=>({}));if(!r.ok||!d.ok)throw new Error(d.error||`HTTP ${r.status}`);return d}).then(data=>{
 const by=new Map((data.albums||[]).map(a=>[String(a.slug||''),a]));
-for(const [slug,d] of nodes){const list=d.querySelector('.album-track-list-r1159'),a=by.get(slug),tracks=Array.isArray(a?.tracks)?a.tracks:[];if(!tracks.length){if(!list.querySelector('audio'))list.innerHTML=`<div class="album-track-empty-r1159">${C.empty}</div>`;continue}list.innerHTML=tracks.map((t,i)=>{const n=String(t.track||i+1).padStart(2,'0'),title=t.title||t.key||`Track ${i+1}`,src=t.url||('https://music.andrikmetal.com/'+String(t.key||'')),dl=t.downloadUrl||('/api/music/download?key='+encodeURIComponent(t.key||''));return `<div class="album-track-row-r1159"><div class="album-track-name-r1159"><b>${esc(n)}.</b> ${esc(title)}</div><a class="album-track-download-r1159" href="${esc(dl)}">${C.download}</a><audio controls preload="none" src="${esc(src)}"></audio></div>`}).join('')}
+for(const [slug,d] of nodes){const list=d.querySelector('.album-track-list-r1159'),a=by.get(slug),tracks=Array.isArray(a?.tracks)?a.tracks:[];if(!tracks.length){if(!list.querySelector('audio'))list.innerHTML=`<div class="album-track-empty-r1159">${C.empty}</div>`;continue}
+// Keep the existing controls when the server confirms the rendered track list.
+const rows=list.querySelectorAll('.album-track-row-r1159');
+if(rows.length===tracks.length && tracks.every((t,i)=>{
+  const row=rows[i], n=String(t.track||i+1).padStart(2,'0');
+  return row.querySelector('audio')?.getAttribute('src')===t.url &&
+    row.querySelector('a')?.getAttribute('href')===t.downloadUrl &&
+    row.querySelector('.album-track-name-r1159')?.textContent.trim()===n+'. '+t.title;
+}))continue;
+list.innerHTML=tracks.map((t,i)=>{const n=String(t.track||i+1).padStart(2,'0'),title=t.title||t.key||`Track ${i+1}`,src=t.url||('https://music.andrikmetal.com/'+String(t.key||'')),dl=t.downloadUrl||('/api/music/download?key='+encodeURIComponent(t.key||''));return `<div class="album-track-row-r1159"><div class="album-track-name-r1159"><b>${esc(n)}.</b> ${esc(title)}</div><a class="album-track-download-r1159" href="${esc(dl)}">${C.download}</a><audio controls preload="none" aria-label="${esc(title)}" src="${esc(src)}"></audio></div>`}).join('')}
 }).catch(()=>{for(const d of nodes.values()){const list=d.querySelector('.album-track-list-r1159');if(list&&!list.querySelector('audio'))list.innerHTML=`<div class="album-track-empty-r1159">${C.empty}</div>`}});
 })();

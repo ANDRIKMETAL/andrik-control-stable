@@ -37,13 +37,15 @@ document.head.appendChild(meta);
 <meta content="ANDRIK METAL — официальный сайт и радио 24/7" property="og:title">
 <meta content="Живое heavy metal радио 24/7, женский вокал, мощные риффы, новые синглы, альбомы и клипы ANDRIK METAL." property="og:description">
 <meta content="https://andrikmetal.com/" property="og:url">
-<meta content="https://andrikmetal.com/assets/lyra-hero-r1474.webp" property="og:image">
-<meta content="Лира — вокалистка ANDRIK METAL, тёмные волосы с красными прядями, рок-образ" property="og:image:alt">
+<meta content="https://andrikmetal.com/assets/vne-imen-cover.webp" property="og:image">
+<meta content="1200" property="og:image:width">
+<meta content="1200" property="og:image:height">
+<meta content="ANDRIK — Вне имён" property="og:image:alt">
+<meta content="ANDRIK — Вне имён" name="twitter:image:alt">
 <meta content="summary_large_image" name="twitter:card">
-<meta content="Лира — ANDRIK METAL" name="twitter:image:alt">
 <meta content="ANDRIK METAL — официальный сайт и радио 24/7" name="twitter:title">
 <meta content="Живое heavy metal радио 24/7, женский вокал, мощные риффы, новые синглы, альбомы и клипы ANDRIK METAL." name="twitter:description">
-<meta content="https://andrikmetal.com/assets/lyra-hero-r1474.webp" name="twitter:image">
+<meta content="https://andrikmetal.com/assets/vne-imen-cover.webp" name="twitter:image">
 <link href="/favicon.ico" rel="icon">
 <link href="/assets/andrik-site-illusion-r87-180.png" rel="apple-touch-icon">
 <link href="/manifest.webmanifest?v=55.00-r87" rel="manifest">
@@ -56,7 +58,7 @@ document.head.appendChild(meta);
     "name":"ANDRIK",
     "alternateName":"ANDRIK METAL",
     "url":"https://andrikmetal.com/",
-    "image":"https://andrikmetal.com/assets/lyra-hero-r1474.webp",
+    "image":"https://andrikmetal.com/assets/vne-imen-cover.webp",
     "email":"andrikmetal@gmail.com",
     "description":"ANDRIK — heavy metal проект: живое радио 24/7, клипы, новые релизы, альбомы и официальный сайт.",
     "genre":["Epic Heavy Metal","Cinematic Metal","Symphonic Metal"],
@@ -75,7 +77,7 @@ document.head.appendChild(meta);
   }
   </script>
 <link rel="preload" href="/assets/fonts/RussoOne-Regular-r1459.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="/assets/home-steel-r1623.css?v=1624">
+<link rel="stylesheet" href="/assets/home-steel-r1623.css?v=vne-imen">
 <!-- Metricool website analytics (R1551) -->
 <script>function loadScript(a){var b=document.getElementsByTagName("head")[0],c=document.createElement("script");c.type="text/javascript",c.src="https://tracker.metricool.com/resources/be.js",c.onreadystatechange=a,c.onload=a,b.appendChild(c)}loadScript(function(){beTracker.t({hash:"534ddb4d05553ee7365464b05baf360c"})});</script>
 </head>
@@ -109,17 +111,24 @@ document.head.appendChild(meta);
   </div>
 </nav>
 <main id="content">
-  <section class="h-hero" aria-labelledby="latestSingleTitle" id="new">
-    <div class="h-hero-media" aria-hidden="true"><img src="/assets/lyra-hero-r1474.webp" alt="" width="576" height="1024" fetchpriority="high" decoding="async"><video id="homeHeroVideo" autoplay muted loop playsinline webkit-playsinline preload="auto" poster="/assets/lyra-hero-r1474.webp"><source src="/assets/lyra-hero-r1474.mp4" type="video/mp4"></source></video></div>
+  <section class="h-hero" aria-labelledby="newAlbumTitle" id="new">
+    <a class="h-hero-media" href="/albums.html#album-vne-imen" aria-label="Открыть альбом «Вне имён»">
+      <img src="/assets/vne-imen-poster.webp" alt="" width="576" height="1024" fetchpriority="high" decoding="async">
+      <video id="homeHeroVideo" aria-hidden="true" width="576" height="1024" autoplay muted loop playsinline webkit-playsinline preload="none" poster="/assets/vne-imen-poster.webp" src="/assets/vne-imen-loop.mp4"></video>
+    </a>
     <div class="wrap">
-      <div class="h-hero-copy" id="singles">
-        <span class="h-eyebrow" data-single="Новый сингл">ANDRIK METAL</span>
-        <h1 id="latestSingleTitle">Музыка<br>Пробуждения.</h1>
-        <p>ANDRIK · Modern Epic Heavy Metal</p>
+      <div class="h-hero-copy">
+        <span class="h-eyebrow">Седьмой альбом · 11 композиций</span>
+        <h1 id="newAlbumTitle">Вне имён</h1>
+        <p>Heavy / Melodic / Atmospheric Metal</p>
         <div class="h-actions">
-          <div id="latestSinglePlayer">
-            <a class="h-button h-primary" href="#discography">Открыть музыку<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></a>
-            <button type="button" class="h-button h-primary" hidden>Слушать на сайте</button>
+          <a class="h-button h-primary" href="/albums.html#album-vne-imen">Открыть альбом<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></a>
+          <a class="h-text-link" href="/api/music/album-download?album=vne-imen"><svg class="arrow" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Скачать ZIP</a>
+        </div>
+        <div id="singles">
+          <div id="latestSinglePlayer" hidden>
+            <button type="button" aria-label="Слушать на сайте"></button>
+            <div><span class="h-eyebrow">Новый сингл</span><strong id="latestSingleTitle"></strong></div>
           </div>
           <a class="h-text-link andrik-singles-more" href="/singles?view=all&amp;v=1453">Все синглы<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></a>
         </div>
@@ -168,7 +177,8 @@ document.head.appendChild(meta);
     </section>
     <section id="discography" aria-labelledby="albums-title">
       <header class="h-section-head"><h2 id="albums-title">Альбомы</h2><a class="h-text-link" href="/albums.html">Все альбомы<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></a></header>
-      <div class="h-albums"><a class="h-album" href="/albums.html#album-no-one-to-become"><div class="h-art"><img src="/assets/no-one-to-become-cover-r1513.webp" alt="" width="1200" height="1196" loading="lazy" decoding="async"></div><h3>No One to Become</h3></a>
+      <div class="h-albums"><a class="h-album" href="/albums.html#album-vne-imen"><div class="h-art"><img src="/assets/vne-imen-cover.webp" alt="" width="1200" height="1200" loading="lazy" decoding="async"></div><h3>Вне имён</h3></a>
+        <a class="h-album" href="/albums.html#album-no-one-to-become"><div class="h-art"><img src="/assets/no-one-to-become-cover-r1513.webp" alt="" width="1200" height="1196" loading="lazy" decoding="async"></div><h3>No One to Become</h3></a>
         <a class="h-album" href="/albums.html#album-silent"><div class="h-art"><img src="/assets/silent-cover-r1159.webp" alt="" width="600" height="600" loading="lazy" decoding="async"></div><h3>Silent</h3></a>
         <a class="h-album" href="/albums.html#album-beyond"><div class="h-art"><img src="/assets/beyond-cover-r601.webp" alt="" width="600" height="600" loading="lazy" decoding="async"></div><h3>BEYOND</h3></a>
         <a class="h-album" href="/albums.html#album-trika"><div class="h-art"><img src="/assets/trika-third-album-cover-r479.webp" alt="" width="600" height="600" loading="lazy" decoding="async"></div><h3>TRIKA</h3></a>
@@ -224,7 +234,7 @@ document.head.appendChild(meta);
 <script defer src="/assets/pwa-install.js"></script>
 <script defer src="/assets/v50.js?v=54.42"></script>
 <script defer src="/assets/app-links-r1275.js?v=r1523"></script>
-<script defer src="/assets/player-shell-bridge-r136.js?v=55.00-r136"></script>
+<script defer src="/assets/player-shell-bridge-r136.js?v=vne-imen"></script>
 
 <script defer src="/assets/push-v54-08.js?v=54.08-r675"></script>
 
@@ -237,6 +247,6 @@ document.head.appendChild(meta);
 
 <script defer src="/assets/social-links-r1182.js"></script>
 <script defer src="/assets/home-links-r1453.js?v=r1523"></script>
-<script defer src="/assets/home-steel-r1623.js?v=1625"></script>
+<script defer src="/assets/home-steel-r1623.js?v=vne-imen"></script>
 </body>
 </html>

@@ -297,7 +297,7 @@ button.title = label;
 const currentReturnContext = anchor => {
 const cleanCurrent = new URL(location.href);
 ['player-shell','returnScroll','_updated','v'].forEach(key => cleanCurrent.searchParams.delete(key));
-const source = anchor?.closest?.('#video, #prosnis, #album-no-one-to-become, #album-silent, #album-beyond, #album-trika, #album-ocean, #album-illusion');
+const source = anchor?.closest?.('#video, #prosnis, #album-vne-imen, #album-no-one-to-become, #album-silent, #album-beyond, #album-trika, #album-ocean, #album-illusion');
 const target = source?.id || null;
 return {
 returnPath: `${cleanCurrent.pathname}${cleanCurrent.search}`,
@@ -313,6 +313,11 @@ collection: collection || null,
 ...currentReturnContext(anchor)
 }, location.origin);
 };
+document.addEventListener('play', event => {
+if (event.target.matches?.('[data-album-tracks] audio')) {
+window.parent.postMessage({type:'andrik-home-audio-start'}, location.origin);
+}
+}, true);
 let internalNavigationLocked = false;
 let internalNavigationRequest = '';
 document.addEventListener('click', event => {
@@ -327,6 +332,7 @@ notifyParent(url.searchParams.get('collection'), anchor);
 return;
 }
 if (url.origin === location.origin) {
+if (url.pathname === '/api/music/download' || url.pathname === '/api/music/album-download') return;
 if (internalNavigationLocked) {
 event.preventDefault();
 event.stopPropagation();
@@ -362,6 +368,7 @@ const visible = Boolean(event.data.visible);
 setSafeBottomSpace(visible);
 setRestoreButtonVisible(Boolean(event.data.dismissed));
 setRestoreButtonPlaybackState(Boolean(event.data.playing));
+if (event.data.playing) document.querySelectorAll('[data-album-tracks] audio').forEach(audio => audio.pause());
 }
 });
 const reportVisualReady = async () => {

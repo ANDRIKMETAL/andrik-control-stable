@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '55.00-r1624-lyra';
+const VERSION = '55.00-vne-imen';
 const IS_CONTROL_HOST = self.location.hostname.toLowerCase() === 'control.andrikmetal.com';
 async function deleteControlCaches(){
 if(!self.caches) return;
@@ -33,14 +33,13 @@ const CORE = [
 "/assets/v50-26.css?v=52.03",
 "/assets/pwa-install.css",
 "/assets/pwa-install.js",
-"/assets/home-steel-r1623.css?v=1624",
-"/assets/home-steel-r1623.js?v=1624",
+"/assets/home-steel-r1623.css?v=vne-imen",
+"/assets/home-steel-r1623.js?v=vne-imen",
 "/assets/fonts/RussoOne-Regular-r1459.ttf",
 "/assets/home-links-r1453.js?v=r1523",
 "/assets/andrik-radio-mini-r1199.webp",
-"/assets/lyra-hero-r1474.mp4",
-"/assets/lyra-hero-r1474.webp",
-"/assets/player-shell-bridge-r136.js",
+"/assets/vne-imen-poster.webp",
+"/assets/player-shell-bridge-r136.js?v=vne-imen",
 "/assets/app-links-r1275.js?v=r1523",
 "/assets/andrik-site-illusion-r87-192.png",
 "/favicon.ico"

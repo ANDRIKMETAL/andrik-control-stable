@@ -5,7 +5,7 @@ window.__andrikR86AlbumCarouselReady=true;
 const shell=document.getElementById('playerShell');
 const visual=shell?.querySelector('.visual-side');
 if(!shell||!visual||typeof loadCollection!=='function'||typeof COLLECTIONS!=='object')return;
-const ORDER=['illusion','ocean','hits'].filter(key=>COLLECTIONS[key]);
+const ORDER=Array.from(document.querySelectorAll('#collectionSelectR125 option'), option=>option.value).filter(key=>COLLECTIONS[key]);
 if(ORDER.length<2)return;
 for(const side of ['left','right']){
 const zone=document.createElement('div');

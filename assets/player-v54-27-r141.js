@@ -7,6 +7,14 @@ en: ['SILENT · OFFICIAL ALBUM', '20 tracks · 2026']
 })[document.documentElement.lang] || ['SILENT · ОФИЦИАЛЬНЫЙ АЛЬБОМ', '20 треков · 2026'];
 const noOneAlbumText = ({"ru": ["NO ONE TO BECOME · ОФИЦИАЛЬНЫЙ АЛЬБОМ", "12 треков · 2026"], "uk": ["NO ONE TO BECOME · ОФІЦІЙНИЙ АЛЬБОМ", "12 треків · 2026"], "sk": ["NO ONE TO BECOME · OFICIÁLNY ALBUM", "12 skladieb · 2026"], "en": ["NO ONE TO BECOME · OFFICIAL ALBUM", "12 tracks · 2026"]})[document.documentElement.lang] || ['NO ONE TO BECOME · OFFICIAL ALBUM', '12 tracks · 2026'];
 const COLLECTIONS = {
+'vne-imen': {
+type: 'playlist',
+nativeAudio: true,
+label: 'ВНЕ ИМЁН · ' + tr('officialAlbum').toUpperCase(),
+name: 'Вне имён',
+note: tr('vneImenNote'),
+placeholder: '/assets/vne-imen-cover.webp'
+},
 'no-one-to-become': {
 type: 'playlist',
 id: 'OLAK5uy_mkCP81mwNMWlXFXsLcVt56jQnS5vG_d-Y',
@@ -128,6 +136,9 @@ const favoriteBtn = document.getElementById('favoriteBtn');
 const collectionName = document.getElementById('collectionName');
 const collectionNote = document.getElementById('collectionNote');
 const collectionLink = document.getElementById('collectionLink');
+const albumTrackPicker = document.getElementById('albumTrackPicker');
+const albumTrackSelect = document.getElementById('albumTrackSelect');
+const albumZipLink = document.getElementById('albumZipLink');
 const collectionSelectR125 = document.getElementById('collectionSelectR125');
 const errorBox = document.getElementById('errorBox');
 collectionSelectR125?.addEventListener('change',()=>{
@@ -281,6 +292,7 @@ window.addEventListener('resize', () => moveCollectionCarousel(carouselIndex, 'a
 }
 const playerParams = new URLSearchParams(location.search);
 const sanitizeEmbeddedSiteUrl = value => {
+if (!value) return null;
 try {
 const url = new URL(String(value || ''), location.origin);
 if (![location.origin, ANDRIK_CONTROL_ORIGIN].includes(url.origin)) return null;
@@ -363,8 +375,8 @@ const standaloneMode = playerParams.get('standalone') === '1';
 const requestedReturnTarget = playerParams.get('return');
 const requestedReturnPathRaw = playerParams.get('returnPath') || '';
 const requestedReturnHashRaw = playerParams.has('returnHash') ? (playerParams.get('returnHash') || '') : '';
-const RETURN_TARGETS = new Set(['album-no-one-to-become','video','prosnis','album-silent','album-beyond','album-trika','album-ocean','album-illusion','discography']);
-const DEFAULT_RETURN_TARGETS = { 'no-one-to-become':'album-no-one-to-become', videos:'video', prosnis:'prosnis', silent:'album-silent', beyond:'album-beyond', trika:'album-trika', ocean:'album-ocean', illusion:'album-illusion' };
+const RETURN_TARGETS = new Set(['album-vne-imen','album-no-one-to-become','video','prosnis','album-silent','album-beyond','album-trika','album-ocean','album-illusion','discography']);
+const DEFAULT_RETURN_TARGETS = { 'vne-imen':'album-vne-imen', 'no-one-to-become':'album-no-one-to-become', videos:'video', prosnis:'prosnis', silent:'album-silent', beyond:'album-beyond', trika:'album-trika', ocean:'album-ocean', illusion:'album-illusion' };
 const returnTarget = RETURN_TARGETS.has(requestedReturnTarget) ? requestedReturnTarget : (DEFAULT_RETURN_TARGETS[requestedCollection] || 'discography');
 const requestedReturnScroll = Number.parseInt(playerParams.get('scroll') || '', 10);
 const returnScroll = Number.isFinite(requestedReturnScroll) && requestedReturnScroll >= 0 ? requestedReturnScroll : null;
@@ -448,7 +460,8 @@ const raw = String(value || '').trim();
 if (raw.startsWith('#') && raw.length < 180) return raw;
 return '';
 }
-let activeReturnPath = sanitizeReturnPath(requestedReturnPathRaw || PLAYER_HOME_PATH);
+const albumReturn = playerParams.get('from') === 'albums' || returnTarget === 'album-vne-imen';
+let activeReturnPath = sanitizeReturnPath(requestedReturnPathRaw || (albumReturn ? PLAYER_HOME_PATH + 'albums.html' : PLAYER_HOME_PATH));
 let activeReturnTarget = returnTarget;
 let activeReturnHash = sanitizeReturnHash(requestedReturnHashRaw) || (!requestedReturnPathRaw && activeReturnTarget ? `#${activeReturnTarget}` : '');
 let activeReturnScroll = returnScroll;
@@ -597,7 +610,7 @@ mediaSessionReady = true;
 setMediaSessionAction('play', () => {
 if (!ready || !player) {
 pendingCollection = currentKey;
-ensureYouTubeApi(true);
+ensurePlayer(true);
 return;
 }
 try { player.playVideo?.(); } catch (error) {}
@@ -754,7 +767,7 @@ if (source.returnPath) activeReturnPath = sanitizeReturnPath(source.returnPath);
 if (RETURN_TARGETS.has(source.returnTarget)) activeReturnTarget = source.returnTarget;
 const suppliedHash = sanitizeReturnHash(source.returnHash);
 if (suppliedHash || source.returnHash === '') activeReturnHash = suppliedHash;
-const scroll = Number(source.returnScroll);
+const scroll = source.returnScroll == null ? NaN : Number(source.returnScroll);
 if (Number.isFinite(scroll) && scroll >= 0) activeReturnScroll = Math.round(scroll);
 }
 function isShellHistoryState(state, view = null) {
@@ -1047,7 +1060,7 @@ writeSharedPlayerCookie(force);
 function setPlaying(isPlaying) {
 app.classList.toggle('playing', isPlaying);
 document.body.classList.toggle('mini-playing', Boolean(isPlaying && siteModeActive));
-if (siteModeActive) syncEmbeddedSitePadding();
+if (siteModeActive || isPlaying) syncEmbeddedSitePadding();
 playBtn.setAttribute('aria-label', isPlaying ? tr('pause') : tr('play'));
 playIcon.innerHTML = isPlaying ? '<path d="M6 5h4v14H6Zm8 0h4v14h-4Z"/>' : '<path d="M8 5v14l11-7Z"/>';
 if (isPlaying) {
@@ -1325,7 +1338,7 @@ if (lyricsBadge) lyricsBadge.textContent = lyricsSourceMode === 'youtube' ? 'А�
 const activeLyricsLoading = lyricsSourceMode === 'youtube' ? youtubeLyricsLoadingState : lyricsLoadingState;
 const hasTrack = Boolean(currentVideoId);
 const hasLyrics = currentLyricsData && currentLyricsData.status === 'available' && Array.isArray(currentLyricsData.lines) && currentLyricsData.lines.length;
-lyricsToggleBtn.hidden = false;
+lyricsToggleBtn.hidden = Boolean(COLLECTIONS[currentKey].nativeAudio);
 lyricsToggleBtn.disabled = !hasTrack;
 lyricsToggleBtn.classList.toggle('has-lyrics', Boolean(hasLyrics));
 lyricsToggleBtn.classList.toggle('is-loading', Boolean(activeLyricsLoading));
@@ -1354,7 +1367,8 @@ activeLyricsWordIndex = -1;
 updateLyricsHighlight(player && ready && player.getCurrentTime ? player.getCurrentTime() : 0);
 }
 async function refreshLyricsForCurrentTrack(force = false){
-if (!lyricsToggleBtn || !currentVideoId) {
+if (!lyricsToggleBtn || !currentVideoId || COLLECTIONS[currentKey].nativeAudio) {
+lyricsFetchToken += 1;
 currentLyricsData = null;
 currentOfficialLyricsData = null;
 currentYoutubeLyricsData = null;
@@ -1503,9 +1517,19 @@ miniCollection.textContent = collection.label;
 collectionName.textContent = collection.name;
 if(collectionSelectR125 && collectionSelectR125.querySelector(`option[value="${key}"]`)) collectionSelectR125.value = key;
 collectionNote.textContent = collection.note;
+collectionLink.hidden = Boolean(collection.nativeAudio);
+albumTrackPicker.hidden = !collection.nativeAudio;
+albumTrackSelect.disabled = true;
+albumTrackSelect.replaceChildren();
+albumZipLink.hidden = true;
+if (collection.nativeAudio) {
+trackTitle.dataset.downloadUrl = '';
+} else {
+delete trackTitle.dataset.downloadUrl;
 collectionLink.href = collection.url;
 collectionLink.dataset.webUrl = collection.url;
 collectionLink.dataset.forceApp = 'youtube';
+}
 miniTitle.textContent = collection.name;
 miniAuthor.textContent = 'ANDRIK';
 updateMediaSessionMetadata(collection.name, 'ANDRIK');
@@ -1624,7 +1648,7 @@ updateMediaSessionMetadata(title, author);
 refreshFavorite();
 refreshLyricsForCurrentTrack();
 updateTrackDiscussion(title);
-if (currentVideoId) {
+if (currentVideoId && !collection.nativeAudio) {
 const max = `https://i.ytimg.com/vi/${currentVideoId}/maxresdefault.jpg`;
 if (collection.type !== 'video') setArtwork(max, `Обложка ${title}`);
 }
@@ -1697,9 +1721,112 @@ updateProgress();
 }
 }, 1500);
 }
+// Match the existing transport API so the controls, mini player and media session
+// can use a release directly from the site's music library without a YouTube ID.
+function createAlbumPlayer(tracks) {
+const audio = new Audio();
+audio.preload = 'metadata';
+let index = 0;
+const active = () => player === adapter;
+function failed() {
+if (!active()) return;
+setPlaying(false);
+stateText.textContent = tr('musicUnavailable');
+}
+function play() {
+if (audio.error) audio.load();
+audio.play().catch(error => {
+if (!active() || error.name === 'AbortError') return;
+if (error.name === 'NotAllowedError') stateText.textContent = tr('pressPlay');
+else failed();
+});
+}
+function select(next, autoplay = true, seconds = 0) {
+index = (next + tracks.length) % tracks.length;
+albumTrackSelect.selectedIndex = index;
+const track = tracks[index];
+trackTitle.dataset.downloadUrl = track.downloadUrl;
+audio.src = track.url;
+if (seconds > 0) audio.currentTime = seconds;
+setPlaying(false);
+stateText.textContent = tr(autoplay ? 'starting' : 'ready');
+updateTrack();
+updateProgress();
+if (autoplay) play();
+}
+function nextTrack() {
+const step = shuffleEnabled ? 1 + Math.floor(Math.random() * (tracks.length - 1)) : 1;
+select(index + step);
+}
+const adapter = {
+select, playVideo: play, pauseVideo: () => audio.pause(),
+nextVideo: nextTrack, previousVideo: () => select(index - 1),
+getVideoData: () => ({title: tracks[index].title, video_id: tracks[index].key}),
+getPlaylist: () => tracks, getPlaylistIndex: () => index,
+getPlayerState: () => audio.paused ? 2 : 1,
+getDuration: () => audio.duration || 0, getCurrentTime: () => audio.currentTime,
+seekTo: seconds => { audio.currentTime = seconds; },
+destroy() {
+audio.pause();
+audio.removeAttribute('src');
+audio.load();
+}
+};
+audio.onplaying = () => { if (active()) setPlaying(true); };
+audio.onpause = () => {
+if (!active() || !audio.paused || audio.ended || audio.error) return;
+setPlaying(false);
+stateText.textContent = tr('pause');
+};
+audio.onended = () => {
+if (!active()) return;
+if (shuffleEnabled || index < tracks.length - 1) nextTrack();
+else { setPlaying(false); stateText.textContent = tr('ended'); }
+};
+audio.onerror = failed;
+audio.ontimeupdate = audio.ondurationchange = () => { if (active()) updateProgress(); };
+return adapter;
+}
+let loadingAlbum = false;
+async function loadAlbumAudio() {
+if (loadingAlbum) return;
+loadingAlbum = true;
+const key = currentKey;
+const token = ++playlistSwitchToken;
+stateText.textContent = tr('loadingAlbum');
+try {
+const response = await fetch('/api/music/albums/status', {cache:'no-store'});
+if (!response.ok) throw new Error('HTTP ' + response.status);
+const data = await response.json();
+if (token !== playlistSwitchToken) return;
+const album = data.albums?.find(a => a.slug === key);
+const tracks = album?.tracks;
+if (!Array.isArray(tracks) || !tracks.length) throw new Error('No tracks');
+if (album.zip?.exists) {
+albumZipLink.href = album.zip.downloadUrl;
+albumZipLink.hidden = false;
+}
+albumTrackSelect.replaceChildren(...tracks.map((t, i) => new Option((i + 1) + '. ' + t.title, i)));
+albumTrackSelect.disabled = false;
+player = createAlbumPlayer(tracks);
+ready = true;
+const resume = pendingResumeState?.collection === key ? pendingResumeState : null;
+const index = Math.min(tracks.length - 1, Math.max(0, parseInt(resume?.playlistIndex, 10) || 0));
+player.select(index, pendingAutoplay, Number(resume?.currentTime) || 0);
+pendingResumeState = null;
+pendingAutoplay = false;
+} catch (error) {
+if (token !== playlistSwitchToken) return;
+stateText.textContent = tr('musicUnavailable');
+trackTitle.textContent = COLLECTIONS[key].name;
+} finally {
+if (token === playlistSwitchToken) loadingAlbum = false;
+}
+}
+albumTrackSelect.addEventListener('change', () => player?.select?.(albumTrackSelect.selectedIndex));
 function cueCollection(key, autoplay = false, resumeData = null) {
 const collection = COLLECTIONS[key];
-if (!player || !collection) return;
+if (!player || !collection || collection.nativeAudio) return;
 try {
 const canResume = Boolean(resumeData && resumeData.collection === key);
 const resumeIndex = canResume ? Math.max(0, Number(resumeData.playlistIndex) || 0) : 0;
@@ -1730,13 +1857,16 @@ lastLoadedCollectionKey = key;
 stateText.textContent = autoplay ? tr('starting') : tr('ready');
 if (autoplay) {
 window.setTimeout(() => {
+if (currentKey !== key) return;
 try { player.playVideo?.(); } catch (error) {}
 }, 160);
 window.setTimeout(() => {
+if (currentKey !== key) return;
 try { player.playVideo?.(); } catch (error) {}
 }, 480);
 } else if (canResume && resumeSeconds > 0) {
 window.setTimeout(() => {
+if (currentKey !== key) return;
 try {
 player.seekTo?.(resumeSeconds, true);
 player.pauseVideo?.();
@@ -1752,6 +1882,18 @@ showSoftError(tr('embedFailed'));
 }
 function loadCollection(key, returnToPlayer = false, autoplay = false) {
 if (!COLLECTIONS[key]) return;
+if (COLLECTIONS[key].nativeAudio || COLLECTIONS[currentKey].nativeAudio) {
+playlistSwitchToken += 1;
+loadingAlbum = false;
+ready = false;
+stopApiWatchdogs();
+stopPlayerReadyWatchdog();
+window.clearInterval(progressTimer);
+try { player?.destroy?.(); } catch (_) {}
+player = null;
+initStarted = false;
+clearError();
+}
 currentKey = key;
 pendingCollection = key;
 pendingAutoplay = autoplay;
@@ -1769,7 +1911,7 @@ if (returnToPlayer && window.matchMedia('(max-width:760px)').matches) {
 window.setTimeout(() => playerShell.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
 }
 if (!ready || !player) {
-ensureYouTubeApi(true);
+ensurePlayer(true);
 return;
 }
 cueCollection(key, autoplay);
@@ -1782,7 +1924,7 @@ try { player?.destroy?.(); } catch (error) {}
 player = null;
 stopPlayerReadyWatchdog();
 if (reason) stateText.textContent = reason;
-ensureYouTubeApi(true);
+ensurePlayer(true);
 }
 function handlePlayerError(code) {
 const collection = COLLECTIONS[currentKey];
@@ -1797,6 +1939,7 @@ showSoftError(tr('youtubeUnavailable'));
 }
 }
 function initPlayerInstance(force = false) {
+if (COLLECTIONS[currentKey].nativeAudio) return;
 if (!(window.YT && YT.Player)) return;
 if (initStarted && !force) return;
 initStarted = true;
@@ -1826,7 +1969,8 @@ origin: location.origin,
 widget_referrer: location.href
 },
 events: {
-onReady: () => {
+onReady: event => {
+if (player !== event.target) return;
 ready = true;
 initStarted = false;
 apiRetryCount = 0;
@@ -1844,6 +1988,7 @@ updateTrack();
 updateProgress();
 },
 onStateChange: event => {
+if (player !== event.target) return;
 const YTPS = window.YT?.PlayerState;
 const isPlaying = YTPS && event.data === YTPS.PLAYING;
 setPlaying(Boolean(isPlaying));
@@ -1854,7 +1999,7 @@ if (YTPS && event.data === YTPS.ENDED) stateText.textContent = tr('ended');
 window.setTimeout(updateTrack, 150);
 window.setTimeout(updateProgress, 150);
 },
-onError: event => handlePlayerError(event?.data)
+onError: event => { if (player === event.target) handlePlayerError(event.data); }
 }
 });
 playerReadyWatchdog = window.setTimeout(() => {
@@ -1869,8 +2014,9 @@ showSoftError(tr('initFailed'));
 window.onYouTubeIframeAPIReady = () => {
 initPlayerInstance(true);
 };
-function ensureYouTubeApi(force = false) {
+function ensurePlayer(force = false) {
 if (ready && player) return;
+if (COLLECTIONS[currentKey].nativeAudio) return loadAlbumAudio();
 if (window.YT && YT.Player) {
 initPlayerInstance(force);
 return;
@@ -1896,11 +2042,12 @@ initPlayerInstance(true);
 }
 };
 api.onerror = () => {
+if (COLLECTIONS[currentKey].nativeAudio) return;
 apiRequested = false;
 stopApiWatchdogs();
 if (apiRetryCount < 4) {
 apiRetryCount += 1;
-window.setTimeout(() => ensureYouTubeApi(true), 900 * apiRetryCount);
+window.setTimeout(() => ensurePlayer(true), 900 * apiRetryCount);
 } else {
 stateText.textContent = tr('youtubeTemp');
 showSoftError(tr('youtubeTempHelp'));
@@ -1919,7 +2066,7 @@ stopApiWatchdogs();
 apiRequested = false;
 if (!ready && apiRetryCount < 4) {
 apiRetryCount += 1;
-ensureYouTubeApi(true);
+ensurePlayer(true);
 } else if (!ready) {
 stateText.textContent = tr('clickYoutube');
 showSoftError(tr('scriptFailed'));
@@ -1927,9 +2074,17 @@ showSoftError(tr('scriptFailed'));
 }, 9000);
 }
 function togglePlayback() {
+if (COLLECTIONS[currentKey].nativeAudio) {
+if (!ready) {
+pendingAutoplay = true;
+loadAlbumAudio();
+} else if (player.getPlayerState() === 1) player.pauseVideo();
+else player.playVideo();
+return;
+}
 if (!player || !ready) {
 pendingCollection = currentKey;
-ensureYouTubeApi(true);
+ensurePlayer(true);
 stateText.textContent = tr('connecting');
 return;
 }
@@ -1943,6 +2098,7 @@ return;
 if (lastLoadedCollectionKey !== currentKey) {
 cueCollection(currentKey);
 window.setTimeout(() => {
+if (COLLECTIONS[currentKey].nativeAudio) return;
 try { player.playVideo(); } catch (error) {}
 }, 180);
 } else {
@@ -1950,6 +2106,7 @@ player.playVideo();
 }
 stateText.textContent = tr('starting');
 window.setTimeout(() => {
+if (COLLECTIONS[currentKey].nativeAudio) return;
 try { player.playVideo(); } catch (error) {}
 }, 320);
 } catch (error) {
@@ -2076,7 +2233,7 @@ setupCollectionCarousel();
 window.setTimeout(() => syncCollectionCarousel(currentKey, 'auto'), 0);
 document.addEventListener('keydown', event => {
 const target = event.target;
-if (target instanceof HTMLInputElement || target instanceof HTMLButtonElement || target instanceof HTMLAnchorElement) return;
+if (target instanceof HTMLSelectElement || target instanceof HTMLInputElement || target instanceof HTMLButtonElement || target instanceof HTMLAnchorElement) return;
 if (event.code === 'Space') {
 event.preventDefault();
 togglePlayback();
@@ -2086,7 +2243,7 @@ if (event.key === 'ArrowRight' && ready && player && COLLECTIONS[currentKey].typ
 if (event.key.toLowerCase() === 'f') favoriteBtn.click();
 });
 window.addEventListener('online', () => {
-if (!ready) ensureYouTubeApi(true);
+if (!ready) ensurePlayer(true);
 });
 homeBrand?.addEventListener('click', handleHomeRequest);
 homeBtn?.addEventListener('click', handleHomeRequest);
@@ -2166,7 +2323,7 @@ postControlPlayerState(true);
 if (event.data.type === 'andrik-control-player-toggle') {
 if (!ready || !player) {
 pendingAutoplay = true;
-ensureYouTubeApi(true);
+ensurePlayer(true);
 } else if (app.classList.contains('playing')) player.pauseVideo?.();
 else player.playVideo?.();
 }
@@ -2230,10 +2387,10 @@ applySiteMode();
 syncWakeLockButton();
 setupMediaSession();
 updateCollectionUI(currentKey);
-ensureYouTubeApi();
+ensurePlayer();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/service-worker.js?v=55.00-r487', { updateViaCache: 'none' }).catch(() => {});
 window.setTimeout(() => {
-if (!ready) stateText.textContent = tr('pressPlay');
+if (!ready && !COLLECTIONS[currentKey].nativeAudio) stateText.textContent = tr('pressPlay');
 }, 14000);
 window.addEventListener('beforeunload', () => {
 persistResumeState(true);

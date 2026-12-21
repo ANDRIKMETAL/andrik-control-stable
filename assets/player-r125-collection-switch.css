@@ -77,3 +77,8 @@
     text-overflow:ellipsis;
   }
 }
+
+.collection-actions [hidden], #albumZipLink[hidden]{display:none!important}
+#albumTrackPicker select, #collectionSelectR125{padding-right:0}
+.playlist-position{white-space:nowrap}
+#albumTrackPicker:focus-within{outline:2px solid #ade4ff;outline-offset:3px}

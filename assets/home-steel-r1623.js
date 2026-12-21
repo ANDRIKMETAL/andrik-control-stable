@@ -100,42 +100,23 @@
 
   const video = $('#homeHeroVideo');
   const motion = $('#heroMotionToggle');
-  const portrait = $('.h-hero-media img');
-  const still = portrait.src;
-  const animated = '/assets/lyra-loop-r1623.webp';
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let animate = !reduced.matches;
   let heroVisible = true;
-  let useImage = false;
 
   function motionState() {
-    const playing = useImage ? portrait.src !== still : !video.paused;
-    motion.hidden = false;
-    motion.classList.toggle('playing', playing);
-    motion.setAttribute('aria-label', playing ? motion.dataset.pauseLabel : motion.dataset.playLabel);
-  }
-  function shouldPlay() {
-    return animate && heroVisible && !document.hidden;
-  }
-  // Some mobile browsers block even muted autoplay in low-power mode.
-  function fallback() {
-    if (!shouldPlay() || useImage) return;
-    useImage = true;
-    video.autoplay = false;
-    video.pause();
-    video.hidden = true;
-    portrait.src = animated;
-    motionState();
+    motion.hidden = Boolean(video.error);
+    motion.classList.toggle('playing', !video.paused);
+    motion.setAttribute('aria-label', video.paused ? motion.dataset.playLabel : motion.dataset.pauseLabel);
   }
   function syncMotion() {
-    video.autoplay = shouldPlay() && !useImage;
-    if (useImage) {
-      portrait.src = shouldPlay() ? animated : still;
-    } else if (!shouldPlay()) {
-      video.pause();
-    } else {
+    video.autoplay = animate && heroVisible && !document.hidden;
+    if (video.autoplay) {
       video.muted = true;
-      video.play().catch(fallback);
+      // A blocked autoplay leaves the album poster and a working play button.
+      video.play().catch(motionState);
+    } else {
+      video.pause();
     }
     motionState();
   }
@@ -143,18 +124,18 @@
     video.classList.add('is-ready');
     motionState();
   });
-  video.addEventListener('pause', () => {
-    if (shouldPlay() && video.paused) fallback();
+  video.addEventListener('pause', motionState);
+  video.addEventListener('error', () => {
+    video.classList.remove('is-ready');
     motionState();
   });
-  video.addEventListener('error', fallback);
   motion.addEventListener('click', () => {
-    animate = !animate;
+    animate = video.paused;
     syncMotion();
   });
-
   reduced.addEventListener?.('change', () => {
-    if (reduced.matches) { animate = false; syncMotion(); }
+    animate = !reduced.matches;
+    syncMotion();
   });
   syncMotion();
 
@@ -162,7 +143,7 @@
   const bar = $('#singleBar');
   const audio = $('#singleBar audio');
   const play = $('#latestSinglePlayer button');
-  const playLabel = play.textContent;
+  const playLabel = play.getAttribute('aria-label');
   const error = $('#playerError');
   function openBar(open) {
     bar.hidden = !open;
@@ -170,8 +151,7 @@
   }
   function reflectAudio() {
     play.classList.toggle('playing', !audio.paused);
-    play.textContent = audio.paused ? playLabel : pauseLabel;
-    play.setAttribute('aria-label', play.textContent + ' — ' + $('#latestSingleTitle').textContent);
+    play.setAttribute('aria-label', (audio.paused ? playLabel : pauseLabel) + ' — ' + $('#latestSingleTitle').textContent);
   }
   function reportError() {
     error.textContent = playError;
@@ -228,18 +208,12 @@
     if (url.origin !== 'https://music.andrikmetal.com' && url.origin !== location.origin) return;
     const title = String(track.title || track.name).trim();
     if (!title) return;
-    const label = $('[data-single]');
-    label.textContent = label.dataset.single;
-    const longest = Math.max(...title.split(/\s+/).map(w => w.length));
-    const size = longest > 10 || title.length > 27 ? 'long' : longest > 7 || title.length > 16 ? 'medium' : 'short';
-    $('#singles').classList.add('premiere', size);
     $('#latestSingleTitle').textContent = title;
     $('#singleBar strong').textContent = title;
     audio.setAttribute('aria-label', title);
     audio.src = url.href;
     reflectAudio();
-    $('#latestSinglePlayer a').hidden = true;
-    play.hidden = false;
+    $('#latestSinglePlayer').hidden = false;
   }
 
 
@@ -324,7 +298,7 @@
     new IntersectionObserver(entries => set(entries[entries.length-1].isIntersecting), {rootMargin}).observe(element);
   }
 
-  observe($('.h-hero'), visible => { heroVisible = visible; syncMotion(); });
+  observe(video, visible => { heroVisible = visible; syncMotion(); });
   // A static source avoids fetching the GIF in reduced-motion mode.
   const gameStill = $('.h-game-art source');
   const gameToggle = $('#gameMotionToggle');

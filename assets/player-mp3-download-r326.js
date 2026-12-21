@@ -41,9 +41,20 @@ if(score>bestScore){best=t;bestScore=score}
 return best;
 }
 async function sync(force=false){
+// The audio player already knows the exact file, even for songs with identical titles.
+if('downloadUrl' in titleEl.dataset){
+lastKey='';
+btn.hidden=!titleEl.dataset.downloadUrl;
+if(btn.hidden){btn.removeAttribute('href');return}
+btn.href=titleEl.dataset.downloadUrl;
+btn.title=window.andrikPlayerT('downloadMp3')+': '+titleEl.textContent;
+btn.setAttribute('aria-label',btn.title);
+return;
+}
 const rawTitle=titleEl.textContent||'',n=norm(rawTitle);
 if(!n||/загрузка|loading/.test(n)){btn.hidden=true;lastKey='';return}
 await load(force);
+if('downloadUrl' in titleEl.dataset)return;
 const currentAlbum=albumEl?.textContent||'';
 const currentNo=currentTrackNumber();
 const best=chooseMatch(rawTitle,currentAlbum,currentNo);
@@ -60,7 +71,7 @@ window.addEventListener('focus',()=>sync(true),{passive:true});
 btn.addEventListener('click',()=>{
 if(btn.hidden||!btn.getAttribute('href'))return;
 const label=btn.querySelector('span:last-child');
-if(label){label.textContent='СКАЧАТЬ';setTimeout(()=>{if(label)label.textContent='MP3'},1800)}
+if(label){label.textContent=window.andrikPlayerT('downloadMp3');setTimeout(()=>{if(label)label.textContent='MP3'},1800)}
 });
 sync(true);
 })();

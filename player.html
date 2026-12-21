@@ -51,7 +51,7 @@ try { localStorage.setItem('andrikPreferredLanguage', lang); } catch (_) {}
 </script>
 <meta content="dark" name="color-scheme"/>
 <title>ANDRIK Player — официальные альбомы и Official Audio</title>
-<meta content="Официальный музыкальный плеер ANDRIK: No One to Become, Silent, BEYOND, ТРИКА, OCEAN, Illusion of Life и Official Audio." name="description"/>
+<meta content="Официальный музыкальный плеер ANDRIK: Вне имён, No One to Become, Silent, BEYOND, ТРИКА, OCEAN, Illusion of Life и Official Audio." name="description"/>
 <link href="https://andrikmetal.com/player" rel="canonical"/>
 <link href="/manifest.webmanifest?v=55.00-r87" id="appManifest" rel="manifest"/>
 <script>(() => {
@@ -170,6 +170,7 @@ if (link && lang !== 'ru') link.href = `/manifest-${lang}.webmanifest`;
 <label class="collection-switch-r125" for="collectionSelectR125">
   <span aria-hidden="true">♫</span>
   <select id="collectionSelectR125" aria-label="Выбрать альбом или коллекцию">
+    <option value="vne-imen">Вне имён</option>
     <option value="no-one-to-become">No One to Become</option>
     <option value="silent">Silent (Тишина)</option>
     <option value="beyond">BEYOND</option>
@@ -180,9 +181,14 @@ if (link && lang !== 'ru') link.href = `/manifest-${lang}.webmanifest`;
   </select>
 </label>
 <div class="collection-meta"><strong id="collectionName">OCEAN</strong><span id="collectionNote">10 треков · 2026</span></div>
+<label class="collection-switch-r125" id="albumTrackPicker" hidden>
+  <span aria-hidden="true">≡</span>
+  <select id="albumTrackSelect" aria-label="Выбрать трек" disabled></select>
+</label>
 <a class="open-youtube" data-force-app="youtube" data-web-url="https://youtube.com/playlist?list=PLOWKqAipKxhk" href="https://youtube.com/playlist?list=PLOWKqAipKxhk" id="collectionLink" rel="noopener"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21.6 7.1a2.8 2.8 0 0 0-2-2C17.9 4.6 12 4.6 12 4.6s-5.9 0-7.6.5a2.8 2.8 0 0 0-2 2A29 29 0 0 0 2 12a29 29 0 0 0 .4 4.9 2.8 2.8 0 0 0 2 2c1.7.5 7.6.5 7.6.5s5.9 0 7.6-.5a2.8 2.8 0 0 0 2-2A29 29 0 0 0 22 12a29 29 0 0 0-.4-4.9ZM10 15.2V8.8l5.5 3.2-5.5 3.2Z"></path></svg><span>Открыть на YouTube</span></a>
 </div>
 <div class="track-community-actions">
+<a class="track-comments-btn" id="albumZipLink" download hidden></a>
 <button aria-controls="lyricsPanel" aria-expanded="false" class="lyrics-toggle" id="lyricsToggleBtn" type="button"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14v2H5V5Zm0 4h14v2H5V9Zm0 4h10v2H5v-2Zm0 4h10v2H5v-2Z"></path></svg><span id="lyricsToggleText">Текст</span></button>
 <a class="track-comments-btn" href="/comments.html?song=project#page-top" id="commentsTrackBtn"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h16v12H8l-4 4V4Zm2 2v9.2L7.2 14H18V6H6Z"></path></svg><span id="commentsTrackText">Обсуждение</span></a>
 <a class="track-mp3-download-r322" id="trackMp3DownloadR322" href="#" hidden download aria-label="Скачать MP3 текущего трека"><span aria-hidden="true">↓</span><span>MP3</span></a>
@@ -195,16 +201,16 @@ if (link && lang !== 'ru') link.href = `/manifest-${lang}.webmanifest`;
 </main>
 <script defer="" src="/assets/pwa-install.js"></script>
 <script defer="" src="/assets/app-links-r797.js?v=55.00-r797"></script>
-<script defer="" src="/assets/player-i18n-v51.js?v=55.00-r1513"></script>
-<script defer="" src="/assets/player-v54-27-r141.js?v=r1513"></script>
+<script defer="" src="/assets/player-i18n-v51.js?v=55.00-vne-imen"></script>
+<script defer="" src="/assets/player-v54-27-r141.js?v=vne-imen"></script>
 
 <script defer src="/assets/push-v54-08.js?v=54.08-r675"></script>
 <script defer src="/assets/site-live-r438.js?v=55.00-r1156"></script>
 <link href="/assets/player-r85-fullscreen-fit.css?v=55.00-r85" rel="stylesheet"/>
 <link href="/assets/player-r86-album-carousel.css?v=55.00-r86" rel="stylesheet"/>
-<link href="/assets/player-r125-collection-switch.css?v=55.00-r125" rel="stylesheet"/>
+<link href="/assets/player-r125-collection-switch.css?v=55.00-vne-imen" rel="stylesheet"/>
 <link href="/assets/player-r141-control-shell.css?v=55.00-r141" rel="stylesheet"/>
-<script defer src="/assets/player-r86-album-carousel.js?v=55.00-r86"></script>
+<script defer src="/assets/player-r86-album-carousel.js?v=55.00-vne-imen"></script>
 
 <script defer src="/assets/player-r85-viewport-fit.js?v=55.00-r85"></script>
 <link href="/assets/player-equalizer-r329.css?v=55.00-r329" rel="stylesheet"/>
@@ -214,7 +220,7 @@ if (link && lang !== 'ru') link.href = `/manifest-${lang}.webmanifest`;
 body:not(.site-mode) .track-mp3-download-r322:not([hidden]){display:inline-flex!important;grid-column:1/-1!important;justify-self:center!important;margin-inline:auto!important}
 </style>
 
-<script defer src="/assets/player-mp3-download-r326.js?v=55.00-r1513"></script>
+<script defer src="/assets/player-mp3-download-r326.js?v=55.00-vne-imen"></script>
 <script defer src="/assets/control-version-sync-r482.js?v=55.00-r482"></script>
 </body>
 </html>

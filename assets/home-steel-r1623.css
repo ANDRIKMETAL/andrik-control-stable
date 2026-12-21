@@ -148,46 +148,77 @@ h2 + p { margin-top: 12px }
   position: relative;
   display: grid;
   align-items: center;
-  /* Reserve the first screen for the portrait, single and radio. */
-  min-height: max(456px, calc(100vh - var(--nav) - var(--radio-height)));
-  min-height: max(456px, calc(100svh - var(--nav) - var(--radio-height)));
-  padding-block: 52px;
-  background: radial-gradient(ellipse at 38% 70%,#291615,transparent 58%),#0a0809;
+  min-height: max(490px, calc(100vh - var(--nav) - var(--radio-height)));
+  min-height: max(490px, calc(100svh - var(--nav) - var(--radio-height)));
+  padding-block: 48px;
+  overflow: hidden;
+  background: #050c13;
 }
-.h-hero-media,.h-hero-media :is(img,video),.h-hero-media::after {
+/* Carry the storm across wide screens while keeping the title in the video visible. */
+.h-hero::before {
+  content: "";
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 50% 32%;
+  z-index: -1;
+  inset: -32px;
+  background: linear-gradient(90deg, #040810e6, #07101cc4 32%, #05101a38 78%),
+    url(vne-imen-poster.webp) center 24% / cover;
+  filter: blur(26px);
+  opacity: .76;
 }
 .h-hero-media {
-  z-index: -1;
-  left: auto;
-  width: min(62%, 1040px);
-  right: max(0px, (100% - 1860px) / 2);
-  mask-image: linear-gradient(90deg, transparent, #000 29%);
+  position: absolute;
+  right: var(--edge);
+  top: 0;
+  width: min(43%, 570px);
+  height: 100%;
+  display: grid;
+  place-items: center;
+  outline-offset: -3px;
 }
-.h-hero-media::after {
-  content: "";
-  background: linear-gradient(90deg,#0a0809,transparent 34%),linear-gradient(0deg,#0e090adb,transparent 27%);
+.h-hero-media :is(img,video) {
+  grid-area: 1 / 1;
+  position: absolute;
+  height: 100%;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  mask-image: linear-gradient(90deg, transparent, #000 10% 90%, transparent);
 }
 .h-hero-media video:not(.is-ready) { opacity: 0 }
-.h-hero-copy { max-width: min(51%, 630px) }
-.h-hero .h-eyebrow::before { content: ""; height: 1px; width: 38px; background: currentColor; margin-right: 14px }
+.h-hero-copy { max-width: min(50%, 600px) }
+.h-hero-copy > .h-eyebrow::before { content: ""; height: 1px; width: 38px; background: currentColor; margin-right: 14px }
 .h-hero h1 {
-  font-size: clamp(32px,3.8vw,56px);
+  font-size: clamp(49px, 7.1vw, 102px);
   line-height: 1;
-  letter-spacing: -.028em;
-  margin: 20px 0 16px;
+  letter-spacing: -.035em;
+  margin: 18px 0 12px;
 }
-.h-hero .premiere h1 { font-size: clamp(35px, 4.35vw, 64px) }
-.h-hero .premiere.medium h1 { font-size: clamp(31px, 3.65vw, 54px) }
-.h-hero .premiere.long h1 { font-size: clamp(28px, 3vw, 44px) }
-.h-hero p { color: #e3ded9; font-size: 17px }
-.h-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 30px; margin-top: 30px }
+.h-hero-copy > p:not([role]) { color: #d3e2ef; font: italic clamp(18px, 1.65vw, 25px)/1.4 Georgia, serif }
+.h-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px; margin-top: 30px }
 .h-actions .h-text-link { color: #f5f4f1 }
+#singles, #latestSinglePlayer { display: flex; align-items: center; gap: 14px }
+#singles {
+  border-top: 1px solid var(--line);
+  padding-top: 22px;
+  margin-top: clamp(30px, 6vh, 68px);
+  max-width: 460px;
+  justify-content: space-between;
+}
+#singles .h-eyebrow { font-size: 10px; margin-bottom: 3px }
+#latestSingleTitle { font: 400 19px/1.2 Russo, sans-serif }
+#latestSinglePlayer button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid #efc68e88;
+  color: var(--gold);
+}
+#latestSinglePlayer button:hover { background: #efc68e19 }
+#singles .h-text-link { flex: none; font-size: 14px }
 #latestSinglePlayer button::before,.h-motion::before {
   content: "";
   border-block: 8px solid transparent;
@@ -237,7 +268,7 @@ h2 + p { margin-top: 12px }
 #discography .h-section-head { margin-bottom: 12px }
 #albums-title { font-size: clamp(21px, 2vw, 29px) }
 .h-section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px }
-.h-albums { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px }
+.h-albums { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 16px }
 .h-art { overflow: hidden; border-radius: 5px; box-shadow: 0 0 0 1px var(--line) }
 .h-art img { width: 100%; aspect-ratio: 1 }
 .h-album h3 { font: 400 clamp(13px, 1vw, 15px)/1.24 Russo, sans-serif; color: #e2e7ec; margin-top: 8px; text-wrap: balance }
@@ -337,18 +368,22 @@ h2 + p { margin-top: 12px }
   .h-motion:hover { background: #0b0c0f }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .h-album:first-child .h-art img { animation: coverBreath 5s ease-in-out infinite alternate }
+  @keyframes coverBreath {
+    from { scale: .978; filter: brightness(.94) }
+    to { scale: 1; filter: brightness(1.09) }
+  }
   .h-art img,.h-features img { transition: transform .6s ease }
   @media (hover: hover) {
     .h-album:hover img,.h-features a:hover img { transform: scale(1.045) }
   }
 }
-@media (min-width: 1860px) {
-  .h-hero-media { mask-image: linear-gradient(90deg, transparent, #000 29% 78%,transparent) }
-}
 @media (max-width: 1080px) {
   :root { --edge: 4.5vw }
-  .h-hero-copy { max-width: 55% }
+  .h-hero-copy { max-width: 50% }
   .h-actions { column-gap: 18px }
+  .h-hero .h-button { padding-inline: 16px; font-size: 15px }
+  .h-hero .h-text-link { font-size: 14px }
   .h-features { grid-template-columns: 1.4fr 1fr }
   .h-feature { grid-template-columns: 38% 1fr }
   .h-albums { gap: 14px }
@@ -378,6 +413,16 @@ h2 + p { margin-top: 12px }
   .h-platforms a:nth-child(-n+2) { border-bottom: 0 }
   .h-about p { font-size: 15px }
 }
+@media (min-width: 761px) and (max-aspect-ratio: 1/1) {
+  .h-hero-media {
+    height: auto;
+    max-height: 100%;
+    aspect-ratio: 9 / 16;
+    top: 50%;
+    transform: translateY(-50%);
+    mask-image: linear-gradient(transparent, #000 6% 94%, transparent);
+  }
+}
 @media (max-width: 760px) {
   :root { --nav: 60px; --edge: 5vw; --radio-height: 88px }
   .brand { font-size: 18px; gap: 8px }
@@ -385,25 +430,34 @@ h2 + p { margin-top: 12px }
   .nav-shell { gap: 13px }
   .game-link { font-size: 13px; gap: 7px }
   .game-link svg { width: 21px }
-  /* Keep the full-width face above the copy, independent of title wrapping. */
-  .h-hero { align-items: end; padding: 104vw 0 27px; background: #0c080a }
-  .h-hero-media { width: 100%; max-height: 145vw; mask-image: none }
-  .h-hero-media :is(img,video) { object-position: 50% 42% }
-  .h-hero-media::after { background: linear-gradient(0deg,#0c080a 0%,#0c080ad9 16%,transparent 43%) }
-  .h-hero-copy { max-width: 100% }
+  .h-hero { padding: 0 0 22px; min-height: 0; background: #050c13 }
+  .h-hero::before { bottom: 20%; opacity: .5 }
+  .h-hero-media {
+    position: relative;
+    right: auto;
+    width: 100%;
+    height: min(177.78vw, 69svh);
+    min-height: 365px;
+    mask-image: linear-gradient(#000 91%,transparent);
+  }
+  .h-hero-media :is(img,video) { mask-image: linear-gradient(90deg,transparent,#000 7% 93%,transparent) }
+  .h-hero-copy { max-width: 420px; margin: auto }
   .h-motion { bottom: auto; top: 14px }
   .h-eyebrow { font-size: 10px; letter-spacing: .14em }
-  .h-hero .h-eyebrow::before { width: 24px; margin-right: 10px }
-  .h-hero h1 { font-size: min(7.5vw,35px); margin: 8px 0 6px }
-  .h-hero .premiere h1 { font-size: min(7.6vw, 37px) }
-  .h-hero .premiere.medium h1 { font-size: min(6.7vw, 33px) }
-  .h-hero .premiere.long h1 { font-size: min(5.8vw, 28px); max-width: 19em }
-  .h-hero p { font-size: 14px }
-  .h-actions { margin-top: 16px; gap: 10px; max-width: 365px; justify-content: space-between }
-  .h-button { font-size: clamp(13px,3.55vw,15px); min-height: 48px; gap: 9px; padding: 10px 4vw }
+  .h-hero-copy > .h-eyebrow { justify-content: center; margin-top: 4px }
+  .h-hero-copy > .h-eyebrow::before { display: none }
+  /* The title is printed on the artwork above. */
+  .h-hero h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0 }
+  .h-hero-copy > p:not([role]) { display: none }
+  .h-actions { margin-top: 12px; gap: 8px; justify-content: space-around }
+  #singles { padding-top: 15px; margin-top: 18px }
+  #latestSinglePlayer { gap: 10px }
+  #latestSingleTitle { font-size: 16px }
+  #singles .h-text-link { font-size: 13px }
+  .h-button,.h-hero .h-button { font-size: clamp(13px,3.55vw,15px); min-height: 48px; gap: 9px; padding: 10px 4vw }
   #latestSinglePlayer button::before { border-block-width: 6px; border-left-width: 10px }
   #latestSinglePlayer button.playing::before { border-width: 0 4px }
-  .h-text-link { gap: 6px; font-size: clamp(13px,3.35vw,15px) }
+  .h-text-link,.h-hero .h-text-link { gap: 6px; font-size: clamp(13px,3.35vw,15px) }
   .radio-bar { padding-block: 14px; gap: 12px }
   .h-radio-cover { width: 49px }
   .h-radio-copy { max-width: none }

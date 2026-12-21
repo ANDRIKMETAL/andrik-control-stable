@@ -1,17 +1,35 @@
-/* R1513 — sixth album; keep the established cover animation and platform buttons. */
-#album-no-one-to-become{grid-column:1/-1!important;grid-template-columns:minmax(260px,42%) minmax(0,1fr)!important;border-color:rgba(207,171,111,.38);background:linear-gradient(160deg,#14120f,#050b10 58%);scroll-margin-top:86px}
-#album-no-one-to-become .album-year{color:#e1c798}
-#album-no-one-to-become .album-name{font-size:clamp(2rem,5vw,3.5rem);line-height:1.08;overflow-wrap:normal}
-#album-no-one-to-become .album-art{width:100%;min-width:0;align-self:start;aspect-ratio:1;height:auto!important;overflow:hidden;background:#eeeae2}
-#album-no-one-to-become .album-info{min-width:0}
-#album-no-one-to-become .album-art img{display:block;width:100%;height:100%;object-fit:contain}
-#discography .discography-grid #album-no-one-to-become.album-card .album-art img.discography-breathe{object-fit:contain!important}
-#album-no-one-to-become .no-one-release-actions-r1513{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;width:100%!important}
-#album-no-one-to-become .no-one-release-actions-r1513>a{min-width:0!important;width:100%!important;max-width:none!important;justify-content:center!important;text-align:center}
-#album-no-one-to-become .no-one-release-actions-r1513 .album-player-link,#album-no-one-to-become .no-one-release-actions-r1513 .album-download-r446{grid-column:1/-1!important}
-#album-no-one-to-become .youtube-music-btn-r602{border-color:rgba(255,74,74,.42)!important;background:linear-gradient(145deg,rgba(82,16,20,.88),rgba(35,8,12,.94))!important}
+/* Shared full-width release cards. */
+:is(#album-no-one-to-become,#album-vne-imen){grid-column:1/-1!important;grid-template-columns:minmax(260px,42%) minmax(0,1fr)!important;border-color:rgba(207,171,111,.38);background:linear-gradient(160deg,#14120f,#050b10 58%);scroll-margin-top:86px}
+:is(#album-no-one-to-become,#album-vne-imen) .album-year{color:#e1c798}
+:is(#album-no-one-to-become,#album-vne-imen) .album-name{font-size:clamp(2rem,5vw,3.5rem);line-height:1.08;overflow-wrap:normal}
+:is(#album-no-one-to-become,#album-vne-imen) .album-art{width:100%;min-width:0;align-self:start;aspect-ratio:1;height:auto!important;overflow:hidden;background:#eeeae2}
+:is(#album-no-one-to-become,#album-vne-imen) .album-info{min-width:0}
+:is(#album-no-one-to-become,#album-vne-imen) .album-art img{display:block;width:100%;height:100%;object-fit:contain}
+#discography .discography-grid :is(#album-no-one-to-become,#album-vne-imen).album-card .album-art img.discography-breathe{object-fit:contain!important}
+:is(#album-no-one-to-become,#album-vne-imen) .no-one-release-actions-r1513{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;width:100%!important}
+:is(#album-no-one-to-become,#album-vne-imen) .no-one-release-actions-r1513>a{min-width:0!important;width:100%!important;max-width:none!important;justify-content:center!important;text-align:center}
+:is(#album-no-one-to-become,#album-vne-imen) .no-one-release-actions-r1513 .album-player-link,:is(#album-no-one-to-become,#album-vne-imen) .no-one-release-actions-r1513 .album-download-r446{grid-column:1/-1!important}
+:is(#album-no-one-to-become,#album-vne-imen) .youtube-music-btn-r602{border-color:rgba(255,74,74,.42)!important;background:linear-gradient(145deg,rgba(82,16,20,.88),rgba(35,8,12,.94))!important}
 .album-download-r446[hidden],[data-album-archive-note][hidden]{display:none!important}
-@media(min-width:1001px){body.home-r1190 .h-albums{grid-template-columns:repeat(6,minmax(0,1fr))}}
+@media(min-width:1001px){body.home-r1190 .h-albums{grid-template-columns:repeat(7,minmax(0,1fr))}}
 @media(min-width:641px) and (max-width:1000px){body.home-r1190 .h-albums{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:760px){#album-no-one-to-become{grid-template-columns:1fr!important}#album-no-one-to-become .album-art{aspect-ratio:1;height:auto!important}}
-@media(max-width:560px){#album-no-one-to-become .no-one-release-actions-r1513{gap:7px!important}#album-no-one-to-become .album-platform-link{padding-inline:6px!important}#album-no-one-to-become .album-platform-label{font-size:.76rem!important;line-height:1.15!important}}
+@media(max-width:760px){:is(#album-no-one-to-become,#album-vne-imen){grid-template-columns:1fr!important}:is(#album-no-one-to-become,#album-vne-imen) .album-art{aspect-ratio:1;height:auto!important}}
+@media(max-width:560px){:is(#album-no-one-to-become,#album-vne-imen) .no-one-release-actions-r1513{gap:7px!important}:is(#album-no-one-to-become,#album-vne-imen) .album-platform-link{padding-inline:6px!important}:is(#album-no-one-to-become,#album-vne-imen) .album-platform-label{font-size:.76rem!important;line-height:1.15!important}}
+
+#album-vne-imen {
+  border-color: #87c8ec59;
+  background: radial-gradient(ellipse at top left, #19364b, #07121d 55%, #04090e);
+}
+#album-vne-imen .album-art { display: block; background: #04090e }
+#album-vne-imen .album-year { color: #a4d6f5 }
+#album-vne-imen .album-art:focus-visible { outline: 3px solid #b9e8ff; outline-offset: -4px }
+#discography .discography-grid #album-vne-imen .album-art img.discography-breathe {
+  animation: vneImenBreath 5s ease-in-out infinite alternate both !important;
+}
+@keyframes vneImenBreath {
+  from { transform: scale(.978); filter: brightness(.94) }
+  to { transform: scale(1); filter: brightness(1.09) }
+}
+@media (prefers-reduced-motion: reduce) {
+  #discography .discography-grid #album-vne-imen .album-art img.discography-breathe { animation: none !important }
+}
