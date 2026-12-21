@@ -35,24 +35,20 @@ jobs:
           set -euo pipefail
           ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I -' <<'PY'
           from pathlib import Path
-          import hashlib, re
-          # Count exact slot-list matches only. Do not copy sources, settings or media to CI.
-          root = Path('/opt/andrik-radio/radio247')
-          for name in ['server.mjs','album-pingpong-r1479.mjs','visual-controls-r1442.mjs']:
-           p=root/name
-           if not p.is_file() or p.is_symlink(): raise RuntimeError('Unexpected radio path: '+name)
-           src=p.read_text()
-           print('SLOT_CHECK',name,hashlib.sha256(src.encode()).hexdigest(),len(src),flush=True)
-           counts={k:src.count(needle) for k,needle in {
-           'album6':'no-one-to-become','album7':'vne-imen','extras':'extras',
-           'array':"'silent','no-one-to-become'",'regex':'|silent|no-one-to-become',
-           'mixed':"'beyond','silent','extras'",'types':'|beyond|silent|extras',
-           'radio':'function radioBackgroundSlotForItemR1211(item){','map':"'no-one-to-become':'https://andrikmetal.com/assets/",
-           'filter':'scale=1920:1080:flags=lanczos,setsar=1,format=yuv420p',
-           'album6test':"return 'no-one-to-become';",'version':"+R1671-BG-HEADROOM'",'slotKind':'kind(slot)',
-           'loop':'album-loop-r1473-','studio':'RADIO_STUDIO_ALBUM_SLOTS_R1321',
-           'list':'Object.keys(','sixth':'R1514-SIXTH-ALBUM-SLOT'}.items()}
-           print('SLOT_COUNTS',counts,flush=True)
-           for s in re.findall(r"""\[(?:\s*['"][a-z0-9-]+['"]\s*,?){4,12}\s*\]""",src):
-            if 'illusion' in s and 'ocean' in s: print('SLOT_LIST',','.join(v for v in re.findall('[a-z0-9-]+',s) if v in ['illusion','ocean','trika','beyond','silent','no-one-to-become','vne-imen','extras']))
+          import re,hashlib
+          # Check dependencies of the reverse-loop builder. Report only slot counts and module basenames.
+          root=Path('/opt/andrik-radio/radio247')
+          seen=set()
+          def check(name):
+              if name in seen: return
+              seen.add(name)
+              p=root/name
+              if not p.is_file() or p.is_symlink(): raise RuntimeError('Unexpected loop module')
+              s=p.read_text()
+              print('SLOT_CHECK',name,hashlib.sha256(s.encode()).hexdigest(),len(s),'sixth',s.count('no-one-to-become'),'fifth',s.count('silent'),'array',s.count("'silent','no-one-to-become'"),'extra',s.count('extras'))
+              for child in set(re.findall(r"""['"]\./([a-zA-Z0-9_-]+\.mjs)['"]""",s)):
+                  if 'album' in child or 'visual' in child or 'loop' in child or 'pingpong' in child:
+                      check(child)
+          check('album-pingpong-r1479.mjs')
+          check('visual-controls-r1442.mjs')
           PY
