@@ -177,9 +177,9 @@ public final class MasteringActivity extends Activity {
   log=text(exporting,prefs.getString("lastLog","Пока нет обработанных файлов."),14,Home.SUBTLE);
 
   int index=Math.max(0,Math.min(MasterPresets.NAMES.length-1,prefs.getInt("slot",MasterPresets.NAMES.length-1)));
-  presetChanging=true;preset.setSelection(index);applyOptions(readPreset(index));
+  presetChanging=true;preset.setSelection(index);loadPreset(index);
   presetChanging=false;
-  preset.setOnItemSelectedListener(selected(i->{if(!presetChanging){prefs.edit().putInt("slot",i).apply();applyOptions(readPreset(i));}}));
+  preset.setOnItemSelectedListener(selected(i->{if(!presetChanging){prefs.edit().putInt("slot",i).apply();loadPreset(i);}}));
  }
 
  private LinearLayout section(String title,boolean open){
@@ -261,7 +261,7 @@ public final class MasteringActivity extends Activity {
    enabled.setChecked(on);body.setVisibility(on?View.VISIBLE:View.GONE);
    for(int i=0;i<values.length;i++)fields[i].put(values[i]);
   }
-  double get(int i,double neutral){return enabled.isChecked()?fields[i].read():neutral;}
+  double get(int i,double neutral,boolean all){return all||enabled.isChecked()?fields[i].read():neutral;}
  }
  private Group group(LinearLayout in,String title,Spec... specs){
   CheckBox on=check(in,title,false);
@@ -277,14 +277,14 @@ public final class MasteringActivity extends Activity {
  }
  private static int match(int[] array,int val,int fallback){for(int i=0;i<array.length;i++)if(array[i]==val)return i;return fallback;}
  private static int position(Spinner s){return Math.max(0,s.getSelectedItemPosition());}
- private MasterBackend.Options options(){
+ private MasterBackend.Options options(boolean all){
   MasterDsp.Settings neutral=MasterDsp.Settings.neutral();
   MasterDsp.Settings settings=new MasterDsp.Settings(
-   eq.get(0,neutral.eqHz()),eq.get(1,neutral.eqQ()),eq.get(2,0),bass.get(0,0),high.get(0,0),
-   compression.get(0,neutral.compThresholdDb()),compression.get(1,1),
-   dynamic.get(0,neutral.dynamicHz()),dynamic.get(1,neutral.dynamicThresholdDb()),dynamic.get(2,0),
-   deEss.get(0,neutral.deEssHz()),deEss.get(1,neutral.deEssThresholdDb()),deEss.get(2,0),
-   width.get(0,1),ms.get(0,0),ms.get(1,0),saturation.get(0,0));
+   eq.get(0,neutral.eqHz(),all),eq.get(1,neutral.eqQ(),all),eq.get(2,0,all),bass.get(0,0,all),high.get(0,0,all),
+   compression.get(0,neutral.compThresholdDb(),all),compression.get(1,1,all),
+   dynamic.get(0,neutral.dynamicHz(),all),dynamic.get(1,neutral.dynamicThresholdDb(),all),dynamic.get(2,0,all),
+   deEss.get(0,neutral.deEssHz(),all),deEss.get(1,neutral.deEssThresholdDb(),all),deEss.get(2,0,all),
+   width.get(0,1,all),ms.get(0,0,all),ms.get(1,0,all),saturation.get(0,0,all));
   int ti=position(target),fi=position(format),ri=position(rate);
   double goal=ti<TARGETS.length?TARGETS[ti]:customTarget.read();
   MasterBackend.Format selected=MasterBackend.Format.values()[fi];
@@ -316,10 +316,28 @@ public final class MasteringActivity extends Activity {
   MasterBackend.Options fallback=MasterPresets.preset(slot);
   return MasterPresets.decode(prefs.getString("profile."+slot,""),fallback);
  }
+ private Group[] tools(){return new Group[]{eq,bass,high,compression,dynamic,deEss,width,ms,saturation};}
+ private int mask(){
+  int bits=0;Group[] groups=tools();
+  for(int i=0;i<groups.length;i++)if(groups[i].enabled().isChecked())bits|=1<<i;
+  return bits;
+ }
+ private void loadPreset(int slot){
+  applyOptions(readPreset(slot));
+  int bits=prefs.getInt("tools."+slot,-1);
+  if(bits<0)return;
+  Group[] groups=tools();
+  for(int i=0;i<groups.length;i++){
+   boolean on=(bits&(1<<i))!=0;
+   groups[i].enabled().setChecked(on);
+   groups[i].body().setVisibility(on?View.VISIBLE:View.GONE);
+  }
+ }
  private void savePreset(){
-  MasterBackend.Options o=readOptions();if(o==null)return;
+  MasterBackend.Options o;
+  try{o=options(true);}catch(IllegalArgumentException ex){alert("Проверь настройки профиля",reason(ex));return;}
   int i=position(preset);
-  prefs.edit().putString("profile."+i,MasterPresets.encode(o)).putInt("slot",i).apply();
+  prefs.edit().putString("profile."+i,MasterPresets.encode(o)).putInt("tools."+i,mask()).putInt("slot",i).apply();
   status.setText("Сохранён профиль: "+MasterPresets.NAMES[i]);
  }
  private void resetPreset(){
@@ -328,12 +346,12 @@ public final class MasteringActivity extends Activity {
   new AlertDialog.Builder(this).setTitle("Сбросить "+MasterPresets.NAMES[i]+"?")
    .setMessage("Сохранённые настройки этого профиля заменятся заводскими.")
    .setPositiveButton("Сбросить",(d,n)->{
-    prefs.edit().remove("profile."+i).apply();applyOptions(MasterPresets.preset(i));
+    prefs.edit().remove("profile."+i).remove("tools."+i).apply();applyOptions(MasterPresets.preset(i));
     status.setText("Профиль восстановлен.");
    }).setNegativeButton("Отмена",null).show();
  }
  private MasterBackend.Options readOptions(){
-  try{return options();}
+  try{return options(false);}
   catch(IllegalArgumentException ex){status.setText("Проверь настройки: "+reason(ex));alert("Проверь настройки",reason(ex));return null;}
  }
  private void pick(int kind){
