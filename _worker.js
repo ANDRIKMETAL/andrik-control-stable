@@ -18614,8 +18614,18 @@ return json({ok:true,albums,checkedAt:new Date().toISOString(),builder:'browser-
 }
 async function handleMusicAlbumsPublicStatusR446(request,env){
 const bucket=getMusicBucketR314(env); if(!bucket)return json({ok:false,error:'music-bucket-not-configured'},503);
+const {removed}=await readCategoryRemovals(bucket);
 const albums=[];
-for(const def of Object.values(MUSIC_ALBUMS_R446))albums.push(await musicAlbumStatusOneR446(bucket,def,true));
+for(const def of Object.values(MUSIC_ALBUMS_R446)){
+  const album=await musicAlbumStatusOneR446(bucket,def,true);
+  album.tracks=album.tracks.filter(t=>!categoryTrackHidden(removed,t));
+  if(album.trackCount!==album.tracks.length){
+    album.removedTrackCount=album.trackCount-album.tracks.length;
+    album.trackCount=album.tracks.length;
+    album.totalBytes=album.tracks.reduce((bytes,t)=>bytes+t.size,0);
+  }
+  albums.push(album);
+}
 return json({ok:true,albums,checkedAt:new Date().toISOString(),version:'R1210-SILENT-ZIP-NATIVE'},200,JSON_HEADERS);
 }
 function musicAlbumUploadIdR446(request){
@@ -18855,9 +18865,20 @@ const used=new Set(tracks.map(e=>e.track));for(const e of remaining){let n=1;whi
 tracks=tracks.filter(e=>e.track>=1&&e.track<=15).slice(0,15).map(e=>({...e,title:COVERS_ARCHIVE_R1176.titles[e.track]||String(e.name).split('/').pop().replace(/^\s*\d{1,2}\s*[-_.]?\s*/,'').replace(/\.mp3$/i,'')}));
 const index={etag,size,uploaded:head.uploaded||null,tracks};coversArchiveCacheR1176={etag,expiresAt:Date.now()+10*60*1000,index};return index;
 }
+function categoryArchiveCovers(index){
+  return index.tracks.map(e=>({...e,key:'covers/__archive__/'+e.track,uploaded:index.uploaded}));
+}
 async function handleCoversArchiveListR1176(request,env){
 const bucket=getMusicBucketR314(env);if(!bucket)return json({ok:false,error:'music-bucket-not-configured'},503);
-try{const index=await coversArchiveIndexR1176(bucket);return json({ok:true,version:'R1176-COVERS-ZIP-NATIVE',trackCount:index.tracks.length,archiveSize:index.size,tracks:index.tracks.map(e=>({track:e.track,title:e.title,size:e.uncompressedSize,streamUrl:`/api/music/covers-archive-track?track=${e.track}`,downloadUrl:`/api/music/covers-archive-track?track=${e.track}&download=1`}))},200,PUBLIC_CACHE_HEADERS)}
+try{
+  const [index,{removed}]=await Promise.all([coversArchiveIndexR1176(bucket),readCategoryRemovals(bucket)]);
+  const tracks=categoryArchiveCovers(index).filter(e=>!categoryTrackHidden(removed,e)).map(e=>({
+    track:e.track,title:e.title,size:e.uncompressedSize,
+    streamUrl:`/api/music/covers-archive-track?track=${e.track}`,
+    downloadUrl:`/api/music/covers-archive-track?track=${e.track}&download=1`
+  }));
+  return json({ok:true,version:'R1176-COVERS-ZIP-NATIVE',trackCount:tracks.length,archiveSize:index.size,tracks});
+}
 catch(error){const code=String(error?.message||error);return json({ok:false,error:code,message:code==='covers-zip-not-found'?'Архив каверов ещё не найден в R2.':'Не удалось прочитать ZIP-архив каверов.'},404)}
 }
 async function inflateZipEntryR1176(bytes,method){
@@ -19104,8 +19125,7 @@ const hiddenSingleKeysR1623 = new Set([
   'singles/zhivi_seychas.mp3',
   'singles/bezdna_eto_ty.mp3'
 ]);
-async function handleMusicSinglesListR316(request, env) {
-const bucket=getMusicBucketR314(env); if(!bucket) return json({ok:false,error:'music-bucket-not-configured'},503);
+async function musicReleaseList(bucket) {
 const listed=await musicListPublicReleaseObjectsR1162(bucket);
 const tracks0=listed.objects.map(musicSingleTrackR1028);
 const {kept,duplicates}=musicDedupeSingleTracksR1028(tracks0.filter(track=>!hiddenSingleKeysR1623.has(track.key)));
@@ -19118,7 +19138,7 @@ beyondSingleRemovalNumberR1159D(track?.title||track?.name)===0
 )
 );
 const tracks=publicReleases.map(({normalizedTitleR1028,...track})=>track);
-return json({
+return {
 ok:true,
 version:'R1162-SINGLES+COVERS-SEPARATE-R2',
 generatedAt:new Date().toISOString(),
@@ -19127,9 +19147,90 @@ scanPages:listed.rounds,
 duplicateTitlesHidden:duplicates.length,
 silentAlbumDuplicatesHidden:silentAlbumDuplicates.length,
 beyondAlbumDuplicatesHidden:beyondAlbumDuplicates.length,
-latestKey:tracks[0]?.key||'',
 tracks
-});
+};
+}
+
+// Visibility is scoped to the exact recording. Replacing a file creates a new version.
+const CATEGORY_REMOVALS_KEY='control/release-category-removals.json';
+const RELEASE_CATEGORIES=[
+  {slug:'singles',label:'Синглы'},
+  {slug:'covers',label:'Каверы'},
+  ...Object.values(MUSIC_ALBUMS_R446).filter(a=>a.slug!=='covers').map(({slug,label})=>({slug,label}))
+];
+async function readCategoryRemovals(bucket){
+  const object=await bucket.get(CATEGORY_REMOVALS_KEY);
+  // Initial state only. Saving an empty object after a restore overrides this default.
+  if(!object)return {etag:null,removed:{'singles/tishina_vnutri.mp3':'2026-11-12T03:10:12.290Z'}};
+  const removed=await object.json();
+  if(!removed||Array.isArray(removed)||typeof removed!=='object'||Object.values(removed).some(v=>typeof v!=='string')){
+    throw new Error('invalid-category-removals');
+  }
+  return {etag:object.etag,removed};
+}
+function categoryTrackVersion(track){
+  return track.uploaded ? new Date(track.uploaded).toISOString() : 'bytes-'+(track.size||track.uncompressedSize||0);
+}
+function categoryTrackHidden(removed,track){
+  return removed[track.key]===categoryTrackVersion(track);
+}
+async function handleMusicSinglesListR316(request,env){
+  const bucket=getMusicBucketR314(env);
+  if(!bucket)return json({ok:false,error:'music-bucket-not-configured'},503);
+  const [data,{removed}]=await Promise.all([musicReleaseList(bucket),readCategoryRemovals(bucket)]);
+  const tracks=data.tracks.filter(t=>!categoryTrackHidden(removed,t));
+  return json({...data,tracks,latestKey:tracks[0]?.key||''});
+}
+async function categorySourceTracks(bucket,category){
+  if(category==='singles'||category==='covers'){
+    const {tracks}=await musicReleaseList(bucket);
+    if(category==='singles')return tracks.filter(t=>t.releaseType==='single');
+    const covers=tracks.filter(t=>t.releaseType==='cover');
+    try{
+      return covers.concat(categoryArchiveCovers(await coversArchiveIndexR1176(bucket)));
+    }catch(error){
+      if(error.message==='covers-zip-not-found')return covers;
+      throw error;
+    }
+  }
+  return (await musicAlbumStatusOneR446(bucket,MUSIC_ALBUMS_R446[category],true)).tracks;
+}
+async function handleReleaseCategory(request,env){
+  if(!adminAuthorized(request,env))return json({ok:false,error:'unauthorized'},401);
+  const bucket=getMusicBucketR314(env);
+  if(!bucket)return json({ok:false,error:'music-bucket-not-configured'},503);
+  const save=request.method==='POST';
+  if(save&&!isSameOrigin(request))return json({ok:false,error:'origin'},403);
+  if(save&&request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json'){
+    return json({ok:false,error:'expected-json'},415);
+  }
+  const body=save?await request.json().catch(()=>null):null;
+  const category=save?body?.category:new URL(request.url).searchParams.get('category');
+  if(!RELEASE_CATEGORIES.some(c=>c.slug===category)||save&&typeof body.hidden!=='boolean'){
+    return json({ok:false,error:'invalid-category-request'},400);
+  }
+  try{
+    const [tracks,{etag,removed}]=await Promise.all([categorySourceTracks(bucket,category),readCategoryRemovals(bucket)]);
+    if(save){
+      const current=tracks.find(t=>t.key===body.key);
+      if(!current||categoryTrackVersion(current)!==body.version){
+        return json({ok:false,error:'stale-track',message:'Список треков изменился. Обновите его и выберите трек заново.'},409);
+      }
+      if(body.hidden)removed[current.key]=body.version;
+      else delete removed[current.key];
+      // Avoid losing a concurrent edit from a second Control session.
+      const written=await bucket.put(CATEGORY_REMOVALS_KEY,JSON.stringify(removed),{
+        onlyIf:etag?{etagMatches:etag}:new Headers({'If-None-Match':'*'}),
+        httpMetadata:{contentType:'application/json',cacheControl:'no-store'}
+      });
+      if(!written)return json({ok:false,error:'category-changed',message:'Категория уже изменилась. Обновите список.'},409);
+    }
+    return json({ok:true,category,categories:RELEASE_CATEGORIES,tracks:tracks.map(t=>({
+      key:t.key,title:t.title,track:String(t.track||''),version:categoryTrackVersion(t),hidden:categoryTrackHidden(removed,t)
+    }))});
+  }catch(error){
+    return json({ok:false,error:'category-unavailable',message:'Не удалось обновить категорию. Проверьте список перед повторной попыткой.'},503);
+  }
 }
 async function musicSilentSinglesCleanupPlanR1159C(bucket){
 const def=MUSIC_ALBUMS_R446.silent;
@@ -22897,6 +22998,7 @@ if (path === '/api/music/downloads' && request.method === 'GET') return await ha
 if (path === '/api/music/download' && request.method === 'GET') return await handleMusicDownloadR327(request, env);
 if (path === '/api/control/radio-exclude-r1029' && ['GET','POST'].includes(request.method)) return await handleRadioExcludeR1029(request, env);
 if (path === '/api/control/r2-storage-r922' && ['GET','PATCH','DELETE'].includes(request.method)) return await handleR2StorageR922(request, env);
+if (path === '/api/control/music/category' && ['GET','POST'].includes(request.method)) return await handleReleaseCategory(request, env);
 if (path === '/api/control/music/library' && request.method === 'GET') return await handleMusicLibraryR317(request, env);
 if (path === '/api/control/music/file' && request.method === 'GET') return await handleMusicFileR317(request, env);
 if (path === '/api/control/music/mp3' && request.method === 'PUT') return await handleMusicMp3PutR314(request, env);

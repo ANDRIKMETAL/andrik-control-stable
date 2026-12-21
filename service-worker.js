@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '55.00-vne-imen';
+const VERSION = '55.00-release-motion-2';
 const IS_CONTROL_HOST = self.location.hostname.toLowerCase() === 'control.andrikmetal.com';
 async function deleteControlCaches(){
 if(!self.caches) return;
@@ -33,8 +33,8 @@ const CORE = [
 "/assets/v50-26.css?v=52.03",
 "/assets/pwa-install.css",
 "/assets/pwa-install.js",
-"/assets/home-steel-r1623.css?v=vne-imen",
-"/assets/home-steel-r1623.js?v=vne-imen",
+"/assets/home-steel-r1623.css?v=release-motion-2",
+"/assets/home-steel-r1623.js?v=release-motion-2",
 "/assets/fonts/RussoOne-Regular-r1459.ttf",
 "/assets/home-links-r1453.js?v=r1523",
 "/assets/andrik-radio-mini-r1199.webp",

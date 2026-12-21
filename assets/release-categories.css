@@ -1,0 +1,41 @@
+#releaseCategoryOpen { margin-top: 6px; width: 100% }
+#acs-categories { scroll-margin-block-start: 12px; font: 14px/1.4 system-ui, sans-serif; color: #eef6ff }
+#acs-categories .acs-body { padding: 10px 12px }
+@media (max-width: 480px) {
+  #acs-categories .acs-body > p { padding-left: 12px }
+}
+#acs-categories p, #releaseCategoryStatus {
+  margin: 0 0 10px;
+  color: #bdcedd;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#releaseCategoryStatus:empty { display: none }
+#releaseCategoryStatus.is-error { color: #ffc0b7 }
+#acs-categories .category-tools {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: end;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+#acs-categories label { display: grid; gap: 4px; min-width: 0 }
+#acs-categories select {
+  width: 100%;
+  color: #eef6ff;
+  background: #0c1520;
+  border: 1px solid #405161;
+}
+#acs-categories ul { margin: 5px 0; padding: 0; list-style: none }
+#acs-categories li {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding-block: 6px;
+  border-top: 1px solid var(--ac-border);
+  overflow-wrap: anywhere;
+}
+#acs-categories li button { min-width: 82px }
+#acs-categories #releaseVisibleTracks button { color: #ffcebf !important; border-color: #835447 !important; background: #2a1c1c !important }
+#releaseHidden > summary { cursor: pointer; padding: 12px 0; color: var(--ac-accent); font-weight: 700 }

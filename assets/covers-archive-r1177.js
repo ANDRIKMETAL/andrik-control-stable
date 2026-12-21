@@ -42,7 +42,12 @@ if(track) shareTrack(track,btn);
 }
 async function load(){try{
 const response=await fetch(`/api/music/covers-archive?r1177=${Date.now()}`,{cache:'no-store'});const data=await response.json().catch(()=>({}));if(!response.ok||!data.ok)throw new Error(data.message||data.error||`HTTP ${response.status}`);
-const tracks=Array.isArray(data.tracks)?data.tracks:[];if(!tracks.length)throw new Error('В архиве не найдены MP3.');
+const tracks=Array.isArray(data.tracks)?data.tracks:[];
+const heading=root.closest('.covers-card')?.querySelector('h2');
+const count=tracks.length;
+const word=new Intl.PluralRules('ru').select(count);
+if(heading)heading.textContent=count+' '+(word==='one'?'ПЕСНЯ':word==='few'?'ПЕСНИ':'ПЕСЕН');
+if(!count){root.textContent='В этом списке пока нет каверов.';return}
 root.innerHTML=tracks.map(t=>`<article class="covers-track" data-track="${Number(t.track)||0}"><div class="covers-track-head"><span class="covers-track-no">${String(Number(t.track)||0).padStart(2,'0')}</span><div class="covers-track-title">${esc(t.title)}</div></div><audio class="covers-native" data-cover-track="${Number(t.track)||0}" controls preload="metadata" src="${esc(t.streamUrl)}"></audio><button class="covers-share" type="button" data-share-cover="${Number(t.track)||0}">🔗 Поделиться ссылкой</button></article>`).join('');
 bind(tracks);
 }catch(error){root.innerHTML=`<div class="covers-status">Не удалось открыть архив каверов.<br>${esc(error.message||error)}</div>`}}

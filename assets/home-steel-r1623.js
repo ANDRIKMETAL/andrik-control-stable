@@ -101,8 +101,9 @@
   const video = $('#homeHeroVideo');
   const motion = $('#heroMotionToggle');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  let animate = !reduced.matches;
+  let animate = true;
   let heroVisible = true;
+  let autoplayBlocked = false;
 
   function motionState() {
     motion.hidden = Boolean(video.error);
@@ -113,14 +114,19 @@
     video.autoplay = animate && heroVisible && !document.hidden;
     if (video.autoplay) {
       video.muted = true;
-      // A blocked autoplay leaves the album poster and a working play button.
-      video.play().catch(motionState);
+      if (video.paused && !autoplayBlocked) {
+        video.play().catch(error => {
+          autoplayBlocked = error.name === 'NotAllowedError';
+          motionState();
+        });
+      }
     } else {
       video.pause();
     }
     motionState();
   }
   video.addEventListener('playing', () => {
+    autoplayBlocked = false;
     video.classList.add('is-ready');
     motionState();
   });
@@ -130,13 +136,19 @@
     motionState();
   });
   motion.addEventListener('click', () => {
+    autoplayBlocked = false;
     animate = video.paused;
     syncMotion();
   });
-  reduced.addEventListener?.('change', () => {
-    animate = !reduced.matches;
+  // Retry a blocked autoplay within a user gesture, without consuming the album link.
+  function retryAutoplay(event) {
+    if (!autoplayBlocked || !animate || motion.contains(event.target)) return;
+    autoplayBlocked = false;
     syncMotion();
-  });
+  }
+  document.addEventListener('click', retryAutoplay, {passive: true});
+  document.addEventListener('touchend', retryAutoplay, {passive: true});
+  document.addEventListener('keydown', retryAutoplay, {passive: true});
   syncMotion();
 
   // One audio element for the entire page, including native seeking and volume.

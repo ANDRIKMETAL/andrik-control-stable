@@ -24,12 +24,17 @@
 #album-vne-imen .album-year { color: #a4d6f5 }
 #album-vne-imen .album-art:focus-visible { outline: 3px solid #b9e8ff; outline-offset: -4px }
 #discography .discography-grid #album-vne-imen .album-art img.discography-breathe {
-  animation: vneImenBreath 5s ease-in-out infinite alternate both !important;
+  animation: vneImenBreath 2.85s ease-in-out -.5s infinite alternate both !important;
+  --breath-start: .963;
+  --breath-end: 1.025;
 }
 @keyframes vneImenBreath {
-  from { transform: scale(.978); filter: brightness(.94) }
-  to { transform: scale(1); filter: brightness(1.09) }
+  from { transform: scale(var(--breath-start)); filter: brightness(.9) saturate(.94) }
+  to { transform: scale(var(--breath-end)); filter: brightness(1.13) saturate(1.13) }
 }
 @media (prefers-reduced-motion: reduce) {
-  #discography .discography-grid #album-vne-imen .album-art img.discography-breathe { animation: none !important }
+  #discography .discography-grid #album-vne-imen .album-art img.discography-breathe {
+    --breath-start: .976;
+    --breath-end: 1.016;
+  }
 }

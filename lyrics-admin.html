@@ -67,6 +67,7 @@ manifest.rel = 'manifest'; manifest.href = '/admin-manifest.webmanifest?v=55.00-
 .album-zip-card-r446 .album-zip-actions-r446 .btn,.album-zip-card-r446 .album-zip-actions-r446 a{min-width:0!important;width:100%!important;white-space:normal!important}
 </style>
 <link href="/assets/silent-admin-r1159.css?v=55.00-r1159" rel="stylesheet"/><link rel="stylesheet" href="/assets/control-compact-sections.css?v=api-recovery-20261215">
+<link rel="stylesheet" href="/assets/release-categories.css?v=1">
 </head>
 <body class="trika-standalone-page comments-admin-page control-page lyrics-admin-page acs-compact" data-control-section="releases"><nav class="topbar control-topbar control-detail-topbar"><div class="wrap nav-shell"><a aria-label="Открыть главный сайт ANDRIK" class="control-center-logo" href="https://andrikmetal.com/" id="controlCenterLogo"><img alt="" class="logo-ok" src="/assets/control-topbar-eye-triangle.jpg?v=55.00-r129"/><img alt="" class="logo-error" src="/assets/andrik-control-red-triangle-192.png"/></a><div class="nav-links control-nav-links control-detail-nav"><a href="/admin/">⌂ Главная</a></div></div></nav>
 <main class="admin-main"><div class="wrap"><header class="admin-header control-header acs-header"><div class="acs-brand">ANDRIK CONTROL</div><h1>Релизы</h1><p>Музыка · тексты · публикации</p></header>
@@ -90,10 +91,36 @@ manifest.rel = 'manifest'; manifest.href = '/admin-manifest.webmanifest?v=55.00-
 <div class="single-r2-progress-r560" aria-hidden="true"><span id="singleR2ProgressBarR560"></span></div>
 <div class="single-r2-mini-actions-r560"><button class="btn" disabled id="singleR2RenameR560" type="button">✎ Название</button><button class="btn" disabled id="mp3R2Copy" type="button">🔗 Ссылка</button><button class="btn admin-danger" disabled id="mp3R2Delete" type="button">Удалить</button></div>
 <div class="admin-status" id="mp3R2Status">WAV или MP3 + обложка → MP3 320 kbps с тегами → R2.</div>
+<button type="button" class="btn" id="releaseCategoryOpen" aria-controls="acs-categories">Треки категории</button>
 </section>
 
 
 </div></details>
+<details class="acs-fold" id="acs-categories">
+  <summary><span class="acs-copy"><strong>Треки по категориям</strong><small>Убрать из списка или вернуть трек</small></span><i class="acs-chevron" aria-hidden="true"></i></summary>
+  <div class="acs-body">
+    <p>Меняется только список выбранной категории на сайте. Записи, другие категории и ZIP-архивы сохраняются.</p>
+    <div class="category-tools">
+      <label>Категория
+        <select id="releaseCategory">
+          <option value="singles">Синглы</option>
+          <option value="covers">Каверы</option>
+        </select>
+      </label>
+      <button type="button" class="btn" id="releaseCategoryRefresh">Обновить</button>
+    </div>
+    <div id="releaseCategoryStatus" role="status" aria-live="polite"></div>
+    <div id="releaseCategoryLists" hidden>
+      <strong>На сайте · <span id="releaseVisibleCount"></span></strong>
+      <ul id="releaseVisibleTracks"></ul>
+      <p id="releaseCategoryEmpty" hidden>В этой категории пока нет треков на сайте.</p>
+      <details id="releaseHidden">
+        <summary>Убранные · <span id="releaseHiddenCount"></span></summary>
+        <ul id="releaseHiddenTracks"></ul>
+      </details>
+    </div>
+  </div>
+</details>
 <style id="extended-version-r1179-style">
 .extended-version-r1179{margin:18px 0;padding:20px;border:1px solid rgba(245,200,75,.38);border-radius:24px;background:linear-gradient(145deg,rgba(28,20,7,.96),rgba(6,16,25,.98));box-shadow:0 14px 42px rgba(0,0,0,.24)}
 .extended-version-r1179 .ev-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.extended-version-r1179 .ev-eye{font-size:.76rem;letter-spacing:.18em;color:#efc96f;font-weight:900}.extended-version-r1179 h2{margin:5px 0 5px;font-size:1.5rem}.extended-version-r1179 p{margin:0 0 14px;color:#aebdca;line-height:1.5}.extended-version-r1179 .ev-state{padding:7px 10px;border:1px solid rgba(245,200,75,.3);border-radius:999px;color:#f2d687;font-weight:800;font-size:.72rem;white-space:nowrap}.extended-version-r1179 .ev-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}.extended-version-r1179 .ev-pick,.extended-version-r1179 .ev-go{min-height:58px;border-radius:18px;font-weight:900;font-size:1rem}.extended-version-r1179 .ev-pick{border:1px solid #6a7f91;background:#101923;color:#f3f8fb}.extended-version-r1179 .ev-go{border:1px solid #79d9ff;background:linear-gradient(135deg,#b9ecff,#79d9ff);color:#07121a}.extended-version-r1179 .ev-go:disabled{opacity:.45}.extended-version-r1179 .quick-progress{height:9px;margin-top:12px;border-radius:99px;background:#070a0f;overflow:hidden;border:1px solid #263246}.extended-version-r1179 .quick-progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,#f5c84b,#6fe6ff);transition:width .2s}.extended-version-r1179 .msg{margin-top:10px;color:#b9d5e5}.extended-preview-r1178{display:grid;gap:7px;margin-top:10px}.extended-preview-r1178>div{display:grid;gap:2px;padding:9px 10px;border:1px solid #2d394b;border-radius:12px;background:#090d13}.extended-preview-r1178 span{font-weight:800}.extended-preview-r1178 b{font-size:11px;color:#8fa0ae;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}@media(max-width:560px){.extended-version-r1179 .ev-actions{grid-template-columns:1fr}.extended-version-r1179{padding:16px}.extended-version-r1179 .ev-head{display:block}.extended-version-r1179 .ev-state{display:inline-block;margin-top:8px}}
@@ -179,9 +206,10 @@ manifest.rel = 'manifest'; manifest.href = '/admin-manifest.webmanifest?v=55.00-
 <footer class="control-version-footer"><strong>Live Web AI · профиль ANDRIK · v55.00 LIVE WEB AI FINAL R520</strong><span>единая шапка · горизонтальный режим · 30.07.2026</span></footer></div></main><script src="https://www.youtube.com/iframe_api"></script><script defer="" src="/assets/lyrics-admin-v54-28.js?v=54.30"></script><script defer="" src="/assets/control-bulk-lyrics-v51.js?v=54.28"></script><script defer="" src="/assets/control-version-v54-92.js?v=54.92"></script><script defer="" src="/assets/control-status-eye-v55-00-r88.js?v=55.00-r857q"></script><script defer="" src="/assets/control-version-v54-99b.js?v=54.99b"></script><script defer="" src="/assets/control-version-v55-00-final-r1.js?v=55.00-final-r1"></script><script defer="" src="/assets/control-version-v55-00-final-r2.js?v=55.00-final-r2"></script><script defer="" src="/assets/control-version-v55-00-final-r21.js?v=55.00-final-r21"></script><script defer="" src="/assets/control-live-eye-v55-00-r265.js?v=55.00-r956"></script><script defer="" src="/assets/control-version-v55-00-r3n.js?v=55.00-r3n"></script><script defer="" src="/assets/control-version-v55-00-final-stable-github.js?v=55.00-final-stable-github"></script><script defer="" src="/assets/admin-carousel-embed-v55-00-final.js?v=55.00-r185"></script><script defer="" src="/assets/control-version-v55-00-r115.js?v=55.00-r115"></script><script defer="" src="/assets/unified-glow-r139.js?v=55.00-r142"></script>
 <script defer="" src="/assets/control-mini-player-r141.js?v=55.00-r144"></script>
 <script defer="" src="/assets/control-version-sync-r482.js?v=55.00-r482"></script>
-<script defer="" src="/assets/lyrics-single-r2-r617.js?v=55.00-r1162"></script>
+<script defer="" src="/assets/lyrics-single-r2-r617.js?v=release-motion-2"></script>
 <script defer="" src="/assets/wav-to-mp3-r324.js?v=55.00-r324"></script>
 <script defer="" src="/assets/mp3-tag-editor-r317.js?v=vne-imen"></script>
+<script defer src="/assets/release-categories.js?v=1"></script>
 <script defer src="/assets/extended-version-admin-r1178.js?v=55.00-r1180"></script>
 <script defer src="/assets/r2-dedupe-r572.js?v=55.00-r572"></script>
 
