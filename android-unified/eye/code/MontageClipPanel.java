@@ -8,6 +8,8 @@ final class MontageClipPanel extends LinearLayout {
   removeAllViews();
   if(s==null){MontageUi.label(this,"Выбери клип на таймлайне.",14,MontageUi.SUB);return;}
   MontageUi.label(this,"Клип "+(index+1)+" · "+p.durationText(s.duration)+" · "+s.width+"×"+s.height,17,MontageUi.INK).setAccessibilityHeading(true);
+  if(p.sourceMissing(s))MontageUi.label(this,"Исходный файл недоступен. Выбери тот же ролик заново.",14,MontageUi.SUB);
+  MontageUi.add(this,"Найти исходник",p.sourceMissing(s),()->p.findSource(s));
   MontageUi.add(this,s.sceneName.isEmpty()?"План сцены":s.sceneName+(s.sceneLocked?" · закреплена":""),false,()->p.editScene(s));
   if(!s.sceneNote.isEmpty())MontageUi.label(this,s.sceneNote,14,MontageUi.SUB);
   p.installTrim(s,new LinearLayout(getContext()));

@@ -27,6 +27,13 @@ final class MontageProject extends LinearLayout {
  private int selected=-1;
  private volatile int fileRequest;
  private boolean importing;
+ private record RelinkTarget(Segment segment,String project,int generation,int ticket){}
+ private RelinkTarget relinkTarget;
+ private final java.util.concurrent.atomic.AtomicBoolean relinkReading=new java.util.concurrent.atomic.AtomicBoolean();
+ private Runnable relinkTimeout;
+ private final java.util.Set<Uri> unavailableSources=new HashSet<>();
+ private android.os.CancellationSignal sourceProbe;
+ private final Runnable probeTimeout=()->{if(sourceProbe!=null)sourceProbe.cancel();};
  private java.util.concurrent.atomic.AtomicBoolean reverseCancel;
  private AlertDialog colorAnalysis;
  private Uri music;
@@ -1145,7 +1152,7 @@ final class MontageProject extends LinearLayout {
  void cancelImport(){cancelReverseWork();cancelPartScan();cancelColorAnalysis();cancelAccents();++fileRequest;importing=false;releasePreview();message("");refresh();}
  String importProjectName(){return projectName.getText().toString();}
  String importProjectId(){return library==null?null:library.active().id();}
- void stopFileRequests(){cancelReverseWork();cancelPartScan();++fileRequest;++audioReadTicket;++timelineMusicTicket;clearLaneWave();}
+ void stopFileRequests(){relinkTarget=null;if(relinkTimeout!=null)timer.removeCallbacks(relinkTimeout);if(sourceProbe!=null)sourceProbe.cancel();timer.removeCallbacks(probeTimeout);cancelReverseWork();cancelPartScan();++fileRequest;++audioReadTicket;++timelineMusicTicket;clearLaneWave();}
  void importMp4(Uri source,int generation){
   if(!projectIdle()||home.reading||home.modelBusy()){message("Сначала заверши обработку.");return;}
   if(!durableReady){message("Черновики недоступны. Клип не импортирован.");return;}
@@ -1752,7 +1759,7 @@ final class MontageProject extends LinearLayout {
  private void select(int value){
   selected=value;
   playhead=validSelection()?previewStart(clips.get(selected)):0;
-  rebuildEdit();refresh();persist();
+  rebuildEdit();refresh();persist();if(!restoring)probeSelectedSource();
  }
  private boolean validSelection(){return selected>=0&&selected<clips.size();}
  void split(){splitAt(playhead,"Клип разделён. Исходник не изменён.");}
@@ -1783,6 +1790,7 @@ final class MontageProject extends LinearLayout {
   if(!clipToolsOpen||!validSelection()){dock.normal();return;}
   var s=clips.get(selected);boolean ready=!loading()&&!home.film.busy&&available(s);
   dock.contextual(()->{clipToolsOpen=false;refreshClipTools();},
+   sourceMissing(s)?new MontageUi.Dock.Action("Найти исходник",MontageUi.Icon.MEDIA,!loading()&&!home.film.busy,()->findSource(s)):
    new MontageUi.Dock.Action("Разделить",MontageUi.Icon.SPLIT,ready,()->splitVideoOnTimeline(audioCursor)),
    new MontageUi.Dock.Action(s.mute?"Вкл. звук":"Выкл. звук",s.mute?MontageUi.Icon.VOLUME:MontageUi.Icon.MUTE,ready&&s.audio,()->{
     if(canEditReframe(s))changeMute(s,!s.mute);
@@ -1973,7 +1981,7 @@ final class MontageProject extends LinearLayout {
    previewClock.setVisibility(VISIBLE);timer.post(tick);
   });
   chosen.setOnCompletionListener(mp->{if(chosen==video&&playToggle!=null)playToggle.setText("Воспроизвести");});
-  chosen.setOnErrorListener((mp,what,extra)->{if(chosen==video){releasePreview();message("Не удалось открыть предпросмотр исходника.");}return true;});
+  chosen.setOnErrorListener((mp,what,extra)->{if(chosen==video){releasePreview();message("Не удалось открыть предпросмотр. Клип → Найти исходник: выбери тот же ролик заново.");probeSelectedSource();}return true;});
   chosen.setVideoURI(seg.uri);
   chosen.post(()->{if(video==chosen)chosen.requestRectangleOnScreen(new android.graphics.Rect(0,0,chosen.getWidth(),chosen.getHeight()));});
  }
@@ -2027,7 +2035,7 @@ final class MontageProject extends LinearLayout {
  }
  private boolean available(Uri uri){return readable.contains(uri.toString())||sessionReadable.contains(uri.toString())||folderReadable(uri)||StudioPhotoProvider.contains(home,uri);}
  private boolean available(Segment item){
-  return item.vpsName==null?available(item.uri):VpsMediaDownload.matchesVideo(home,item.uri,item.vpsName);
+  return !unavailableSources.contains(item.uri)&&(item.vpsName==null?available(item.uri):VpsMediaDownload.matchesVideo(home,item.uri,item.vpsName));
  }
  boolean usesFolder(Uri root){
   if(root==null)return false;
@@ -2061,12 +2069,103 @@ final class MontageProject extends LinearLayout {
    if(LocalMediaScan.localFolder(uri))folderGrants.add(uri);
   }
  }
+ boolean sourceMissing(Segment seg){return !available(seg);}
+ // A persisted grant can survive a move/deletion. Probe only the selected SAF
+ // document on a worker; never enumerate the provider or open all timeline clips.
+ private void probeSelectedSource(){
+  if(!validSelection()||sourceProbe!=null||!"montage".equals(home.activePanel))return;
+  Segment seg=clips.get(selected);Uri uri=seg.uri;
+  if(seg.vpsName!=null||!available(uri)||StudioPhotoProvider.contains(home,uri))return;
+  String id=importProjectId();var token=new android.os.CancellationSignal();
+  sourceProbe=token;timer.postDelayed(probeTimeout,4000);
+  new Thread(()->{
+   Boolean accessible=null;
+   try(var fd=home.getContentResolver().openAssetFileDescriptor(uri,"r",token)){if(fd!=null)accessible=true;}
+   catch(java.io.FileNotFoundException|SecurityException ex){accessible=false;}
+   catch(Exception ignored){} // Offline or cancelled provider: don't infer that the draft is broken.
+   Boolean result=accessible;
+   home.runOnUiThread(()->{
+    if(sourceProbe!=token)return;
+    sourceProbe=null;timer.removeCallbacks(probeTimeout);
+    if(home.isDestroyed()||home.isFinishing()||!"montage".equals(home.activePanel))return;
+    if(!java.util.Objects.equals(id,importProjectId())||!validSelection()||!clips.get(selected).uri.equals(uri)){probeSelectedSource();return;}
+    if(token.isCanceled()||result==null)return;
+    boolean changed=result?unavailableSources.remove(uri):unavailableSources.add(uri);
+    if(changed){rebuildEdit();refresh();}
+   });
+  },"andrik-source-access").start();
+ }
+ void findSource(Segment clip){
+  if(!studioIdle()||!validSelection()||clips.get(selected)!=clip)return;
+  relinkTarget=new RelinkTarget(clip,importProjectId(),home.generation,++fileRequest);
+  try{home.startActivityForResult(ClipSourcePicker.files(1),MontageRelink.PICK);}
+  catch(android.content.ActivityNotFoundException|SecurityException ex){relinkTarget=null;message("Не удалось открыть выбор файла.");}
+ }
+ private boolean sameRelink(RelinkTarget target){
+  return !home.isFinishing()&&!home.isDestroyed()&&target.ticket()==fileRequest&&target.generation()==home.generation&&
+   java.util.Objects.equals(importProjectId(),target.project())&&validSelection()&&clips.get(selected)==target.segment();
+ }
+ void relinkResult(int result,Intent data){
+  var target=relinkTarget;relinkTarget=null;
+  if(target==null||result!=android.app.Activity.RESULT_OK||!sameRelink(target)||!studioIdle())return;
+  Uri next=data==null?null:data.getData();
+  if(next==null||!"content".equals(next.getScheme())||next.getAuthority()==null||next.toString().length()>2048||
+    data.getClipData()!=null&&data.getClipData().getItemCount()>1||(data.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION)==0){
+   message("Нет доступа к видео. Выбери один исходный ролик через «Файлы».");return;
+  }
+  if(!relinkReading.compareAndSet(false,true)){message("Поставщик файлов ещё отвечает. Повтори попытку позднее.");return;}
+  importing=true;refresh();message("Проверяю исходный ролик…");
+  Runnable timeout=()->{
+   if(target.ticket()!=fileRequest||home.isDestroyed())return;
+   ++fileRequest;importing=false;refresh();message("Файл не ответил вовремя. Попробуй локальную копию в «Файлах».");
+  };
+  relinkTimeout=timeout;timer.postDelayed(timeout,12000);
+  new Thread(()->{
+   Film.Meta candidate=null;String name=null;
+   try{
+    candidate=new Film.Meta(home.getApplicationContext(),next);
+    try(var cursor=home.getContentResolver().query(next,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
+     if(cursor!=null&&cursor.moveToFirst())name=cursor.getString(0);
+    }catch(Exception ignored){}
+   }catch(Exception ignored){}
+   Film.Meta meta=candidate;String fileName=name==null?"":name.replaceAll("[\\p{Cntrl}\\p{Cf}]"," ").strip();
+   relinkReading.set(false);
+   home.runOnUiThread(()->{
+    timer.removeCallbacks(timeout);if(relinkTimeout==timeout)relinkTimeout=null;
+    if(home.isDestroyed()||target.ticket()!=fileRequest)return;
+    importing=false;refresh();
+    if(!sameRelink(target)||!studioIdle())return;
+    var clip=target.segment();
+    if(meta==null||meta.ms!=clip.duration||meta.w!=clip.width||meta.h!=clip.height||meta.audio!=clip.audio){
+     message("Ролик не подходит. Нужен оригинал: "+clip.width+"×"+clip.height+", "+durationText(clip.duration)+(clip.audio?", со звуком.":", без звука."));return;
+    }
+    long n=clips.stream().filter(s->s.uri.equals(clip.uri)).count();message("");
+    new AlertDialog.Builder(home).setTitle("Привязать этот ролик?")
+     .setMessage((fileName.isEmpty()?"":"«"+fileName.substring(0,Math.min(fileName.length(),120))+"»\n\n")+"Совпали размер кадра, длительность и наличие звука. Убедись, что выбрал ту же запись. Фрагментов в этом проекте: "+n+". Обрезки и правки сохранятся.")
+     .setNegativeButton("Отмена",null).setPositiveButton("Привязать",(d,w)->{
+      if(!sameRelink(target)||!studioIdle())return;
+      Bundle nextDraft;
+      try{nextDraft=MontageRelink.replace(save(),clip.uri,next,meta);}catch(IllegalArgumentException ex){
+       message(ex.getMessage()==null?"Исходник не подходит для всех фрагментов.":ex.getMessage());return;
+      }
+      refreshGrants(); // Revalidate prior grants. Never rely on session-only permission after restart.
+      if(!retainDurableVideo(next)){message("Постоянный доступ не получен. Выбери ролик через «Файлы». Черновик не изменён.");return;}
+      long previousCursor=audioCursor,previousPlayhead=playhead;boolean wasActive=audioCursorActive;
+      if(sourceProbe!=null)sourceProbe.cancel();
+      checkpoint();releasePreview();unavailableSources.remove(next);missingThumbs.remove(next);failedWaves.remove(next);thumbnails.remove(next);laneWaves.remove(next);
+      restore(nextDraft);audioCursor=previousCursor;audioCursorActive=wasActive;playhead=previousPlayhead;refresh();persist();
+      message("Исходник привязан. Фрагментов: "+n+".");
+     }).show();
+   });
+  },"andrik-relink-video").start();
+ }
  void recheckMedia(){
+  unavailableSources.removeIf(uri->clips.stream().noneMatch(s->s.uri.equals(uri)));
   schedulePoster();timer.removeCallbacks(wavesLater);timer.postDelayed(wavesLater,330);
   HashSet<String> previous=new HashSet<>(readable);
   refreshGrants();
   if(!previous.equals(readable)||clips.stream().anyMatch(s->s.vpsName!=null)){rebuildEdit();refresh();}
-  ensureTimelineMusic();
+  ensureTimelineMusic();probeSelectedSource();
  }
  private void loadDraft(){
   refreshGrants();

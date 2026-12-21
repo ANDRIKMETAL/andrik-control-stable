@@ -399,15 +399,16 @@ final class VpsPanel {
   if(selected==null||!"content".equals(selected.getScheme())||!"media".equals(selected.getAuthority()))return;
   String type;
   try{type=h.getContentResolver().getType(selected);}catch(RuntimeException e){return;}
-  if(!"video/mp4".equals(type)){message.setText("Готовый MP4 недоступен.");return;}
+  String ext=switch(type==null?"":type){case "video/mp4"->"mp4";case "audio/mp4"->"m4a";case "audio/mpeg"->"mp3";case "audio/wav","audio/x-wav"->"wav";case "audio/flac"->"flac";default->null;};
+  if(ext==null){message.setText("Готовый файл недоступен.");return;}
   PhoneSftp c=client;
   if(c==null||!c.online()){
-   pendingExport=selected;message.setText("Подключись к VPS. Затем приложение спросит, отправить ли готовый ролик.");return;
+   pendingExport=selected;message.setText("Подключись к VPS. Затем приложение спросит, отправить ли готовый файл.");return;
   }
   if(busy){message.setText("Дождись завершения текущей передачи.");return;}
-  new AlertDialog.Builder(h).setTitle("Отправить готовый ролик?")
+  new AlertDialog.Builder(h).setTitle("Отправить готовый файл?")
    .setMessage(host.getText()+" · /INPUT\nФайл будет отправлен отдельной копией.")
-   .setPositiveButton("Отправить",(d,i)->upload(c,selected,"mp4")).setNegativeButton("Отмена",null).show();
+   .setPositiveButton("Отправить",(d,i)->upload(c,selected,ext)).setNegativeButton("Отмена",null).show();
  }
  void cancelRemoteWork(){
   if(remoteDialog!=null){AlertDialog old=remoteDialog;remoteDialog=null;old.dismiss();}

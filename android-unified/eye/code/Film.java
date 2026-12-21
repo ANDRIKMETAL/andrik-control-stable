@@ -163,9 +163,34 @@ final class Film {
   return new Review(s.toString(),frames,dim);
  }
  void editOptions(Uri uri,Meta m,int len,boolean shorts){
-  LinearLayout l=new LinearLayout(ui);l.setOrientation(1);int pad=Home.px(ui,22);l.setPadding(pad,0,pad,0);
+  final int requested=ui.generation;
+  LinearLayout l=new LinearLayout(ui);l.setOrientation(1);int pad=Home.px(ui,22);l.setPadding(pad,Home.px(ui,6),pad,Home.px(ui,8));
+  l.setFocusableInTouchMode(true);
+  String summary=m+"\nИсходник не меняется. Результат сохраню в Movies/ANDRIK.";
   CheckBox fit=new CheckBox(ui);fit.setText("Весь кадр с полями");
-  EditText a=shorts?num(l,"Начало, с","0"):null,b=shorts?num(l,"Длительность, до 60 с",""+len):null;
+  if(shorts)formNote(l,summary);
+  LinearLayout times=new LinearLayout(ui);
+  if(shorts)l.addView(times);
+  EditText a=shorts?shortBoundary(times,"Начало","0"):null;
+  EditText b=shorts?shortBoundary(times,"Конец",MontagePolicy.seconds(ShortsRange.initialEnd(m.ms,len))):null;
+  TextView duration=shorts?formNote(l,""):null;
+  Button review=shorts?Home.button(ui,"Проверить отрезок",Home.CARD,()->{
+   if(requested!=ui.generation||!uiAlive())return;
+   if(busy||ui.reading||ui.modelBusy()){ui.msg("Сначала заверши обработку.");return;}
+   if(!ui.powerReady())return;
+   try{
+    MasterPolicy.Window range=ShortsRange.parse(m.ms,a.getText().toString(),b.getText().toString());
+    ui.getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(a.getWindowToken(),0);
+    a.clearFocus();b.clearFocus();l.requestFocus();
+    if(range.end()>Integer.MAX_VALUE){duration.setText("Этот таймкод слишком большой для просмотра.");return;}
+    ui.master.previewShortSource(uri,range);
+   }catch(IllegalArgumentException ex){duration.setText(ex.getMessage());}
+  }):null;
+  if(shorts){
+   duration.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
+   l.addView(review);
+   formNote(l,"Проверка показывает исходник. Кадрирование, цвет и размытие применятся при экспорте.");
+  }
   Spinner alignment=shorts?choice(l,"Кадрирование",new String[]{"Авто · по лицам","По центру","Левая часть","Правая часть","Панорама ↔"}):null;
   if(shorts){l.addView(fit);TextView help=new TextView(ui);l.addView(help);
    final String autoHelp="Авто: ищет лица на телефоне. Когда они не видны или далеко друг от друга, сохраняет широкий план с полями. Маски и рисованные лица могут не распознаться.";
@@ -182,28 +207,72 @@ final class Film {
   }
   Spinner color=choice(l,"Цвет",new String[]{"Без изменений","Слегка светлее","Слегка контрастнее"});
   CheckBox blur=new CheckBox(ui);blur.setText("Размыть левый верхний угол (фиксированная зона)");l.addView(blur);
+  String blurNote="Размытие использует область 19 × 12% исходного кадра; логотипы автоматически не ищет.";
+  if(shorts)formNote(l,blurNote);
   ScrollView form=new ScrollView(ui);form.addView(l);
-  new AlertDialog.Builder(ui).setTitle(shorts?"Shorts · 9:16":"Копия без кадрирования")
-   .setMessage(m+"\nИсходник не меняется. Результат сохраню в Movies/ANDRIK. Размытие использует область 19 × 12% исходного кадра; логотипы автоматически не ищет.")
-   .setView(form).setNegativeButton("Отмена",null).setPositiveButton("Собрать",(d,i)->{
+  AlertDialog.Builder builder=new AlertDialog.Builder(ui).setTitle(shorts?"Shorts · 9:16":"Копия без кадрирования")
+   .setView(form).setNegativeButton("Отмена",null).setPositiveButton("Собрать",null);
+  if(!shorts)builder.setMessage(summary+" "+blurNote);
+  AlertDialog dialog=builder.create();dialog.show();
+  if(dialog.getWindow()!=null)
+   dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+  l.requestFocus();
+  Button collect=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+  if(shorts){
+   Runnable refresh=()->{
     try{
-     long start=shorts?Long.parseLong(a.getText().toString()):0;
-     long sec=shorts?Long.parseLong(b.getText().toString()):0;
-     if(shorts&&(start<0||start>m.ms/1000||sec<1||sec>ShortsFraming.MAX_SECONDS||m.ms-start*1000<350))throw new NumberFormatException();
-     if(!shorts&&(m.ms>600000||m.w>3840||m.h>3840)){ui.msg("Для полной копии выбери видео до 10 минут и 4K.");return;}
-     if(!shorts&&color.getSelectedItemPosition()==0&&!blur.isChecked()){ui.msg("Выбери коррекцию цвета или размытие.");return;}
-     int position=shorts?alignment.getSelectedItemPosition():0;
-     long end=shorts?Math.min(m.ms,(start+sec)*1000):m.ms;
-     if(shorts&&position==0&&!fit.isChecked()){
-      renderAutoShort(uri,m,start*1000,end,color.getSelectedItemPosition(),blur.isChecked(),null);
-     }else if(shorts&&position==4){
-      renderPanShort(uri,m,start*1000,end,color.getSelectedItemPosition(),blur.isChecked());
-     }else{
-      render(uri,m,start*1000,end,shorts,fit.isChecked(),
-       position==2?0:position==3?2:1,color.getSelectedItemPosition(),blur.isChecked());
-     }
-    }catch(NumberFormatException e){ui.msg("Проверь время старта и длину от 1 до 60 секунд.");}
-   }).show();
+     var range=ShortsRange.parse(m.ms,a.getText().toString(),b.getText().toString());
+     duration.setText("Длительность: "+MontagePolicy.seconds(range.length())+" с");
+     duration.setTextColor(Home.ACCENT);collect.setEnabled(true);review.setEnabled(true);
+    }catch(IllegalArgumentException ex){
+     duration.setText(ex.getMessage());duration.setTextColor(0xffffb48e);
+     collect.setEnabled(false);review.setEnabled(false);
+    }
+   };
+   var watcher=new android.text.TextWatcher(){
+    public void beforeTextChanged(CharSequence s,int p,int c,int next){}
+    public void onTextChanged(CharSequence s,int p,int prev,int c){refresh.run();}
+    public void afterTextChanged(android.text.Editable e){}
+   };
+   a.addTextChangedListener(watcher);b.addTextChangedListener(watcher);refresh.run();
+  }
+  collect.setOnClickListener(v->{
+   if(requested!=ui.generation||!uiAlive()){dialog.dismiss();return;}
+   if(busy||ui.reading||ui.modelBusy()){ui.msg("Сначала заверши обработку.");return;}
+   long start=0,end=m.ms;
+   if(shorts){
+    try{
+     var range=ShortsRange.parse(m.ms,a.getText().toString(),b.getText().toString());
+     start=range.start();end=range.end();
+    }catch(IllegalArgumentException ex){duration.setText(ex.getMessage());return;}
+   }
+   if(!shorts&&(m.ms>600000||m.w>3840||m.h>3840)){ui.msg("Для полной копии выбери видео до 10 минут и 4K.");return;}
+   if(!shorts&&color.getSelectedItemPosition()==0&&!blur.isChecked()){ui.msg("Выбери коррекцию цвета или размытие.");return;}
+   if(!ui.powerReady())return;
+   int position=shorts?alignment.getSelectedItemPosition():0;
+   dialog.dismiss();
+   if(shorts&&position==0&&!fit.isChecked()){
+    renderAutoShort(uri,m,start,end,color.getSelectedItemPosition(),blur.isChecked(),null);
+   }else if(shorts&&position==4){
+    renderPanShort(uri,m,start,end,color.getSelectedItemPosition(),blur.isChecked());
+   }else{
+    render(uri,m,start,end,shorts,fit.isChecked(),position==2?0:position==3?2:1,color.getSelectedItemPosition(),blur.isChecked());
+   }
+  });
+ }
+ private TextView formNote(LinearLayout box,String text){
+  TextView note=new TextView(ui);note.setText(text);note.setPadding(0,Home.px(ui,5),0,Home.px(ui,7));
+  box.addView(note);return note;
+ }
+ private EditText shortBoundary(LinearLayout row,String label,String val){
+  LinearLayout col=new LinearLayout(ui);col.setOrientation(LinearLayout.VERTICAL);
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);if(row.getChildCount()>0)lp.setMarginStart(Home.px(ui,10));
+  row.addView(col,lp);
+  EditText field=num(col,label,val);
+  field.setKeyListener(android.text.method.DigitsKeyListener.getInstance("0123456789:,."));
+  field.setRawInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+  field.setSingleLine(true);field.setContentDescription(label+" (секунды или мин:сек)");field.setHint("64 или 1:04");
+  return field;
  }
  void openMontage(Uri uri){
   if(busy){ui.msg("Дождись завершения текущего задания или нажми «Стоп».");return;}

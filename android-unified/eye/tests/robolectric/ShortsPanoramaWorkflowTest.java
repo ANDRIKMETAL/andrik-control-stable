@@ -36,7 +36,7 @@ public final class ShortsPanoramaWorkflowTest {
    var full=take(root,CheckBox.class).get(0);
    full.setChecked(true);
    var range=take(root,EditText.class);
-   range.get(0).setText("64");range.get(1).setText("36");
+   range.get(0).setText("64");range.get(1).setText("100");
    select.setSelection(4);layout(root);
    assertEquals(View.GONE,full.getVisibility());
    assertTrue(has(root,"плавно скользит"));
@@ -44,7 +44,7 @@ public final class ShortsPanoramaWorkflowTest {
    assertEquals(View.VISIBLE,full.getVisibility());
    assertTrue(full.isChecked());
    assertEquals("64",range.get(0).getText().toString());
-   assertEquals("36",range.get(1).getText().toString());
+   assertEquals("100",range.get(1).getText().toString());
    ShadowAlertDialog.getLatestAlertDialog().dismiss();
    root=show(home,1080,1920);
    take(root,Spinner.class).get(0).setSelection(4);layout(root);

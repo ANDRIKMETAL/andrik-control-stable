@@ -207,6 +207,9 @@ final class VideoMaster extends LinearLayout {
   if(output==null){home.msg("Сначала сохрани копию в Video Master.");return;}
   play("До и после · переключай источник",input,output,comparisonRawStart,meta.ms,comparisonRawStart);
  }
+ void previewShortSource(Uri uri,MasterPolicy.Window range){
+  play("Проверка отрезка · исходник",uri,null,range.start(),range.end(),0,range.start(),true);
+ }
  void play(String title,Uri before,Uri after,long from,long until,long rawOffset){
   play(title,before,after,from,until,rawOffset,from,false);
  }

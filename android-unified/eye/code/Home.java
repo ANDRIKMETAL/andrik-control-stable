@@ -78,6 +78,7 @@ public class Home extends Activity {
  InlineResultPlayer resultPlayer;
  VideoMaster master;
  MediaLibrary mediaLibrary;
+ ReadyExports readyExports;
  ExportProgress exportProgress;
  TextView history;
  LinearLayout diagnostics;
@@ -188,6 +189,7 @@ public class Home extends Activity {
   quick(first,"Звук","M4A · LUFS",0xffc7a6ff,0xff2b2046,"M3 10V14 M7 6V18 M12 2V22 M17 7V17 M21 10V14",()->showPanel("sound"));
   quick(first,"На VPS","SFTP",0xffffaa9b,0xff402330,"M3 15V21H21V15 M12 16V3 M5 10L12 3L19 10",()->showPanel("vps"));
   hubItem("montage","Монтажный стол","Клипы, кадр и музыка");
+  hubItem("exports","Готовые файлы","Сохранённые видео и звук");
   hubItem("video-master","Video Master","Проверка и просмотр видео");
   hubItem("assistant","ИИ-помощник","Текст и сценарии");
   hubItem("screen","Управление экраном","CapCut и тест нажатия");
@@ -293,6 +295,7 @@ public class Home extends Activity {
   if(resultPlayer!=null){resultPlayer.pause();resultPlayer.section(key.isEmpty()||"shorts".equals(key)||"assistant".equals(key)||"video-master".equals(key)||"files".equals(key)||"montage".equals(key));}
   for(Map.Entry<String,LinearLayout> pane:panels.entrySet())pane.getValue().setVisibility(pane.getKey().equals(key)?View.VISIBLE:View.GONE);
   hub.setVisibility(panels.containsKey(key)?View.GONE:View.VISIBLE);
+  if(readyExports!=null){if("exports".equals(key))readyExports.refresh();else readyExports.leave();}
   if(command!=null&&!"assistant".equals(key)){
    command.clearFocus();
    getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(command.getWindowToken(),0);
@@ -337,6 +340,7 @@ public class Home extends Activity {
    case "screen"->"M3 9V3H9 M15 3H21V9 M21 15V21H15 M9 21H3V15 M12 8V16 M8 12H16";
    case "media-library"->"M2 5H18V17H2Z M5 21H22V9 M8 8L13 11L8 14Z";
    case "files"->"M2 6H10L12 8H22V20H2Z M2 10H22";
+   case "exports"->"M2 6H9L11 8H22V20H2Z M7 14L10 17L17 10";
    case "history"->"M3 3H21V21H3Z M7 8H17 M7 12H17 M7 16H13";
    default->"M4 4H20V20H4Z M8 12H16";
   };
@@ -516,6 +520,7 @@ public class Home extends Activity {
   panel("vps","VPS · SFTP");
   vps=new VpsPanel(this,connectionBadge);
 
+  panel("exports","Готовые файлы");readyExports=new ReadyExports(this);list.addView(readyExports);
   panel("history","История заданий");
   line("Только на этом телефоне. Имена файлов, содержимое кадров и тексты команд не сохраняются.",14,0xffbed9ee);
   history=line("",14,0xffbde9ff);
@@ -1059,6 +1064,7 @@ public class Home extends Activity {
  }
  @Override protected void onActivityResult(int n,int result,Intent data){
   super.onActivityResult(n,result,data);
+  if(n==MontageRelink.PICK){if(montage!=null)montage.relinkResult(result,data);return;}
   if(n==StudioPhotos.PICK){if(montage!=null)montage.photos.picked(result,data);return;}
   if(n==MontageProject.PICK_BRAND||n==MontageProject.PICK_SOUND){
    if(montage!=null)montage.pickStudioResult(n,result,data);return;
@@ -1254,5 +1260,5 @@ public class Home extends Activity {
  }
  @Override protected void onPause(){if(smartShorts!=null)smartShorts.closePreview();if(master!=null)master.releasePreview();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(true);super.onPause();}
  protected void onStop(){if(montage!=null){montage.cancelReverseWork();montage.studio.cancel();if(montage.photos.busy())montage.photos.cancel();montage.director.cancel();montage.flushPending();}if(smartShorts!=null)smartShorts.stop();if(montage!=null){montage.closeProjectPreview();montage.cancelAccents();montage.cancelPartScan();}if(mediaLibrary!=null)mediaLibrary.cancel();if(master!=null)master.cancelDiagnosis(false);if(vps!=null){vps.cancelBiometric();vps.cancelRemoteWork();}if(playerDialog!=null)playerDialog.dismiss();super.onStop();if(localModel!=null)localModel.cancel();}
- protected void onDestroy(){if(montage!=null){montage.stopFileRequests();montage.photos.close();montage.studio.cancel();montage.director.close();}if(smartShorts!=null)smartShorts.close();if(mediaLibrary!=null)mediaLibrary.close();if(master!=null){master.cancelDiagnosis(false);master.closeQc();}if(vps!=null)vps.stop("Остановлено.");activePanel="";syncPanelBack();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(false);if(inventoryCancel!=null)inventoryCancel.cancel();if(latestCancel!=null)latestCancel.cancel();if(localModel!=null)localModel.close();monitor.removeCallbacks(checkPower);film.stop();if(mic!=null)mic.destroy();super.onDestroy();}
+ protected void onDestroy(){if(readyExports!=null)readyExports.leave();if(montage!=null){montage.stopFileRequests();montage.photos.close();montage.studio.cancel();montage.director.close();}if(smartShorts!=null)smartShorts.close();if(mediaLibrary!=null)mediaLibrary.close();if(master!=null){master.cancelDiagnosis(false);master.closeQc();}if(vps!=null)vps.stop("Остановлено.");activePanel="";syncPanelBack();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(false);if(inventoryCancel!=null)inventoryCancel.cancel();if(latestCancel!=null)latestCancel.cancel();if(localModel!=null)localModel.close();monitor.removeCallbacks(checkPower);film.stop();if(mic!=null)mic.destroy();super.onDestroy();}
 }
