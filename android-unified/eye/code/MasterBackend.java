@@ -7,6 +7,8 @@ import android.database.Cursor;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Environment;
+import android.os.PowerManager;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import java.io.*;
@@ -55,6 +57,7 @@ final class MasterBackend {
   return List.copyOf(out);
  }
  Scan analyze(Source source,BooleanSupplier canceled,Progress progress)throws Exception{
+  canceled=thermal(canceled,progress);
   lock(canceled,progress);
   try{
    Meta m=meta(source.uri());
@@ -85,7 +88,7 @@ final class MasterBackend {
   return gain;
  }
  private Render run(Source src,Options cfg,double albumGain,boolean save,BooleanSupplier canceled,Progress progress)throws Exception{
-  validate(cfg);lock(canceled,progress);
+  validate(cfg);canceled=thermal(canceled,progress);lock(canceled,progress);
   File raw=null,fx=null,lev=null,encoded=null,mp3wave=null,tagged=null;
   boolean keep=false;
   try{
@@ -309,6 +312,29 @@ final class MasterBackend {
   long next=4L*1024*1024;
   BudgetOutput(File f)throws IOException{super(f);}
   @Override public void write(byte[] b,int off,int n)throws IOException{next-=n;if(next<=0){checkSpace(FREE);next=4L*1024*1024;}super.write(b,off,n);}
+ }
+ /** Yield processing on severe phone temperature; never touches device-wide settings. */
+ private BooleanSupplier thermal(BooleanSupplier cancel,Progress p){
+  PowerManager pm=app.getSystemService(PowerManager.class);
+  if(pm==null)return cancel;
+  return new BooleanSupplier(){
+   long next;
+   public boolean getAsBoolean(){
+    if(cancel.getAsBoolean()||Thread.currentThread().isInterrupted())return true;
+    long now=SystemClock.elapsedRealtime();
+    if(now<next)return false;
+    next=now+1200;
+    boolean paused=false;
+    try{
+     while(pm.getCurrentThermalStatus()>=PowerManager.THERMAL_STATUS_SEVERE){
+      if(cancel.getAsBoolean()||Thread.currentThread().isInterrupted())return true;
+      if(!paused){p.at("Телефон нагрелся. Обработка продолжится после охлаждения.",-1);paused=true;}
+      SystemClock.sleep(450);
+     }
+    }catch(RuntimeException ignored){}
+    return cancel.getAsBoolean()||Thread.currentThread().isInterrupted();
+   }
+  };
  }
  private static void lock(BooleanSupplier cancel,Progress progress)throws InterruptedException{
   while(!JOBS.tryAcquire(120,TimeUnit.MILLISECONDS)){TrackLoudness.check(cancel);progress.at("В очереди", -1);}

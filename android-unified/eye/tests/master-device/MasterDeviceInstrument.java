@@ -9,6 +9,11 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
+import android.widget.Button;
+import android.widget.SeekBar;
+import android.os.SystemClock;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.CancellationException;
@@ -64,9 +69,46 @@ public final class MasterDeviceInstrument extends Instrumentation {
     waitForIdleSync();
     must(has(screen.getWindow().getDecorView(),"Автомастеринг"),"Mastering Activity content");
     must(has(screen.getWindow().getDecorView(),"Альбом"),"Album section");
+    final MasterBackend.Render pairFile=audible;
+    MasterCompare pair=find(screen.getWindow().getDecorView(),MasterCompare.class);
+    must(pair!=null&&pairFile!=null,"Missing A/B panel or master");
+    runOnMainSync(()->pair.bind(a.uri(),pairFile.file(),beforeA.stats().lufsI(),pairFile.after().lufsI(),beforeA.stats(),pairFile.after()));
+    Button play=findButton(pair,"Воспроизвести"),selB=findButton(pair,"B · Мастер");
+    SeekBar seek=find(pair,SeekBar.class);
+    must(play!=null&&selB!=null&&seek!=null,"Playback controls");
+    await(()->play.isEnabled(),30_000,"Both native players to prepare");
+    runOnMainSync(play::performClick);
+    await(()->seek.getProgress()>350,30_000,"Native playback position to advance");
+    final int prior=seek.getProgress();
+    runOnMainSync(selB::performClick);
+    await(()->selB.isSelected()&&seek.getProgress()>=prior-150,10_000,"Switch B without resetting position");
+    runOnMainSync(pair::pause);
+    report.append("Native A/B playback switched at ").append(prior).append(" ms.\n");
    }finally{runOnMainSync(screen::finish);}
    return report+"PASS: local decoder, 5 export formats, published copy, album offset, cancel, settings, Activity.\n";
   }finally{if(audible!=null)audible.file().delete();aa.delete();bb.delete();}
+ }
+ private void await(BooleanSupplier done,long timeout,String what){
+  long end=SystemClock.elapsedRealtime()+timeout;
+  while(SystemClock.elapsedRealtime()<end){
+   AtomicBoolean state=new AtomicBoolean();runOnMainSync(()->state.set(done.getAsBoolean()));
+   if(state.get())return;SystemClock.sleep(150);
+  }
+  throw new AssertionError(what);
+ }
+ private static Button findButton(View v,String label){
+  if(v instanceof Button b&&b.getText().toString().equals(label))return b;
+  if(v instanceof ViewGroup g)for(int i=0;i<g.getChildCount();i++){
+   Button b=findButton(g.getChildAt(i),label);if(b!=null)return b;
+  }
+  return null;
+ }
+ private static <T> T find(View v,Class<T> cls){
+  if(cls.isInstance(v))return cls.cast(v);
+  if(v instanceof ViewGroup g)for(int i=0;i<g.getChildCount();i++){
+   T b=find(g.getChildAt(i),cls);if(b!=null)return b;
+  }
+  return null;
  }
  private static boolean has(View v,String label){
   if(v instanceof TextView text&&text.getText().toString().contains(label))return true;
