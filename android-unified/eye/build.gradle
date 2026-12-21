@@ -27,7 +27,7 @@ android {
   versionName 'Unified'
   ndk { abiFilters 'arm64-v8a', 'x86_64' }
  }
- sourceSets { main { manifest.srcFile 'AndroidManifest.xml'; java.srcDirs=['code', withLocalModel ? 'model-code' : 'no-model-code']; res.srcDirs=['res']; assets.srcDirs=['assets'] } }
+ sourceSets { main { manifest.srcFile 'AndroidManifest.xml'; java.srcDirs=['code', withLocalModel ? 'model-code' : 'no-model-code']; res.srcDirs=['res']; assets.srcDirs=['assets']; jniLibs.srcDirs=['jni-libs'] } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
@@ -68,3 +68,15 @@ tasks.named('preBuild').configure { dependsOn tasks.named('verifyBundledYamnet')
 // Opt-in real MediaCodec/GL montage smoke test (never part of the production APK).
 if (providers.gradleProperty('eyeDeviceFixtures').isPresent())
  apply from: 'tests/device.gradle'
+
+tasks.register('verifyBundledMp3') {
+ doLast {
+  for (abi in ['arm64-v8a','x86_64'])
+   for (lib in ['andrik_mp3','andrik_lame'])
+    if (!file("jni-libs/${abi}/lib${lib}.so").isFile())
+     throw new GradleException('Run bash fetch-build-mp3.sh to build the LAME encoder first.')
+  if (!file('assets/licenses/LAME-LGPL-2.0.txt').isFile())
+   throw new GradleException('Missing LAME license; run bash fetch-build-mp3.sh.')
+ }
+}
+tasks.named('preBuild').configure { dependsOn tasks.named('verifyBundledMp3') }

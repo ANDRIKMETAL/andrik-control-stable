@@ -22,6 +22,8 @@ public final class TrackLevelActivity extends Activity {
  private TextView status,results;
  private Button choose,stop;
  private ProgressBar progress;
+ private RadioGroup formats;
+ private RadioButton mp3,wav;
  private LinearLayout content;
 
  @Override protected void onCreate(Bundle state){
@@ -40,13 +42,25 @@ public final class TrackLevelActivity extends Activity {
   text("Громкость альбома",26,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
   text("Цель: −14 LUFS на каждый трек",18,Home.ACCENT);
   text("Выбери папку с музыкой. Обрабатываются файлы в самой папке, без подпапок. Исходники не меняются.",15,Home.SUBTLE);
+  text("Формат готовых копий",15,Home.SUBTLE);
+  formats=new RadioGroup(this);formats.setOrientation(RadioGroup.VERTICAL);
+  mp3=option("MP3 · 320 кбит/с");wav=option("WAV · 24 бит");
+  boolean available=TrackMp3.available();
+  mp3.setEnabled(available);formats.check(available?mp3.getId():wav.getId());
+  if(!available)text("Кодировщик MP3 не загрузился. В этой среде доступен WAV.",14,Home.SUBTLE);
+  content.addView(formats);
   choose=button("Выбрать папку с треками",Home.MAIN_ACTION,this::pick);
   stop=button("Остановить обработку",Home.CARD,()->{canceled.set(true);stop.setEnabled(false);status.setText("Останавливаю…");});
   stop.setVisibility(View.GONE);
   progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
   content.addView(progress,new LinearLayout.LayoutParams(-1,-2));progress.setVisibility(View.GONE);
-  status=text("Результат: Music / ANDRIK / -14 LUFS, WAV 24 бит.",15,Home.SUBTLE);
+  status=text("Результат: Music / ANDRIK / -14 LUFS.",15,Home.SUBTLE);
   results=text("",15,Color.WHITE);
+ }
+ private RadioButton option(String label){
+  RadioButton b=new RadioButton(this);b.setId(View.generateViewId());b.setText(label);
+  b.setTextSize(15);b.setTextColor(Color.WHITE);b.setMinHeight(Home.px(this,48));formats.addView(b);
+  return b;
  }
  private TextView text(String value,int size,int color){
   TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);
@@ -66,6 +80,8 @@ public final class TrackLevelActivity extends Activity {
   if(request==PICK_FOLDER&&result==RESULT_OK&&data!=null&&data.getData()!=null&&!running)start(data.getData());
  }
  private void start(Uri folder){
+  TrackLevelBatch.Kind kind=mp3.isChecked()?TrackLevelBatch.Kind.MP3:TrackLevelBatch.Kind.WAV;
+  mp3.setEnabled(false);wav.setEnabled(false);
   running=true;canceled.set(false);choose.setEnabled(false);results.setText("");
   stop.setEnabled(true);stop.setVisibility(View.VISIBLE);
   progress.setVisibility(View.VISIBLE);progress.setIndeterminate(true);
@@ -86,7 +102,7 @@ public final class TrackLevelActivity extends Activity {
      ui(()->{if(!canceled.get())status.setText(number+" / "+count+" · "+track.name());});
      String row;
      try{
-      TrackLoudness.Result r=TrackLevelBatch.process(app,track,canceled::get);
+      TrackLoudness.Result r=TrackLevelBatch.process(app,track,kind,canceled::get);
       saved++;if(r.reached())reached++;
       row=String.format(Locale.ROOT,"%s\n%.1f → %.1f LUFS%s\n\n",
        track.name(),r.before(),r.after(),r.reached()?"": " · цель не достигнута");
@@ -110,7 +126,7 @@ public final class TrackLevelActivity extends Activity {
  }
  private void ui(Runnable r){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())r.run();});}
  private void finishBatch(int saved,int reached,int errors,String note){
-  running=false;choose.setEnabled(true);stop.setVisibility(View.GONE);progress.setVisibility(View.GONE);
+  running=false;mp3.setEnabled(TrackMp3.available());wav.setEnabled(true);choose.setEnabled(true);stop.setVisibility(View.GONE);progress.setVisibility(View.GONE);
   getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
   status.setText((note.isEmpty()?"Готово.":note)+"\nСохранено: "+saved+" · около −14 LUFS: "+reached+
     " · пропущено: "+errors+"\nMusic / ANDRIK / -14 LUFS");

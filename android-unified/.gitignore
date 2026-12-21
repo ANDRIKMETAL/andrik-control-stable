@@ -21,3 +21,5 @@ secrets.properties
 /assets/
 /eye/assets/*.traineddata
 /eye/assets/test.mp4
+
+/eye/jni-libs/

@@ -39,9 +39,15 @@ final class TrackLevelDecoder {
   }
  }
  static TrackLoudness.Meter decode(Context context,Uri uri,File raw,BooleanSupplier canceled)throws IOException{
+  return decode(context,uri,new FileOutputStream(raw),canceled);
+ }
+ static TrackLoudness.Meter measure(Context context,File file,BooleanSupplier canceled)throws IOException{
+  return decode(context,Uri.fromFile(file),(OutputStream)null,canceled);
+ }
+ private static TrackLoudness.Meter decode(Context context,Uri uri,OutputStream raw,BooleanSupplier canceled)throws IOException{
   MediaExtractor extractor=new MediaExtractor();
   MediaCodec codec=null;
-  try(DataOutputStream dst=new DataOutputStream(new BufferedOutputStream(new FileOutputStream(raw),65536))){
+  try(DataOutputStream dst=raw==null?null:new DataOutputStream(new BufferedOutputStream(raw,65536))){
    extractor.setDataSource(context,uri,null);
    MediaFormat input=null;String mime=null;
    for(int i=0;i<extractor.getTrackCount()&&i<32;i++){
@@ -122,7 +128,7 @@ final class TrackLevelDecoder {
   while(b.remaining()>=stride){
    if((i++&8191)==0)TrackLoudness.check(canceled);
    float left=f.sample(b),right=f.channels==2?f.sample(b):0;
-   meter.add(left,right);dst.writeFloat(left);if(f.channels==2)dst.writeFloat(right);
+   meter.add(left,right);if(dst!=null){dst.writeFloat(left);if(f.channels==2)dst.writeFloat(right);}
   }
  }
  private TrackLevelDecoder(){}

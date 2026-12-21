@@ -5,6 +5,7 @@ cd "$(dirname "$0")"
 bt="$ANDROID_HOME/build-tools/35.0.0"
 mkdir -p assets
 bash fetch-yamnet.sh
+if [[ ! -s jni-libs/arm64-v8a/libandrik_mp3.so || ! -s jni-libs/x86_64/libandrik_mp3.so ]]; then bash fetch-build-mp3.sh; fi
 base64 -d sample.b64 > assets/test.mp4
 for lang in rus eng; do
   if [[ ! -s assets/$lang.traineddata ]]; then

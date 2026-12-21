@@ -102,36 +102,39 @@ final class TrackLoudness {
  }
  static void check(BooleanSupplier canceled){if(canceled.getAsBoolean())throw new CancellationException();}
  static Result render(File raw,File wav,Meter input,BooleanSupplier canceled)throws IOException{
+  return render(raw,wav,input,TARGET,PEAK,canceled);
+ }
+ static Result render(File raw,File wav,Meter input,double target,double ceiling,BooleanSupplier canceled)throws IOException{
   double before=input.integrated(0);
   if(!Double.isFinite(before))throw new IOException("Тишина или аудио короче 0,4 секунды.");
-  double request=TARGET-before;
+  double request=target-before;
   // Re-evaluate the absolute gate at the proposed gain, especially for songs with quiet tails.
-  for(int i=0;i<4;i++){double at=input.integrated(request);if(!Double.isFinite(at))break;request+=TARGET-at;}
+  for(int i=0;i<4;i++){double at=input.integrated(request);if(!Double.isFinite(at))break;request+=target-at;}
   double master=Math.max(-36,Math.min(36,request));
   for(int pass=0;pass<4;pass++){
    check(canceled);
-   boolean limited=input.peakDb()+master>PEAK-.25;
-   Meter output=write(raw,wav,input,master,limited,0,canceled);
+   boolean limited=input.peakDb()+master>ceiling-.25;
+   Meter output=write(raw,wav,input,master,limited,0,ceiling,canceled);
    double after=output.integrated(0),peak=output.peakDb();
-   if(peak<=PEAK && (Math.abs(after-TARGET)<=TOLERANCE || pass==3 || !Double.isFinite(after))){
+   if(peak<=ceiling && (Math.abs(after-target)<=TOLERANCE || pass==3 || !Double.isFinite(after))){
     return new Result(before,after,peak,limited);
    }
    if(pass<3 && Double.isFinite(after)){
-    double adjusted=Math.max(-36,Math.min(36,master+Math.max(-8,Math.min(8,TARGET-after))));
+    double adjusted=Math.max(-36,Math.min(36,master+Math.max(-8,Math.min(8,target-after))));
     if(Math.abs(adjusted-master)>.04){master=adjusted;continue;}
    }
    // The limiter uses block sample peaks. Verify the actual rendered inter-sample peaks as well.
-   if(peak>PEAK){
-    double fine=PEAK-peak-.20;
-    output=write(raw,wav,input,master,limited,fine,canceled);
+   if(peak>ceiling){
+    double fine=ceiling-peak-.20;
+    output=write(raw,wav,input,master,limited,fine,ceiling,canceled);
     after=output.integrated(0);peak=output.peakDb();
-    if(peak>PEAK)throw new IOException("Не удалось безопасно ограничить пики.");
+    if(peak>ceiling)throw new IOException("Не удалось безопасно ограничить пики.");
    }
    return new Result(before,after,peak,limited);
   }
   throw new IOException("Нормализация не завершена.");
  }
- private static Meter write(File raw,File wav,Meter in,double db,boolean limited,double fine,BooleanSupplier canceled)throws IOException{
+ private static Meter write(File raw,File wav,Meter in,double db,boolean limited,double fine,double ceiling,BooleanSupplier canceled)throws IOException{
   Meter result=new Meter(in.rate,in.channels);int stride=in.channels*3;
   long bytes=in.frames*stride;
   if(bytes<=0||bytes>MAX_BYTES)throw new IOException("Трек слишком большой для экспорта WAV.");
@@ -139,7 +142,7 @@ final class TrackLoudness {
   double[] boundary=null;
   if(limited){
    int n=in.blocks.size();double[] ceilings=new double[n];
-   double peakCeiling=Math.pow(10,(PEAK-.8)/20);
+   double peakCeiling=Math.pow(10,(ceiling-.8)/20);
    for(int i=0;i<n;i++)ceilings[i]=Math.min(base,peakCeiling/Math.max(1e-12,in.blocks.get(i)));
    boundary=new double[n+1];boundary[0]=ceilings[0];
    double release=1-Math.exp(-in.peakHop/(.07*in.rate));
