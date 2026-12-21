@@ -50,6 +50,13 @@ public final class MasteringActivity extends Activity {
  private static final double[] TARGETS={-9,-10,-12,-14,-16};
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
  private final List<View> controls=new ArrayList<>();
+ private static final String[] TABS={"Плеер","Авто","Профи","Ещё"};
+ private final LinearLayout[] pages=new LinearLayout[5];
+ private final Button[] tabs=new Button[4];
+ private int pageIndex=-1;
+ private ScrollView scroll;
+ private Button exportNav;
+ private TextView loudnessCard, peakCard, rangeCard, trackTitle;
  private LinearLayout content;
  private TextView sourceLabel, inputMeasurements, referenceLabel, resultText, status, log;
  private ProgressBar progress;
@@ -75,11 +82,35 @@ public final class MasteringActivity extends Activity {
   super.onCreate(state);
   backend=new MasterBackend(getApplicationContext());
   prefs=getSharedPreferences("andrik_mastering",MODE_PRIVATE);
-  ScrollView scroll=new ScrollView(this);
+  scroll=new ScrollView(this);
   scroll.setBackgroundColor(Home.PAGE);scroll.setFillViewport(true);
   content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
   int pad=Home.px(this,16);content.setPadding(pad,pad,pad,pad);scroll.addView(content);
   LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(Home.PAGE);
+  LinearLayout header=new LinearLayout(this);header.setOrientation(LinearLayout.VERTICAL);
+  header.setPadding(pad,Home.px(this,4),pad,Home.px(this,3));
+  LinearLayout heading=new LinearLayout(this);heading.setGravity(android.view.Gravity.CENTER_VERTICAL);
+  Button back=Home.button(this,"Назад",Home.CARD,this::back);
+  heading.addView(back,new LinearLayout.LayoutParams(-2,-2));
+  TextView title=new TextView(this);title.setText("Мастеринг");title.setTextColor(Color.WHITE);
+  title.setTextSize(21);title.setTypeface(Typeface.DEFAULT_BOLD);
+  title.setPadding(Home.px(this,12),0,0,0);heading.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+  header.addView(heading,new LinearLayout.LayoutParams(-1,-2));
+  trackTitle=text(header,"ANDRIK STUDIO",14,Home.SUBTLE);trackTitle.setMaxLines(2);
+  trackTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+  LinearLayout nav=new LinearLayout(this);
+  for(int i=0;i<tabs.length;i++){
+   final int page=i;
+   Button b=new Button(this);b.setAllCaps(false);b.setText(TABS[i]);b.setTextSize(14);
+   b.setMinWidth(0);b.setMinimumWidth(0);b.setMinimumHeight(Home.px(this,48));
+   b.setPadding(Home.px(this,2),0,Home.px(this,2),0);
+   b.setOnClickListener(v->showPage(page));tabs[i]=b;
+   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);
+   lp.setMargins(0,0,Home.px(this,i==tabs.length-1?0:4),0);
+   nav.addView(b,lp);
+  }
+  header.addView(nav,new LinearLayout.LayoutParams(-1,-2));
+  root.addView(header,new LinearLayout.LayoutParams(-1,-2));
   root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
   LinearLayout taskBar=new LinearLayout(this);taskBar.setOrientation(LinearLayout.VERTICAL);
   taskBar.setBackgroundColor(Home.CARD);taskBar.setPadding(pad,0,pad,0);root.addView(taskBar,new LinearLayout.LayoutParams(-1,-2));
@@ -91,19 +122,25 @@ public final class MasteringActivity extends Activity {
   if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
    OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::back);
 
-  button(content,"Назад",Home.CARD,this::back,false);
-  TextView title=text(content,"ANDRIK MASTERING STUDIO",24,Color.WHITE);
-  title.setTypeface(Typeface.DEFAULT_BOLD);
-  text(content,"Локальная обработка аудио. Оригиналы не заменяются.",15,Home.SUBTLE);
+
   progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
   progress.setMax(1000);progress.setProgressTintList(ColorStateList.valueOf(Home.ACCENT));
   progress.setVisibility(View.GONE);taskBar.addView(progress,new LinearLayout.LayoutParams(-1,-2));
   status=text(taskBar,"Выбери трек или папку, чтобы начать.",15,Home.ACCENT);
   status.setMaxLines(3);status.setEllipsize(android.text.TextUtils.TruncateAt.END);
   stop=button(taskBar,"Отменить обработку",Home.CARD,this::cancel,false);stop.setVisibility(View.GONE);
+  exportNav=button(taskBar,"Экспорт MP3, WAV или FLAC",Home.MAIN_ACTION,()->showPage(4),false);
+  for(int i=0;i<pages.length;i++){
+   pages[i]=new LinearLayout(this);pages[i].setOrientation(LinearLayout.VERTICAL);
+   content.addView(pages[i],new LinearLayout.LayoutParams(-1,-2));
+  }
 
-  LinearLayout load=section("1. Загрузка аудио",true);
-  button(load,"Выбрать трек",Home.MAIN_ACTION,()->pick(PICK_AUDIO),true);
+  LinearLayout load=pages[0];
+  compare=new MasterCompare(this);
+  load.addView(compare,new LinearLayout.LayoutParams(-1,-2));compare.setVisibility(View.GONE);
+  resultText=text(load,"",15,Home.SUBTLE);resultText.setVisibility(View.GONE);
+  button(load,"Настроить автомастеринг",Home.MAIN_ACTION,()->showPage(1),true);
+  button(load,"Выбрать трек",Home.CARD,()->pick(PICK_AUDIO),true);
   button(load,"Выбрать папку с треками",Home.CARD,()->pick(PICK_ALBUM),true);
   sourceLabel=text(load,"Трек не выбран.",15,Home.SUBTLE);
   tracks=spinner(load,null,new String[0]);tracks.setVisibility(View.GONE);
@@ -114,22 +151,32 @@ public final class MasteringActivity extends Activity {
    }
   }));
 
-  LinearLayout measure=section("2. Анализ",true);
+  LinearLayout measure=section(pages[3],"Анализ трека",true);
+  LinearLayout cards=new LinearLayout(this);
+  loudnessCard=readout(cards,"LUFS-I");peakCard=readout(cards,"dBTP");rangeCard=readout(cards,"LRA");
+  measure.addView(cards,new LinearLayout.LayoutParams(-1,-2));
   button(measure,"Измерить выбранный трек",Home.CARD,this::analyze,true);
   inputMeasurements=text(measure,"Здесь появятся громкость, пики, динамика и баланс.",15,Home.SUBTLE);
   shortTerm=new ShortTermChart();shortTerm.setVisibility(View.GONE);
   measure.addView(shortTerm,new LinearLayout.LayoutParams(-1,Home.px(this,130)));
 
-  LinearLayout automatic=section("3. Автомастеринг",true);
-  text(automatic,"Адаптивная DSP-обработка по замерам, не обученная ИИ-модель. Результат можно исправить вручную.",15,Home.SUBTLE);
+  LinearLayout automatic=pages[1];
+  text(automatic,"Автомастеринг",22,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
+  text(automatic,"Студия измеряет трек и подбирает обработку. Сравни результат с оригиналом на одинаковой громкости.",15,Home.SUBTLE);
   preset=spinner(automatic,"Профиль",MasterPresets.NAMES);
-  button(automatic,"Сохранить настройки профиля",Home.CARD,this::savePreset,true);
-  button(automatic,"Сбросить профиль к заводскому",Home.CARD,this::resetPreset,true);
   intensity=spinner(automatic,"Интенсивность",new String[]{"Мягкий","Сбалансированный","Интенсивный"});
   intensity.setSelection(1);
-  button(automatic,"Автомастеринг · рассчитать и прослушать",Home.MAIN_ACTION,this::auto,true);
+  button(automatic,"Сделать мастер",Home.MAIN_ACTION,this::auto,true);
+  button(automatic,"Выбрать эталонный трек",Home.CARD,()->pick(PICK_REFERENCE),true);
+  button(automatic,"Убрать эталон",Home.CARD,()->{reference=null;showReference();},true);
+  referenceLabel=text(automatic,"Эталон не выбран. При выборе автомастеринг сможет сравнить баланс и динамику.",15,Home.SUBTLE);
 
-  LinearLayout manual=section("4. Ручная обработка",false);
+  LinearLayout manual=pages[2];
+  text(manual,"Ручная обработка",22,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
+  button(manual,"Прослушать текущую обработку",Home.MAIN_ACTION,()->render(false),true);
+  LinearLayout profiles=section(manual,"Сохранение профиля",false);
+  button(profiles,"Сохранить настройки профиля",Home.CARD,this::savePreset,true);
+  button(profiles,"Сбросить профиль к заводскому",Home.CARD,this::resetPreset,true);
   eq=group(manual,"Параметрический эквалайзер",
    n("Частота, Гц",20,20000),n("Добротность Q",.2,12),n("Усиление, дБ",-18,18));
   bass=group(manual,"Низкие частоты",n("Низкая полка, дБ",-12,12));
@@ -149,22 +196,14 @@ public final class MasteringActivity extends Activity {
   customTarget=number(manual,n("Пользовательская цель, LUFS",-30,-4));
   ceiling=number(manual,n("Потолок True Peak, dBTP",-6,0));
   target.setOnItemSelectedListener(selected(i->customTarget.row.setVisibility(i==TARGETS.length?View.VISIBLE:View.GONE)));
-  button(manual,"Прослушать текущую обработку",Home.MAIN_ACTION,()->render(false),true);
 
-  LinearLayout albums=section("5. Альбомный мастеринг",false);
+  LinearLayout albums=section(pages[3],"Альбомный мастеринг",false);
   text(albums,"Индивидуальный режим выравнивает каждый трек отдельно. Альбомный режим использует общее усиление, чтобы сохранить разницу громкости композиций там, где это допускает потолок пиков.",15,Home.SUBTLE);
   mode=spinner(albums,"Режим обработки папки",new String[]{"Индивидуально","Альбом: сохранить разницу громкости"});
-  button(albums,"Выбрать эталонный трек",Home.CARD,()->pick(PICK_REFERENCE),true);
-  button(albums,"Убрать эталон",Home.CARD,()->{reference=null;showReference();},true);
-  referenceLabel=text(albums,"Эталон не выбран. При выборе автомастеринг сможет сравнить баланс и динамику.",15,Home.SUBTLE);
+  button(albums,"Выбрать папку с треками",Home.CARD,()->pick(PICK_ALBUM),true);
 
-  LinearLayout comparisons=section("6. Сравнение A/B",true);
-  resultText=text(comparisons,"Подготовь обработанную версию, чтобы сравнить её с оригиналом.",15,Home.SUBTLE);
-  compare=new MasterCompare(this);
-  comparisons.addView(compare,new LinearLayout.LayoutParams(-1,-2));
-  button(comparisons,"Подготовить версию для сравнения",Home.CARD,()->render(false),true);
-
-  LinearLayout exporting=section("7. Экспорт",true);
+  LinearLayout exporting=pages[4];
+  text(exporting,"Экспорт",22,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
   format=spinner(exporting,"Формат готовой копии",new String[]{"WAV 16 бит","WAV 24 бит","WAV 32-bit Float","FLAC","MP3"});
   rate=spinner(exporting,"Частота дискретизации",new String[]{"Исходная","44,1 кГц","48 кГц","96 кГц"});
   bitrate=spinner(exporting,"Битрейт MP3",new String[]{"128 кбит/с","192 кбит/с","256 кбит/с","320 кбит/с"});
@@ -180,19 +219,43 @@ public final class MasteringActivity extends Activity {
   presetChanging=true;preset.setSelection(index);loadPreset(index);
   presetChanging=false;
   preset.setOnItemSelectedListener(selected(i->{if(!presetChanging){prefs.edit().putInt("slot",i).apply();loadPreset(i);}}));
+  showPage(0);
+ }
+ private TextView readout(LinearLayout row,String unit){
+  TextView t=new TextView(this);t.setText("—\n"+unit);t.setTextColor(Home.ACCENT);
+  t.setTextSize(16);t.setGravity(android.view.Gravity.CENTER);
+  t.setPadding(0,Home.px(this,8),0,Home.px(this,8));
+  t.setBackground(Home.bg(this,Home.CARD));
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);
+  lp.setMargins(Home.px(this,2),0,Home.px(this,2),0);row.addView(t,lp);return t;
+ }
+ private void showPage(int page){
+  if(pageIndex==page)return;
+  pageIndex=page;
+  for(int i=0;i<pages.length;i++)pages[i].setVisibility(i==page?View.VISIBLE:View.GONE);
+  for(int i=0;i<tabs.length;i++){
+   boolean on=i==page;Button b=tabs[i];b.setSelected(on);
+   b.setTextColor(on?Home.ACCENT:Color.WHITE);
+   var bg=Home.bg(this,on?Home.MAIN_ACTION:Home.CARD);
+   if(on)bg.setStroke(Home.px(this,2),Home.ACCENT);b.setBackground(bg);
+  }
+  exportNav.setVisibility(page==4?View.GONE:View.VISIBLE);
+  scroll.scrollTo(0,0);
+  // Marshal the scroll after layout as hidden pages may have had a different height.
+  scroll.post(()->{if(pageIndex==page)scroll.scrollTo(0,0);});
  }
 
- private LinearLayout section(String title,boolean open){
+ private LinearLayout section(LinearLayout parent,String title,boolean open){
   LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
   body.setPadding(Home.px(this,6),0,Home.px(this,6),Home.px(this,9));
-  button(content,(open?"−  ":"+  ")+title,Home.CARD,()->{},false).setOnClickListener(v->{
+  button(parent,(open?"−  ":"+  ")+title,Home.CARD,()->{},false).setOnClickListener(v->{
    boolean show=body.getVisibility()!=View.VISIBLE;
    body.setVisibility(show?View.VISIBLE:View.GONE);
    ((Button)v).setText((show?"−  ":"+  ")+title);
    v.setContentDescription(title+(show?", развёрнуто":", свёрнуто"));
   });
   body.setVisibility(open?View.VISIBLE:View.GONE);
-  content.addView(body,new LinearLayout.LayoutParams(-1,-2));return body;
+  parent.addView(body,new LinearLayout.LayoutParams(-1,-2));return body;
  }
  private TextView text(LinearLayout in,String value,int size,int color){
   TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);
@@ -381,20 +444,27 @@ public final class MasteringActivity extends Activity {
   });
  }
  private void select(MasterBackend.Source s){
-  clearCompare();source=s;analysis=null;sourceLabel.setText(s.name()+(album.isEmpty()?"":"\nВ папке "+album.size()+" треков; выбери трек для превью."));
+  clearCompare();source=s;analysis=null;sourceLabel.setText(album.isEmpty()?"Обработка на телефоне. Исходник не меняется.":"В папке "+album.size()+" треков. Выбери трек для прослушивания.");
+  compare.setVisibility(View.VISIBLE);
+  trackTitle.setText(s.name());
   inputMeasurements.setText("Трек ещё не измерен.");shortTerm.update(null);
-  resultText.setText("Подготовь обработанную версию, чтобы сравнить её с оригиналом.");
+  loudnessCard.setText("—\nLUFS-I");peakCard.setText("—\ndBTP");rangeCard.setText("—\nLRA");
+  resultText.setText("");resultText.setVisibility(View.GONE);
  }
  private void analyze(){
   if(!requireSource()||active!=null)return;
   MasterBackend.Source selected=source;
   work("Анализирую "+selected.name(),(ct,p)->backend.analyze(selected,ct::get,p),scan->{
-   analysis=scan;showMeasurements();status.setText("Анализ готов: "+scan.source().name());
+   analysis=scan;showMeasurements();compare.bindOriginal(selected.uri(),scan.stats());status.setText("Анализ готов: "+scan.source().name());
   });
  }
  private void showMeasurements(){
   if(analysis==null)return;
-  inputMeasurements.setText(analysis.properties()+"\n\n"+measure(analysis.stats(),true));
+  MasterAnalysis.Result stats=analysis.stats();
+  loudnessCard.setText(metric(stats.lufsI(),"")+"\nLUFS-I");
+  peakCard.setText(metric(stats.truePeakDbtp(),"")+"\ndBTP");
+  rangeCard.setText(metric(stats.lra(),"")+"\nLU LRA");
+  inputMeasurements.setText(analysis.properties()+"\n\n"+measure(stats,true));
   shortTerm.update(analysis.stats());
   showReference();
  }
@@ -518,13 +588,13 @@ public final class MasteringActivity extends Activity {
    "\nTrue Peak: "+metric(a.truePeakDbtp(),"")+" → "+metric(b.truePeakDbtp()," dBTP")+
    "\nLRA: "+metric(a.lra(),"")+" → "+metric(b.lra()," LU");
   if(saved&&r.saved()!=null)delta+="\nСохранена отдельная копия.";
-  resultText.setText(delta);status.setText(saved?"Файл экспортирован.":"Обработанная версия готова к сравнению.");
+  resultText.setText(delta);resultText.setVisibility(View.VISIBLE);if(!saved){showPage(0);scroll.scrollTo(0,0);}status.setText(saved?"Файл экспортирован.":"Обработанная версия готова к сравнению.");
   appendLog(delta);
  }
  private record AlbumResult(int saved,int failed,int total){}
  private void exportAlbum(){
   if(active!=null)return;
-  if(album.isEmpty()||albumUri==null){alert("Выбери папку","Нажми «Выбрать папку с треками» в первом разделе.");return;}
+  if(album.isEmpty()||albumUri==null){alert("Выбери папку","Открой «Плеер» и выбери папку с треками.");return;}
   MasterBackend.Options settings=readOptions();if(settings==null)return;
   List<MasterBackend.Source> items=List.copyOf(album);
   boolean linked=position(mode)==1;
@@ -575,7 +645,7 @@ public final class MasteringActivity extends Activity {
  }
  private boolean requireSource(){
   if(source!=null)return true;
-  alert("Нет исходника","Выбери трек или папку в первом разделе.");return false;
+  alert("Нет исходника","Открой «Плеер» и выбери трек или папку.");return false;
  }
  private void appendLog(String line){
   String old=log.getText().toString();
@@ -668,6 +738,7 @@ public final class MasteringActivity extends Activity {
   runOnUiThread(()->{if(!destroyed&&!isFinishing()&&!isDestroyed())run.run();});
  }
  private void back(){
+  if(active==null&&pageIndex>0){showPage(0);return;}
   if(active==null){finish();return;}
   new AlertDialog.Builder(this).setTitle("Остановить обработку?")
    .setMessage("Готовые копии останутся, оригиналы не изменятся.")

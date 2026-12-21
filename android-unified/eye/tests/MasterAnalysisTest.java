@@ -37,6 +37,17 @@ final class MasterAnalysisTest {
    yes(index==expected,"frequency "+hz+" in "+index);
    yes(bands[index]>-1,"anti-phase spectrum cancelled");
   }
+  MasterAnalysis byTime=new MasterAnalysis(rate,2);
+  for(int f=0;f<3*rate;f++){
+   float x=f<rate?tone(f,rate,90,.25):f<2*rate?tone(f,rate,6000,.25):0;
+   byTime.add(x,-x);
+  }
+  var live=byTime.finish().spectrumTimeline();
+  yes(live.size()>10,"spectrum stores timestamped PCM measurements");
+  close(live.dbAt(500,1),20*Math.log10(.25/Math.sqrt(2)),1,"bass power before the cut");
+  close(live.dbAt(1500,7),20*Math.log10(.25/Math.sqrt(2)),1,"treble after the cut");
+  yes(live.dbAt(500,7)<-65&&live.dbAt(1500,1)<-65&&live.dbAt(2500,7)==-90,
+   "time-aligned bands and silence, no fabricated motion");
   MasterAnalysis sine=new MasterAnalysis(rate,2);
   for(int f=0;f<rate*4;f++){
    float x=tone(f,rate,1000,.25);sine.add(x,x);

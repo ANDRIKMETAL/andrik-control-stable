@@ -35,7 +35,9 @@ final class MasterCompare extends LinearLayout {
  private final TextView status,clock,summary;
  private final Switch match;
  private final SeekBar seek;
- private final Plot wave,spectrum;
+ private final Plot wave;
+ private final LiveSpectrum spectrum;
+ private boolean paired;
  private boolean disposed,updatingSeek,touchSeeking,preferredMatch=true;
  private int generation;
 
@@ -49,28 +51,27 @@ final class MasterCompare extends LinearLayout {
   b=Home.button(context,"B · Мастер",Home.CARD,()->send(p->p.select(1)));
   LayoutParams left=new LayoutParams(0,-2,1);left.rightMargin=Home.px(context,4);
   LayoutParams right=new LayoutParams(0,-2,1);right.leftMargin=Home.px(context,4);
-  switches.addView(a,left);switches.addView(b,right);addView(switches,new LayoutParams(-1,-2));
-  play=Home.button(context,"Воспроизвести",Home.MAIN_ACTION,()->send(PlayerPair::toggle));
-  addView(play,new LayoutParams(-1,-2));
+  switches.addView(a,left);switches.addView(b,right);
+  wave=new Plot(context);addView(wave,new LayoutParams(-1,Home.px(context,100)));
   seek=new SeekBar(context);
   seek.setContentDescription("Позиция в обеих версиях");
   seek.setProgressTintList(ColorStateList.valueOf(Home.ACCENT));
   seek.setThumbTintList(ColorStateList.valueOf(Home.ACCENT));
   addView(seek,new LayoutParams(-1,Home.px(context,48)));
-  clock=label("",14,Home.SUBTLE);
+  clock=label("",14,Home.SUBTLE);clock.setGravity(android.view.Gravity.CENTER);
+  addView(switches,new LayoutParams(-1,-2));
+  play=Home.button(context,"Воспроизвести",Home.MAIN_ACTION,()->send(PlayerPair::toggle));
+  addView(play,new LayoutParams(-1,-2));
   match=new Switch(context);match.setText("Одинаковая громкость A/B");match.setTextColor(Color.WHITE);
   match.setMinHeight(Home.px(context,48));match.setChecked(true);
   addView(match,new LayoutParams(-1,-2));
   match.setOnCheckedChangeListener((button,checked)->{
    preferredMatch=checked;send(p->p.match(checked));
   });
-  label("Для честного сравнения приглушается только более громкая версия.",13,Home.SUBTLE);
-  summary=label("",15,Color.WHITE);
-  label("Волновая форма · A и B",14,Home.ACCENT);
-  wave=new Plot(context,false);addView(wave,new LayoutParams(-1,Home.px(context,112)));
-  label("Средний спектр по полосам · A и B",14,Home.ACCENT);
-  spectrum=new Plot(context,true);addView(spectrum,new LayoutParams(-1,Home.px(context,124)));
   status=label("Загрузи исходник и обработай его для сравнения.",15,Home.SUBTLE);
+  label("Спектр по ходу трека",14,Home.ACCENT);
+  spectrum=new LiveSpectrum(context);addView(spectrum,new LayoutParams(-1,Home.px(context,88)));
+  summary=label("",15,Color.WHITE);
   seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
    @Override public void onStartTrackingTouch(SeekBar bar){touchSeeking=true;}
    @Override public void onProgressChanged(SeekBar bar,int value,boolean user){
@@ -95,8 +96,9 @@ final class MasterCompare extends LinearLayout {
   if(disposed)return;
   final int id=++generation;
   empty();
+  paired=processed!=null;
   wave.replace(before==null?null:before.waveform(),after==null?null:after.waveform());
-  spectrum.replace(before==null?null:before.bandDb(),after==null?null:after.bandDb());
+  spectrum.replace(before==null?null:before.spectrumTimeline(),after==null?null:after.spectrumTimeline());
   summary.setText("A  "+metrics(originalLv,before)+"\nB  "+metrics(processedLv,after));
   final boolean comparable=Levels.comparable(originalLv,processedLv);
   boolean adjusted=comparable&&preferredMatch;
@@ -108,6 +110,16 @@ final class MasterCompare extends LinearLayout {
   }
   status.setText("Готовлю оба плеера…");
   worker.post(()->pair.bind(id,original,processed,originalLv,processedLv,adjusted));
+ }
+ void bindOriginal(Uri original,MasterAnalysis.Result before){
+  if(disposed||original==null||before==null)return;
+  final int id=++generation;
+  empty();
+  wave.replace(before.waveform(),null);
+  spectrum.replace(before.spectrumTimeline(),null);
+  summary.setText("A  "+metrics(before.lufsI(),before));
+  status.setText("Открываю оригинал…");
+  worker.post(()->pair.bind(id,original,null,before.lufsI(),Double.NaN,false));
  }
  void pause(){send(PlayerPair::pause);}
  void clear(){
@@ -131,6 +143,7 @@ final class MasterCompare extends LinearLayout {
   super.onDetachedFromWindow();
  }
  private void empty(){
+  paired=false;spectrum.update(0,0,false);
   touchSeeking=false;updatingSeek=true;
   a.setEnabled(false);b.setEnabled(false);play.setEnabled(false);seek.setEnabled(false);match.setEnabled(false);
   play.setText("Воспроизвести");seek.setMax(1);seek.setProgress(0);updatingSeek=false;
@@ -145,10 +158,12 @@ final class MasterCompare extends LinearLayout {
  private void publish(State s){
   main.post(()->{
    if(disposed||generation!=s.id())return;
-   a.setEnabled(s.ready());b.setEnabled(s.ready());play.setEnabled(s.ready());seek.setEnabled(s.ready());
+   a.setEnabled(s.ready());b.setEnabled(s.ready()&&paired);play.setEnabled(s.ready());seek.setEnabled(s.ready());
    boolean aa=s.active()==0;
    a.setSelected(aa);b.setSelected(!aa);
-   a.setTextColor(aa?A_COLOR:Color.WHITE);b.setTextColor(!aa?B_COLOR:Color.WHITE);
+   a.setTextColor(aa?A_COLOR:Color.WHITE);b.setTextColor(!paired?Home.SUBTLE:!aa?B_COLOR:Color.WHITE);
+   a.setBackground(Home.bg(getContext(),aa?Home.MAIN_ACTION:Home.CARD));
+   b.setBackground(Home.bg(getContext(),aa?Home.CARD:Home.MAIN_ACTION));
    play.setText(s.playing()?"Пауза":"Воспроизвести");
    if(!touchSeeking){
     updatingSeek=true;seek.setMax(Math.max(1,s.duration()));seek.setProgress(s.position());updatingSeek=false;
@@ -161,7 +176,7 @@ final class MasterCompare extends LinearLayout {
     else msg=(s.playing()?"Звучит ":"Выбрана версия ")+(aa?"A · оригинал":"B · мастер");
    }
    status.setText(msg);
-   wave.setSelectedVersion(s.active());spectrum.setSelectedVersion(s.active());
+   wave.setSelectedVersion(s.active());spectrum.update(s.active(),s.position(),s.ready()&&s.playing()&&!s.seeking());
   });
  }
  private void showTime(int time,int duration){
@@ -208,7 +223,7 @@ final class MasterCompare extends LinearLayout {
   private final Runnable readyWatch=this::prepareTimedOut;
   private final Runnable seekWatch=this::seekTimedOut;
   private int id=-1,duration,position,selected,requested,queued=-1,correcting=-1;
-  private boolean ready,playing,wantPlay,seeking,atEnd,match;
+  private boolean ready,playing,wantPlay,seeking,atEnd,match,dual;
   private double lufsA,lufsB;
   private long lastResync;
   PlayerPair(Context app,Handler worker,Consumer<State> sink){
@@ -216,11 +231,11 @@ final class MasterCompare extends LinearLayout {
    audio=app.getSystemService(AudioManager.class);
   }
   void bind(int id,Uri original,File processed,double a,double b,boolean match){
-   release();this.id=id;this.match=match;lufsA=a;lufsB=b;
+   release();this.id=id;this.match=match;lufsA=a;lufsB=b;dual=processed!=null;
    try{
-    if(!processed.isFile()||processed.length()==0)throw new IllegalArgumentException("Файл мастера недоступен.");
+    if(dual&&(!processed.isFile()||processed.length()==0))throw new IllegalArgumentException("Файл мастера недоступен.");
     make(0,original);
-    make(1,Uri.fromFile(processed));
+    if(dual)make(1,Uri.fromFile(processed));
     worker.postDelayed(readyWatch,PREPARE_WATCHDOG_MS);
    }catch(Exception e){fail("Не удалось открыть оригинал или мастер. Проверь доступ к обоим файлам.");}
   }
@@ -240,10 +255,10 @@ final class MasterCompare extends LinearLayout {
   }
   private void prepared(int side){
    prepared[side]=true;
-   if(!prepared[0]||!prepared[1])return;
+   if(!prepared[0]||(dual&&!prepared[1]))return;
    worker.removeCallbacks(readyWatch);
    try{
-    duration=Math.min(player[0].getDuration(),player[1].getDuration());
+    duration=dual?Math.min(player[0].getDuration(),player[1].getDuration()):player[0].getDuration();
     if(duration<=0){fail("Не удалось определить время обеих версий.");return;}
     ready=true;applyVolumes();report(null);
    }catch(IllegalStateException e){fail("Не удалось подготовить сравнение.");}
@@ -270,7 +285,7 @@ final class MasterCompare extends LinearLayout {
    }
    try{
     applyVolumes();
-    player[selected].start();player[1-selected].start();
+    player[selected].start();if(dual)player[1-selected].start();
     playing=true;lastResync=SystemClock.elapsedRealtime();
     worker.removeCallbacks(tick);worker.post(tick);report(null);
    }catch(IllegalStateException e){fail("Не получилось запустить обе дорожки.");}
@@ -300,12 +315,12 @@ final class MasterCompare extends LinearLayout {
   private void applyVolumes(){
    if(!ready)return;
    // Mute the old side first, so A and B can't momentarily sum.
-   player[1-selected].setVolume(0,0);
+   if(dual)player[1-selected].setVolume(0,0);
    float gain=Levels.multiplier(match,lufsA,lufsB,selected);
    player[selected].setVolume(gain,gain);
   }
   void select(int side){
-   if(!ready||side<0||side>1)return;
+   if(!ready||side<0||side>1||(!dual&&side==1))return;
    requested=side;
    if(correcting>=0)return;
    if(playing&&selected!=side&&Levels.drift(pos(side),pos(selected),80)){
@@ -327,11 +342,11 @@ final class MasterCompare extends LinearLayout {
    if(t>=duration){
     atEnd=true;wantPlay=false;abandonFocus();report(null);return;
    }
-   seeking=true;waiting[0]=true;waiting[1]=true;
+   seeking=true;waiting[0]=true;waiting[1]=dual;
    worker.removeCallbacks(seekWatch);worker.postDelayed(seekWatch,SEEK_WATCHDOG_MS);
    try{
     player[0].seekTo(t,MediaPlayer.SEEK_CLOSEST);
-    player[1].seekTo(t,MediaPlayer.SEEK_CLOSEST);
+    if(dual)player[1].seekTo(t,MediaPlayer.SEEK_CLOSEST);
     report(null);
    }catch(IllegalStateException e){fail("Не получилось перемотать обе дорожки.");}
   }
@@ -364,9 +379,9 @@ final class MasterCompare extends LinearLayout {
    if(!ready||!playing)return;
    position=pos(selected);
    if(position>=duration){finishPlayback();return;}
-   if(correcting<0&&SystemClock.elapsedRealtime()-lastResync>1200&&Levels.drift(position,pos(1-selected),110))
+   if(dual&&correcting<0&&SystemClock.elapsedRealtime()-lastResync>1200&&Levels.drift(position,pos(1-selected),110))
     correct(1-selected,position);
-   if(ready&&playing){report(null);worker.postDelayed(tick,230);}
+   if(ready&&playing){report(null);worker.postDelayed(tick,100);}
   }
   private void finishPlayback(){
    wantPlay=false;atEnd=true;position=duration;
@@ -392,14 +407,13 @@ final class MasterCompare extends LinearLayout {
  }
 
  private static final class Plot extends View {
-  private final boolean spectrum;
   private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
   private double[] a,b;
   private float position;
   private int active;
-  Plot(Context c,boolean spectrum){
-   super(c);this.spectrum=spectrum;
-   setContentDescription(spectrum?"Спектр оригинала и мастера":"Волна оригинала и мастера");
+  Plot(Context c){
+   super(c);
+   setContentDescription("Волна оригинала и мастера");
   }
   void replace(double[] a,double[] b){this.a=a;this.b=b;invalidate();}
   void setPosition(float position){if(this.position!=position){this.position=position;invalidate();}}
@@ -410,10 +424,9 @@ final class MasterCompare extends LinearLayout {
    if(w<=0||h<=0)return;
    p.setColor(Home.CARD);c.drawRoundRect(0,0,getWidth(),h,in,in,p);
    if((a==null||a.length==0)&&(b==null||b.length==0)){
-    p.setColor(Home.SUBTLE);p.setTextSize(Home.px(getContext(),12));c.drawText("Нет данных сравнения",in,h/2,p);return;
+    p.setColor(Home.SUBTLE);p.setTextSize(Home.px(getContext(),12));c.drawLine(in,h/2,in+w,h/2,p);return;
    }
-   if(spectrum)drawBands(c,in,w,h);
-   else drawWave(c,in,w,h);
+   drawWave(c,in,w,h);
   }
   private void drawWave(Canvas c,float in,float w,float h){
    float mid=h/2,peak=mid-in;
@@ -438,34 +451,51 @@ final class MasterCompare extends LinearLayout {
     c.drawLine(x,mid-y,x,mid+y,p);
    }
   }
-  private void drawBands(Canvas c,float in,float w,float h){
-   int n=Math.max(a==null?0:a.length,b==null?0:b.length);
-   if(n==0)return;
-   float x0=in+Home.px(getContext(),28), usable=w-(x0-in),bottom=h-Home.px(getContext(),23);
-   if(usable<=0||bottom<=in)return;
-   p.setTextSize(Home.px(getContext(),10));p.setStrokeWidth(1);
-   for(int db=0;db>=-60;db-=20){
-    float y=in+(-db/60f)*(bottom-in);
-    p.setColor(Home.BORDER);c.drawLine(x0,y,x0+usable,y,p);
-    p.setColor(Home.SUBTLE);c.drawText(Integer.toString(db),in,y+Home.px(getContext(),5),p);
-   }
-   float step=usable/n;
-   String[] ticks={"60","120","250","500","1k","2k","4k","8k","12k","+"};
-   for(int i=0;i<n;i++){
-    float x=x0+i*step;
-    band(c,a,i,x+.10f*step,x+.47f*step,in,bottom,active==0?A_COLOR:0xbba4bded);
-    band(c,b,i,x+.53f*step,x+.90f*step,in,bottom,active==1?B_COLOR:0xbb70ecdd);
-    if(i<ticks.length&&(step>=Home.px(getContext(),28)||i%2==0)){
-     p.setColor(Home.SUBTLE);
-     String s=ticks[i];c.drawText(s,x+.5f*step-p.measureText(s)/2,bottom+Home.px(getContext(),15),p);
+ }
+
+ /** Renders measured, time-indexed FFT bands from the selected version. No mic or capture permission. */
+ private static final class LiveSpectrum extends View {
+  private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+  private final double[] drawn=new double[MasterAnalysis.BAND_LABELS.length];
+  private final String[] ticks={"60","120","250","500","1k","2k","4k","8k","12k","+"};
+  private MasterAnalysis.SpectrumTimeline a,b;
+  private long checkedAt;
+  private int selected,position;
+  private boolean running;
+  LiveSpectrum(Context c){super(c);setContentDescription("Спектр выбранной версии по частотным полосам");}
+  void replace(MasterAnalysis.SpectrumTimeline a,MasterAnalysis.SpectrumTimeline b){
+   this.a=a;this.b=b;
+   java.util.Arrays.fill(drawn,0);
+   update(0,0,false);
+  }
+  void update(int selected,int position,boolean running){
+   this.selected=selected;this.position=position;this.running=running;
+   checkedAt=SystemClock.elapsedRealtime();invalidate();
+  }
+  @Override protected void onDraw(Canvas c){
+   super.onDraw(c);
+   float pad=Home.px(getContext(),9),w=getWidth()-2*pad,h=getHeight();
+   if(w<=0||h<=pad*3)return;
+   float bottom=h-pad*2.6f,step=w/drawn.length;
+   p.setColor(Home.CARD);c.drawRoundRect(0,0,getWidth(),h,pad,pad,p);
+   p.setColor(Home.BORDER);p.setStrokeWidth(1);
+   c.drawLine(pad,bottom,pad+w,bottom,p);
+   c.drawLine(pad,bottom*.52f,pad+w,bottom*.52f,p);
+   MasterAnalysis.SpectrumTimeline series=selected==0?a:b;
+   int t=position+(running?(int)Math.min(130,SystemClock.elapsedRealtime()-checkedAt):0);
+   for(int i=0;i<drawn.length;i++){
+    double db=series==null?-90:series.dbAt(t,i);
+    double target=Math.max(0,Math.min(1,(db+80)/72));
+    drawn[i]=running?drawn[i]+(target-drawn[i])*(target>drawn[i]?.66:.26):target;
+    float x=pad+step*i,top=bottom-(float)drawn[i]*(bottom-pad);
+    p.setColor(selected==0?A_COLOR:B_COLOR);
+    c.drawRoundRect(x+step*.16f,top,x+step*.84f,bottom,2,2,p);
+    if(step>Home.px(getContext(),26)||i%2==0){
+     p.setColor(Home.SUBTLE);p.setTextSize(Home.px(getContext(),10));
+     c.drawText(ticks[i],x+step*.5f-p.measureText(ticks[i])*.5f,h-pad*.75f,p);
     }
    }
-  }
-  private void band(Canvas c,double[] levels,int i,float x0,float x1,float top,float bottom,int color){
-   if(levels==null||i>=levels.length||!Double.isFinite(levels[i]))return;
-   double d=Math.max(-60,Math.min(0,levels[i]));
-   float y=top+(float)(-d/60)*(bottom-top);
-   p.setColor(color);c.drawRect(x0,y,x1,bottom,p);
+   if(running&&isShown())postInvalidateDelayed(33);
   }
  }
 }

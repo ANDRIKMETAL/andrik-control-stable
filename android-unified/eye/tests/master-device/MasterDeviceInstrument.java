@@ -42,6 +42,7 @@ public final class MasterDeviceInstrument extends Instrumentation {
    for(var fmt:MasterBackend.Format.values()){
     var cfg=new MasterBackend.Options(base.dsp(),-14,-1,true,true,fmt==MasterBackend.Format.WAV16,fmt,44100,320);
     var result=backend.render(fmt==MasterBackend.Format.MP3?a:b,cfg,fmt==MasterBackend.Format.WAV24,()->false,p);
+    must(result.file().isFile()&&result.file().getName().startsWith("m-")&&result.file().getName().endsWith(fmt.ext),"Rendered temp file "+fmt);
     must(result.after().truePeakDbtp()<=-.94,"Peak limit "+fmt+" "+result.after().truePeakDbtp());
     must(Math.abs(result.after().durationSeconds()-9)<.25,"Length "+fmt);
     must(Math.abs(result.after().lufsI()+14)<=1,"Integrated level "+fmt+" "+result.after().lufsI());

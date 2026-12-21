@@ -33,6 +33,8 @@ final class MasterBackend {
  @FunctionalInterface interface Progress {void at(String stage,double fraction);}
  private record Meta(String title,String artist,String album,String depth,String bitrate,long millis,MasterFormats.Tags tags){}
  private static final String DEST=Environment.DIRECTORY_MUSIC+"/ANDRIK/MASTERING/";
+ private static final String TEMP_FAMILY="m-";
+ private static final String TEMP_PREFIX=TEMP_FAMILY+"work-";
  private static final Semaphore JOBS=new Semaphore(1,true);
  private static final long FREE=72L*1024*1024;
  private final Context app;
@@ -299,12 +301,13 @@ final class MasterBackend {
  }
  private void sweep(){
   File[] files=cache.listFiles();
-  if(files!=null)for(File f:files)if(f.getName().startsWith("m-")&&f.lastModified()+86400_000L<System.currentTimeMillis())f.delete();
+  if(files!=null)for(File f:files)if(f.getName().startsWith(TEMP_FAMILY)&&f.lastModified()+86400_000L<System.currentTimeMillis())f.delete();
  }
  private void checkSpace(long bytes)throws IOException{
   if(cache.getUsableSpace()<bytes)throw new IOException("Недостаточно места для временных аудиофайлов.");
  }
- private File temp(String ext)throws IOException{checkSpace(FREE);return File.createTempFile("m-",ext,cache);}
+ private File temp(String ext)throws IOException{checkSpace(FREE);return createTemp(cache,ext);}
+ static File createTemp(File directory,String ext)throws IOException{return File.createTempFile(TEMP_PREFIX,ext,directory);}
  private static void erase(File... f){for(File x:f)if(x!=null)x.delete();}
  private static DataInputStream input(File f)throws IOException{return new DataInputStream(new BufferedInputStream(new FileInputStream(f),65536));}
  private DataOutputStream output(File f)throws IOException{return new DataOutputStream(new BufferedOutputStream(new BudgetOutput(f),65536));}

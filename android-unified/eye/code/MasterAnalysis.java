@@ -22,7 +22,7 @@ final class MasterAnalysis {
  record Result(int rate,int channels,long frames,double durationSeconds,double lufsI,double lufsSMax,
                double lra,double truePeakDbtp,double rmsDbfs,double crestDb,
                double phaseCorrelation,double stereoWidth,long clippedSamples,
-               double[] bandDb,double[] waveform,double[] lufsSTimeline,List<String> recommendations){
+               double[] bandDb,double[] waveform,double[] lufsSTimeline,SpectrumTimeline spectrumTimeline,List<String> recommendations){
   Result {
    bandDb=bandDb.clone();waveform=waveform.clone();lufsSTimeline=lufsSTimeline.clone();
    recommendations=List.copyOf(recommendations);
@@ -133,7 +133,7 @@ final class MasterAnalysis {
   double crest=samplePeak>0&&Double.isFinite(rms)?amplitudeDb(samplePeak)-rms:Double.NaN;
   double[] bands=spectrum.finish();
   result=new Result(rate,channels,frames,(double)frames/rate,overall,sMax,range,tp,rms,crest,phase,width,clipped,
-    bands,wave.series(),shortTimeline.series(),
+    bands,wave.series(),shortTimeline.series(),spectrum.timeline(),
     advice(overall,range,tp,crest,phase,width,clipped,bands));
   return result;
  }
@@ -235,12 +235,35 @@ final class MasterAnalysis {
   double[] series(){return Arrays.copyOf(values,size+(used>0?1:0));}
  }
 
+ /** Packed, bounded snapshots of channel-averaged band power in dBFS, paired with actual FFT times. */
+ static final class SpectrumTimeline {
+  private final int[] time;
+  private final byte[] levels;
+  private SpectrumTimeline(int[] time,byte[] levels){this.time=time;this.levels=levels;}
+  int size(){return time.length;}
+  double dbAt(int ms,int band){
+   if(time.length==0||band<0||band>=BAND_LABELS.length)return -90;
+   int i=Arrays.binarySearch(time,ms),n=BAND_LABELS.length;
+   if(i>=0)return levels[i*n+band];
+   i=-i-1;
+   if(i==0)return levels[band];
+   if(i>=time.length)return levels[(time.length-1)*n+band];
+   double t=(ms-time[i-1])/(double)(time[i]-time[i-1]);
+   return levels[(i-1)*n+band]*(1-t)+levels[i*n+band]*t;
+  }
+ }
+
  /** Sparse Hann-windowed FFT, accumulating power per channel (anti-phase does not cancel bands). */
  private static final class Spectrum {
   final int rate,channels,n,shift,spread,mask;
   final int[] rev,bandAt;
   final float[][] history;
   final double[] cos,sin,window,re,im,power=new double[BAND_LABELS.length];
+  private static final int CAP=8192;
+  final int[] times=new int[CAP];
+  final byte[] levels=new byte[CAP*BAND_LABELS.length];
+  final double[] local=new double[BAND_LABELS.length];
+  int kept,skip=1;
   long samples,windows;
   int write,leftToFft;
   Spectrum(int rate,int channels){
@@ -267,6 +290,7 @@ final class MasterAnalysis {
    if(--leftToFft==0){analyze(n);leftToFft=spread;}
   }
   void analyze(int filled){
+   Arrays.fill(local,0);
    for(int ch=0;ch<channels;ch++){
     for(int i=0;i<n;i++){
      double hann=filled==n?window[i]:i<filled&&filled>1?.5-.5*Math.cos(2*Math.PI*i/(filled-1)):1;
@@ -281,10 +305,29 @@ final class MasterAnalysis {
       re[b]=re[a]-x;im[b]=im[a]-y;re[a]+=x;im[a]+=y;
      }
     }
-    for(int k=1;k<=n/2;k++)power[bandAt[k]]+=(re[k]*re[k]+im[k]*im[k])*(k==n/2?1:2);
+    for(int k=1;k<=n/2;k++)local[bandAt[k]]+=(re[k]*re[k]+im[k]*im[k])*(k==n/2?1:2);
+   }
+   for(int i=0;i<local.length;i++)power[i]+=local[i];
+   if(windows%skip==0){
+    if(kept==CAP){
+     for(int j=0;j<CAP/2;j++){
+      times[j]=times[j*2];
+      System.arraycopy(levels,j*2*local.length,levels,j*local.length,local.length);
+     }
+     kept=CAP/2;skip*=2;
+    }
+    times[kept]=(int)Math.min(Integer.MAX_VALUE,(samples-filled*.5)*1000/rate);
+    // Mean squared PCM, correcting Parseval and the Hann window's energy.
+    double divisor=n*(double)filled*channels*.375;
+    for(int j=0;j<local.length;j++)
+     levels[kept*local.length+j]=(byte)Math.round(Math.max(-90,Math.min(0,powerDb(local[j]/divisor))));
+    kept++;
    }
    windows++;
   }
+  SpectrumTimeline timeline(){return new SpectrumTimeline(Arrays.copyOf(times,kept),
+      Arrays.copyOf(levels,kept*local.length));}
+
   double[] finish(){
    if(windows==0&&samples>1)analyze((int)Math.min(samples,n));
    else if(windows>0&&leftToFft<spread/2)analyze(n);
