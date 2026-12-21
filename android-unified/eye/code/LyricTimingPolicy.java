@@ -12,7 +12,7 @@ final class LyricTimingPolicy {
  LyricTimingPolicy(List<TitleTrackPolicy.Cue> styleSeeds,long total){this(styleSeeds,total,false);}
  LyricTimingPolicy(List<TitleTrackPolicy.Cue> styleSeeds,long total,boolean keepTiming){
   source=List.copyOf(styleSeeds);
-  if(source.isEmpty()||source.size()>TitleTrackPolicy.CAP||total<MontagePolicy.MIN_MS||total>MontagePolicy.MAX_MS)
+  if(source.isEmpty()||source.size()>TitleTrackPolicy.LYRIC_CAP||total<MontagePolicy.MIN_MS||total>MontagePolicy.MAX_MS)
    throw new IllegalArgumentException("Проверь длительность проекта и число фраз.");
   starts=new long[source.size()];ends=new long[source.size()];
   Arrays.fill(starts,-1L);Arrays.fill(ends,-1L);this.total=total;
@@ -39,7 +39,7 @@ final class LyricTimingPolicy {
     throw new IllegalArgumentException("Фраза "+(i+1)+" должна длиться не меньше 0,35 с.");
    if(starts[i]<last)throw new IllegalArgumentException("Фраза "+(i+1)+" пересекает предыдущую. Исправь начало.");
    var t=source.get(i);
-   cues.add(TitleTrackPolicy.checked(t.text(),starts[i],ends[i],t.position(),total,t.motion(),t.speed(),t.strength(),t.direction(),t.color()));
+   cues.add(TitleTrackPolicy.checked(t.text(),starts[i],ends[i],t.position(),total,t.motion(),t.speed(),t.strength(),t.direction(),t.color(),t.font(),t.look()));
    last=ends[i];
   }
   return List.copyOf(cues);

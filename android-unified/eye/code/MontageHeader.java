@@ -10,7 +10,7 @@ final class MontageHeader extends LinearLayout {
  final TextView name,status,clock,hint,projectStatus,projectClock;
  final LinearLayout player;
  final FrameLayout projectFrame;
- final Button source,project,undo,redo;
+ final Button source,project,undo,redo,key;
  private final LinearLayout previewPanel,videoPanel;
  private final ImageView poster;
  private boolean hasProject,sourceOpened;
@@ -50,6 +50,8 @@ final class MontageHeader extends LinearLayout {
   readout.addView(projectStatus);
   project=compact(home,"▶",true,openProject);project.setContentDescription("Воспроизвести монтаж");
   transport.addView(project,new LayoutParams(touch,touch));
+  key=compact(home,"◇+",false,()->{});key.setVisibility(GONE);
+  transport.addView(key,new LayoutParams(touch,touch));
   undo=compact(home,"",false,undoAction);redo=compact(home,"",false,redoAction);
   for(Button b:new Button[]{undo,redo}){
    boolean first=b==undo;String title=first?"Отменить":"Повторить";b.setContentDescription(title);b.setTooltipText(title);

@@ -32,7 +32,6 @@ final class TimedTitleOverlay extends BitmapOverlay {
  private final List<TitleTrackPolicy.Cue> cues;
  private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
  private final TextPaint text=new TextPaint(Paint.ANTI_ALIAS_FLAG|Paint.SUBPIXEL_TEXT_FLAG);
- private final Typeface standard=Typeface.create("sans-serif-medium",Typeface.NORMAL);
  private final Typeface black=Typeface.create("sans-serif-black",Typeface.NORMAL);
  private Bitmap clear,art;
  private Canvas canvas;
@@ -40,7 +39,7 @@ final class TimedTitleOverlay extends BitmapOverlay {
  private int[] boundaries;
  private int renderedThrough=-1;
  private int frameWidth=720,frameHeight=1280;
- private TimedTitleOverlay(List<TitleTrackPolicy.Cue> cues){this.cues=List.copyOf(cues);}
+ TimedTitleOverlay(List<TitleTrackPolicy.Cue> cues){this.cues=List.copyOf(cues);}
  static Effects effects(List<TitleTrackPolicy.Cue> cues){
   if(cues.isEmpty())return Effects.EMPTY;
   TimedTitleOverlay title=new TimedTitleOverlay(cues);
@@ -96,12 +95,14 @@ final class TimedTitleOverlay extends BitmapOverlay {
  private void render(TitleTrackPolicy.Cue cue,int through){
   int shortEdge=Math.max(16,Math.min(frameWidth,frameHeight));
   int style=cue.motion(),accent=TitleMotion.color(cue.color());
-  boolean glass=style==TitleMotion.GLASS_CARD,end=style==TitleMotion.END_CARD;
+  boolean decorated=cue.look()==0,glass=decorated&&style==TitleMotion.GLASS_CARD,end=decorated&&style==TitleMotion.END_CARD;
   int width=Math.max(2,Math.round(frameWidth*(end?.82f:.88f)));
   int pad=Math.max(2,Math.round(shortEdge*(end?.038f:glass?.028f:.022f)));
   int line=Math.max(1,Math.round(shortEdge*.008f)),textWidth=Math.max(1,width-2*pad);
-  text.setColor(0xfff2fbff);
-  text.setTypeface(end?black:standard);
+  text.setColor(SubtitleStyles.ink(cue.look(),accent));
+  text.setTypeface(end&&cue.font()==0?black:SubtitleStyles.font(cue.font()));
+  text.clearShadowLayer();
+  if(cue.look()==2||cue.look()==3)text.setShadowLayer(Math.max(2,shortEdge*.008f),0,Math.max(1,shortEdge*.004f),0xff000000);
   text.setTextSize(Math.max(8,shortEdge*(end?.062f:.051f)));
   // A transparent suffix has the original controls, BiDi order and metrics.
   // Revealing the prefix does not reflow RTL/mixed text or move the already visible glyphs.
@@ -131,18 +132,18 @@ final class TimedTitleOverlay extends BitmapOverlay {
    canvas.drawRoundRect(line*.25f,line*.25f,width-line*.25f,height-line*.25f,pad,pad,paint);
    paint.setStyle(Paint.Style.FILL);
   }else{
-   paint.setColor(style==TitleMotion.GLITCH?0xed151528:0xd91a2d3e);
+   paint.setColor(decorated&&style==TitleMotion.GLITCH?0xed151528:SubtitleStyles.panel(cue.look()));
    canvas.drawRoundRect(0,0,width,height,pad,pad,paint);
   }
   paint.setColor(accent);
   if(end){
    canvas.drawRoundRect(width*.12f,pad*.47f,width*.88f,pad*.53f,line,line,paint);
    canvas.drawRoundRect(width*.29f,height-pad*.54f,width*.71f,height-pad*.46f,line,line,paint);
-  }else if(style==TitleMotion.GLITCH){
+  }else if(decorated&&style==TitleMotion.GLITCH){
    canvas.drawRoundRect(width*.11f,line,width*.43f,line*2,line,line,paint);
    paint.setColor(0xddff527a);
    canvas.drawRoundRect(width*.58f,height-line*2,width*.91f,height-line,line,line,paint);
-  }else if(style!=TitleMotion.SWEEP)canvas.drawRoundRect(width*.4f,1,width*.6f,1+line,line,line,paint);
+  }else if(decorated&&style!=TitleMotion.SWEEP)canvas.drawRoundRect(width*.4f,1,width*.6f,1+line,line,line,paint);
   if(through>0){
    canvas.save();canvas.translate(pad,pad);layout.draw(canvas);canvas.restore();
   }

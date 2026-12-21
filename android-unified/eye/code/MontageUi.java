@@ -11,7 +11,7 @@ import java.util.function.IntConsumer;
 
 final class MontageUi {
  static final int PAGE=0xff0c1521, CARD=0xff172637, INK=0xfff3f8fc, SUB=0xffa9bbcc, TEAL=0xff83e5dc, RED=0xff065854, EDGE=0xff32495c;
- enum Icon{BACK,UNDO,REDO,MEDIA,CLIP,SOUND,TEXT,EXPORT,MENU}
+ enum Icon{BACK,UNDO,REDO,MEDIA,CLIP,SOUND,TEXT,EXPORT,MENU,SPLIT,VOLUME,MOTION,EFFECT,COPY,CROP,MASK,DELETE,UNLINK,KEY}
  static int dp(Context c,int dp){return Home.px(c,dp);}
  static GradientDrawable bg(Context c,int color){
   GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(c,10));d.setStroke(dp(c,1),color==RED?0xff448e8d:EDGE);return d;
@@ -61,9 +61,47 @@ final class MontageUi {
  /** A pinned navigation area; it reflows instead of hiding tabs offscreen. */
  static final class Dock extends FrameLayout {
   private final Button[] buttons=new Button[5];
+  private final TabRow row;
+  private View tools;
+  record Action(String name,Icon icon,boolean enabled,Runnable run){}
+  void contextual(Runnable close,Action... actions){
+   if(tools==null){
+    Context c=getContext();
+    LinearLayout group=new LinearLayout(c);group.setGravity(Gravity.CENTER_VERTICAL);
+    group.setPadding(dp(c,5),dp(c,4),dp(c,5),dp(c,5));
+    Button back=button(c,"",false,close);icon(back,Icon.BACK,true);
+    back.setContentDescription("Закрыть инструменты клипа");back.setTooltipText("Назад к вкладкам");
+    back.setMinimumWidth(0);back.setMinWidth(0);
+    group.addView(back,new LinearLayout.LayoutParams(dp(c,48),dp(c,58)));
+    HorizontalScrollView scroll=new HorizontalScrollView(c);scroll.setFillViewport(false);
+    scroll.setHorizontalScrollBarEnabled(true);
+    group.addView(scroll,new LinearLayout.LayoutParams(0,-2,1));
+    LinearLayout list=new LinearLayout(c);scroll.addView(list,new HorizontalScrollView.LayoutParams(-2,-2));
+    tools=group;addView(tools,new FrameLayout.LayoutParams(-1,-2));
+   }
+   HorizontalScrollView scroll=(HorizontalScrollView)((LinearLayout)tools).getChildAt(1);
+   LinearLayout list=(LinearLayout)scroll.getChildAt(0);
+   int x=tools.getVisibility()==VISIBLE?scroll.getScrollX():0;
+   if(list.getChildCount()!=actions.length){
+    list.removeAllViews();
+    for(Action a:actions){
+     Button b=button(getContext(),a.name(),false,a.run());
+     b.setTextSize(12);b.setMaxLines(2);b.setPadding(dp(getContext(),3),dp(getContext(),5),dp(getContext(),3),dp(getContext(),5));
+     icon(b,a.icon(),true);b.setContentDescription(a.name());
+     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(getContext(),92),dp(getContext(),62));lp.setMarginStart(dp(getContext(),4));list.addView(b,lp);
+    }
+   }
+   for(int i=0;i<actions.length;i++){
+    Action a=actions[i];View b=list.getChildAt(i);
+    b.setEnabled(a.enabled());b.setAlpha(a.enabled()?1f:.47f);b.setOnClickListener(v->a.run().run());
+   }
+   row.setVisibility(GONE);tools.setVisibility(VISIBLE);
+   scroll.post(()->{if(tools.getVisibility()==VISIBLE)scroll.scrollTo(x,0);});
+  }
+  void normal(){row.setVisibility(VISIBLE);if(tools!=null)tools.setVisibility(GONE);}
   Dock(Context c,IntConsumer select){
    super(c);setBackgroundColor(PAGE);
-   TabRow row=new TabRow(c);addView(row,new FrameLayout.LayoutParams(-1,-2));
+   row=new TabRow(c);addView(row,new FrameLayout.LayoutParams(-1,-2));
    String[] names={"Медиа","Клип","Звук","Текст","Экспорт"};
    Icon[] signs={Icon.MEDIA,Icon.CLIP,Icon.SOUND,Icon.TEXT,Icon.EXPORT};
    for(int i=0;i<names.length;i++){
@@ -144,6 +182,16 @@ final class MontageUi {
   void path(Canvas c,float... xy){Path a=new Path();a.moveTo(xy[0],xy[1]);for(int i=2;i<xy.length;i+=2)a.lineTo(xy[i],xy[i+1]);c.drawPath(a,p);}
   @Override public void draw(Canvas c){Rect r=getBounds();c.save();c.translate(r.left,r.top);c.scale(r.width()/24f,r.height()/24f);
    switch(kind){
+    case SPLIT->{path(c,10,5,6,5,6,19,10,19);path(c,14,5,18,5,18,19,14,19);path(c,12,8,12,16);}
+    case VOLUME->{path(c,4,9,8,9,13,5,13,19,8,15,4,15,4,9);c.drawArc(11,7,21,17,-62,124,false,p);}
+    case MOTION->{c.drawRect(3,5,21,19,p);path(c,10,9,15,12,10,15,10,9);}
+    case EFFECT->{path(c,12,3,14,9,21,9,16,13,18,20,12,16,6,20,8,13,3,9,10,9,12,3);}
+    case COPY->{c.drawRect(4,8,16,20,p);path(c,8,4,20,4,20,16);}
+    case CROP->{path(c,7,3,7,17,21,17);path(c,3,7,17,7,17,21);}
+    case MASK->{c.drawRect(3,3,21,21,p);c.drawCircle(12,12,5,p);}
+    case DELETE->{path(c,6,8,7,21,17,21,18,8);path(c,4,6,20,6);path(c,9,6,9,3,15,3,15,6);}
+    case UNLINK->{path(c,4,7,3,10,7,14,10,13);path(c,14,11,17,10,21,14,20,17);path(c,14,4,10,8);path(c,14,16,10,20);}
+    case KEY->{path(c,12,4,20,12,12,20,4,12,12,4);}
     case MENU->{path(c,5,6,19,6);path(c,5,12,19,12);path(c,5,18,19,18);}
     case BACK->{path(c,14,5,7,12,14,19);path(c,7,12,21,12);}
     case UNDO->{path(c,9,5,4,10,9,15);path(c,4,10,16,10,20,13,20,19);}

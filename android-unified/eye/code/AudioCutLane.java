@@ -37,6 +37,7 @@ final class AudioCutLane extends LinearLayout {
  }
  /** Suggested party points are not project edit/split markers. */
  record Join(long at,int incoming,boolean effect){}
+ record ZoomKey(long at,int clip){}
  record PartMarker(int track,long projectMs,int kind,int key){}
  interface Actions {
   default void seek(long projectMs){}
@@ -89,6 +90,8 @@ final class AudioCutLane extends LinearLayout {
  private List<Bitmap> frames=List.of();
  private List<Join> joins=List.of();
  private int selectedVideo=-1;
+ private List<ZoomKey> zoomKeys=List.of();
+ void zoomKeys(List<ZoomKey> keys){zoomKeys=List.copyOf(keys);lanes.invalidate();}
  private List<Span> video=List.of(),titles=List.of(),soundEffects=List.of();
  private List<List<Span>> musicRows=List.of(List.of());
  private List<Long> markers=List.of(),rhythm=List.of();
@@ -552,6 +555,13 @@ final class AudioCutLane extends LinearLayout {
     flag.reset();flag.moveTo(mx,dp(8));flag.lineTo(mx+dp(5),dp(13));flag.lineTo(mx,dp(18));flag.lineTo(mx-dp(5),dp(13));flag.close();c.drawPath(flag,p);
    }
    drawParts(c,left,right);
+   for(ZoomKey m:zoomKeys){
+    float px=x(m.at());if(px<left-dp(6)||px>right+dp(6))continue;
+    int py=rulerHeight+dp(9);int r=dp(5);
+    flag.reset();flag.moveTo(px,py-r);flag.lineTo(px+r,py);flag.lineTo(px,py+r);flag.lineTo(px-r,py);flag.close();
+    p.setColor(0xffcf9fff);c.drawPath(flag,p);
+    p.setStrokeWidth(dp(1));p.setStyle(Paint.Style.STROKE);p.setColor(0xff26143d);c.drawPath(flag,p);p.setStyle(Paint.Style.FILL);
+   }
    for(Join j:joins){
     float px=x(j.at());if(px<left-dp(10)||px>right+dp(10))continue;
     int py=rulerHeight+videoHeight/2;float r=dp(j.effect()?10:8);
@@ -813,6 +823,16 @@ final class AudioCutLane extends LinearLayout {
        position(part.projectMs());actions.seek(head);performClick();actions.openPartMarker(part);return true;
       }
       if(py>=rulerHeight&&py<audioTop()&&editable){
+       if(py<=rulerHeight+dp(17)){
+        ZoomKey closest=null;float distance=dp(8);
+        for(ZoomKey key:zoomKeys){
+         float candidate=Math.abs(x(key.at())-px);
+         if(candidate<=distance){closest=key;distance=candidate;}
+        }
+        if(closest!=null){
+         position(closest.at());actions.seek(head);actions.openVideo(closest.clip());performClick();return true;
+        }
+       }
        Join hit=hitJoin(px,py);
        if(hit!=null){seekTouch(x(hit.at()),true);actions.openJoin(hit.incoming());return true;}
       }

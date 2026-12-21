@@ -24,7 +24,7 @@ final class SceneDraftPolicy {
  static List<TitleTrackPolicy.Cue> distribute(String raw,long total,int motion){
   if(raw==null||raw.length()>2048)throw new IllegalArgumentException("Вставь до 8 строк титров.");
   List<String> lines=raw.lines().map(String::strip).filter(s->!s.isEmpty()).toList();
-  if(lines.isEmpty()||lines.size()>TitleTrackPolicy.CAP)
+  if(lines.isEmpty()||lines.size()>TitleTrackPolicy.LYRIC_CAP)
    throw new IllegalArgumentException("Нужно от 1 до 8 непустых строк.");
   if(total>MontagePolicy.MAX_MS||total<lines.size()*MontagePolicy.MIN_MS)
    throw new IllegalArgumentException("Не хватает времени: каждой строке нужно не меньше 0,35 с.");

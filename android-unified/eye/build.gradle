@@ -38,6 +38,7 @@ dependencies {
  implementation 'androidx.media3:media3-effect:1.6.1'
  implementation 'com.google.ai.edge.litert:litert:1.4.2' // Standalone CPU interpreter for bundled YAMNet.
  implementation 'com.rmtheis:tess-two:9.1.0'
+ implementation "com.alphacephei:vosk-android:0.3.75" // Local subtitle recognition; RU/EN models installed on demand.
 }
 
 // Opt-in Android view tests; release dependencies and Media3 are unchanged.

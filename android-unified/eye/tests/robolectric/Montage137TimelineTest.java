@@ -182,6 +182,35 @@ public class Montage137TimelineTest {
    assertEquals(List.of(a,b,c),AudioCutTrack.decode(m.save().getString("musicCuts")));
   }
  }
+ @Test public void tappedClipShowsDockAndKeyframeUsesRulerTimeWithUndo(){
+  try(var controller=Robolectric.buildActivity(Home.class).setup()){
+   var home=controller.get();home.showPanel("montage");var m=home.montage;
+   var draft=new android.os.Bundle();draft.putInt("count",1);draft.putInt("selected",0);
+   var row=new android.os.Bundle();
+   row.putString("uri","content://fixture/clip");
+   row.putLong("duration",9000);row.putString("from","1");row.putString("to","9");
+   row.putInt("width",1920);row.putInt("height",1080);draft.putBundle("clip.0",row);m.restore(draft);
+   var root=home.findViewById(android.R.id.content);
+   int w=Home.px(home,393),h=Home.px(home,780);
+   layout(root,w,h);shadowOf(Looper.getMainLooper()).idle();layout(root,w,h);
+   var canvas=findScroll(findLane(m)).getChildAt(0);
+   tap(canvas,canvas.getWidth()/2f,Home.px(home,45));layout(root,w,h);
+   assertNotNull(findTextButton(m.dock(),"Создать копию"));
+   assertEquals(View.GONE,m.dock().getChildAt(0).getVisibility());
+   var key=m.top().key;assertTrue(key.isEnabled());assertEquals("◇+",key.getText().toString());
+   assertTrue(key.performClick());
+   var dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+   assertNotNull(dialog);assertTrue(dialog.getButton(-1).performClick());
+   var keys=ReframePolicy.decode(m.save().getBundle("clip.0").getString("reframe"),9000);
+   assertEquals(1,keys.size());assertEquals(5000,keys.get(0).ms(),100);
+   assertEquals("◇−",key.getText().toString());assertTrue(key.performClick());
+   assertNull(m.save().getBundle("clip.0").getString("reframe"));
+   assertTrue(m.top().undo.performClick());
+   assertEquals(keys,ReframePolicy.decode(m.save().getBundle("clip.0").getString("reframe"),9000));
+   assertTrue(findButton(m.dock(),"Закрыть инструменты клипа").performClick());
+   assertEquals(View.VISIBLE,m.dock().getChildAt(0).getVisibility());
+  }
+ }
  private static void drag(View viewport,float from,float to,float y,float endY){
   long t=android.os.SystemClock.uptimeMillis();long held=android.view.ViewConfiguration.getLongPressTimeout()+20L;
   MotionEvent down=MotionEvent.obtain(t,t,MotionEvent.ACTION_DOWN,from,y,0);

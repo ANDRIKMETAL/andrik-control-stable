@@ -141,6 +141,7 @@ final class CrossfadeRender {
   SceneGradeAndroid.append(filters,c.color());
   filters.add(Presentation.createForWidthAndHeight(width,height,crop?Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP:Presentation.LAYOUT_SCALE_TO_FIT));
   filters.addAll(MontageVideoFx.effects(c.videoFx(),c.fxIntensity()));
+  ClipMask.append(filters,c.mask());
   if(preRender&&!c.reframes().isEmpty())filters.add(ReframeEffect.crossfadeClip(c,from));
   boolean heard=m.audio&&!c.mute()&&mix.keepClips();
   var base=ClipRateEffects.of(c.rate(),heard,preview,mix.clip(c.gain()),filters);

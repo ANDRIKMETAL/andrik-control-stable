@@ -27,17 +27,10 @@ record ProjectRevision(List<Film.Clip> clips,Uri music,int aspect,boolean crop,b
    if(!bypassAutoColor&&SceneGrade.automatic(c.getInt("autoGrade")))color=c.getInt("autoGrade");
    clips.add(new Film.Clip(uri,from,to,Math.min(3,Math.max(0,c.getInt("turn"))),color,c.getBoolean("mute"),
     Math.min(100,Math.max(0,c.getInt("gain",100))),rate,ReframePolicy.decode(c.getString("reframe"),c.getLong("duration")),
-    c.getInt("videoFx"),c.getInt("fxIntensity",2),MontageDecor.read(c,"incoming130",null),MontageDecor.readEdge(c)));
+    c.getInt("videoFx"),c.getInt("fxIntensity",2),MontageDecor.read(c,"incoming130",null),MontageDecor.readEdge(c),ClipMask.read(c)));
   }
   if(total>MontagePolicy.MAX_MS)throw new IllegalArgumentException("Версия длиннее 10 минут.");
-  List<TitleTrackPolicy.Cue> titles=List.of();
-  for(int i=0;i<Math.min(TitleTrackPolicy.CAP,source.getInt("titleCount"));i++){
-   Bundle cue=source.getBundle("title."+i);
-   if(cue!=null)try{
-    titles=TitleTrackPolicy.edit(titles,null,TitleTrackPolicy.checked(cue.getString("text"),cue.getInt("from"),cue.getInt("to"),
-     cue.getInt("position"),total,cue.getInt("motion"),cue.getInt("speed",1),cue.getInt("strength",1),cue.getInt("direction"),cue.getInt("accentColor")));
-   }catch(IllegalArgumentException ignored){}
-  }
+  List<TitleTrackPolicy.Cue> titles=SubtitleStorage.read(source,total);
   StudioAudio.Settings studio=StudioAudio.Settings.DEFAULT;
   Bundle audio=source.getBundle("studioAudio");
   if(audio!=null)try{

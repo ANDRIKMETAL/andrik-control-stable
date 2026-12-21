@@ -1,134 +1,136 @@
 package com.andrikmetal.eyelocal;
 
-import android.app.AlertDialog;
+import android.graphics.Bitmap;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.CheckBox;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.Spinner;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
+import java.util.Arrays;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.stream.IntStream;
 
-/** Curated effect settings, separate from the renderer and project mutation. */
+/** Controls for the effect picker; samples and final edits use the same staged settings. */
 final class MontageEffectDialogs {
  interface VideoApply {void accept(int mode,int intensity,boolean applyUnlocked);}
+ interface EdgeApply {void accept(MontageEdgeMotion.Settings motion,boolean all);}
  private MontageEffectDialogs(){}
  private static final String[] STRENGTH={"Мягко","Умеренно","Выраженно"};
  private static final int[] POWER={35,65,100};
- private static final int[] TIMES={200,360,550,750,1000};
- private static final String[] TIME_LABELS={"0,20 с","0,36 с","0,55 с","0,75 с","1,00 с"};
- private static LinearLayout panel(Home home,ScrollView scroll){
-  LinearLayout box=MontageUi.column(home);
-  int margin=MontageUi.dp(home,16);box.setPadding(margin,0,margin,margin);scroll.addView(box);return box;
- }
- private static ArrayAdapter<String> rows(Home home,String[] labels){
-  var rows=new ArrayAdapter<>(home,android.R.layout.simple_spinner_item,labels);
-  rows.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);return rows;
- }
+ private static final int[] TIMES={200,360,450,550,750,1000,1200,1800};
+ private static final String[] TIME_LABELS={"0,20 с","0,36 с","0,45 с","0,55 с","0,75 с","1,00 с","1,20 с","1,80 с"};
  private static Spinner choice(Home home,LinearLayout box,String title,String[] labels){
-  MontageUi.label(box,title,14,MontageUi.SUB);
-  Spinner field=new Spinner(home,Spinner.MODE_DIALOG);
-  field.setContentDescription(title);field.setMinimumHeight(MontageUi.dp(home,52));
-  field.setAdapter(rows(home,labels));box.addView(field,new LinearLayout.LayoutParams(-1,-2));return field;
+  LinearLayout row=new LinearLayout(home);row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+  var text=MontageUi.label(row,title,14,MontageUi.SUB);
+  text.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+  var field=new Spinner(home,Spinner.MODE_DIALOG);
+  field.setContentDescription(title);field.setMinimumHeight(MontageUi.dp(home,44));
+  var rows=new ArrayAdapter<>(home,android.R.layout.simple_spinner_item,labels);
+  rows.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);field.setAdapter(rows);
+  row.addView(field,new LinearLayout.LayoutParams(-2,-2));box.addView(row,new LinearLayout.LayoutParams(-1,-2));return field;
  }
- static void video(Home home,int initialMode,int initialStrength,VideoApply result){
-  String[] names=MontageVideoFxPolicy.names();
-  var groups=new LinkedHashMap<String,List<Integer>>();
-  for(int n=0;n<names.length;n++)groups.computeIfAbsent(String.valueOf(MontageVideoFxPolicy.group(n)),k->new ArrayList<>()).add(n);
-  var categories=new ArrayList<>(groups.keySet());
-  var scroll=new ScrollView(home);var box=panel(home,scroll);
-  MontageUi.label(box,"Эффект попадёт в предпросмотр проекта и MP4. «Открыть клип» по-прежнему показывает исходник.",14,MontageUi.SUB);
-  Spinner group=choice(home,box,"Категория",categories.toArray(new String[0]));
-  Spinner mode=choice(home,box,"Эффект",new String[0]);
-  Spinner power=choice(home,box,"Интенсивность",STRENGTH);
-  power.setSelection(MontageVideoFxPolicy.safeIntensity(initialStrength)-1);
-  CheckBox applyAll=new CheckBox(home);applyAll.setText("Применить ко всем незакреплённым клипам");
-  applyAll.setTextColor(MontageUi.INK);applyAll.setMinHeight(MontageUi.dp(home,48));box.addView(applyAll);
-  int current=MontageVideoFxPolicy.safeMode(initialMode),initialGroup=categories.indexOf(String.valueOf(MontageVideoFxPolicy.group(current)));
-  if(initialGroup<0)initialGroup=0;
-  int[] shown={initialGroup};
-  Consumer<Integer> load=g->{
-   List<Integer> ids=groups.get(categories.get(g));
-   mode.setAdapter(rows(home,ids.stream().map(i->names[i]).toArray(String[]::new)));
-   mode.setSelection(Math.max(0,ids.indexOf(current)));shown[0]=g;
-  };
-  load.accept(initialGroup);group.setSelection(initialGroup);
-  group.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
-   @Override public void onItemSelected(AdapterView<?> view,View child,int selected,long id){if(shown[0]!=selected)load.accept(selected);}
-   @Override public void onNothingSelected(AdapterView<?> view){}
-  });
-  new AlertDialog.Builder(home).setTitle("Видеоэффекты").setView(scroll).setNegativeButton("Отмена",null)
-   .setPositiveButton("Применить",(dialog,which)->{
-    var list=groups.get(categories.get(shown[0]));
-    int index=mode.getSelectedItemPosition();
-    if(index>=0&&index<list.size())result.accept(list.get(index),Math.max(1,power.getSelectedItemPosition()+1),applyAll.isChecked());
-   }).show();
+ private static CheckBox all(Home home,MontageEffectGallery g){
+  var all=new CheckBox(home);all.setText("Ко всем незакреплённым клипам");all.setTextColor(MontageUi.INK);
+  all.setMinHeight(MontageUi.dp(home,44));g.controls.addView(all);return all;
  }
- interface EdgeApply {void accept(MontageEdgeMotion.Settings motion,boolean all);}
- static void edge(Home home,MontageEdgeMotion.Settings initial,EdgeApply result){
-  var scroll=new ScrollView(home);var box=panel(home,scroll);
-  MontageUi.label(box,"Вход и выход настраиваются отдельно. Анимации не сдвигают клип или звук. На коротком клипе эффекты сокращаются.",14,MontageUi.SUB);
-  String[] styles=MontageEdgeMotion.labels();
-  Spinner in=choice(home,box,"Вход клипа",styles),inTime=choice(home,box,"Длительность входа",TIME_LABELS);
-  Spinner out=choice(home,box,"Выход клипа",styles),outTime=choice(home,box,"Длительность выхода",TIME_LABELS);
-  in.setSelection(initial.inStyle());out.setSelection(initial.outStyle());
-  inTime.setSelection(closestTime(initial.inMs()));outTime.setSelection(closestTime(initial.outMs()));
-  connectTime(in,inTime);connectTime(out,outTime);
-  var all=new CheckBox(home);all.setText("Применить к незакреплённым клипам");
-  all.setTextColor(MontageUi.INK);all.setMinHeight(MontageUi.dp(home,48));box.addView(all);
-  new AlertDialog.Builder(home).setTitle("Появление и уход клипа").setView(scroll).setNegativeButton("Отмена",null)
-   .setPositiveButton("Применить",(dialog,which)->{
-    int a=Math.max(0,in.getSelectedItemPosition()),b=Math.max(0,out.getSelectedItemPosition());
-    result.accept(new MontageEdgeMotion.Settings(a,a==0?0:TIMES[Math.max(0,inTime.getSelectedItemPosition())],
-     b,b==0?0:TIMES[Math.max(0,outTime.getSelectedItemPosition())]),all.isChecked());
-   }).show();
- }
- private static int closestTime(int ms){
-  int value=ms<=0?360:ms,best=0;
-  for(int n=1;n<TIMES.length;n++)if(Math.abs(TIMES[n]-value)<Math.abs(TIMES[best]-value))best=n;
-  return best;
- }
- private static void connectTime(Spinner mode,Spinner time){
-  time.setEnabled(mode.getSelectedItemPosition()>0);
-  mode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
-   @Override public void onItemSelected(AdapterView<?> view,View child,int selected,long id){time.setEnabled(selected>0);}
-   @Override public void onNothingSelected(AdapterView<?> view){time.setEnabled(false);}
-  });
- }
- static void transition(Home home,String title,MontageTransitions.Settings initial,boolean inherit,Consumer<MontageTransitions.Settings> result){
-  var scroll=new ScrollView(home);var box=panel(home,scroll);
-  MontageUi.label(box,"Наплыв накладывает конец клипа на начало следующего и сокращает видео на длину перекрытия. Музыка и метки остаются на своих местах. На этой склейке наплыв заменяет анимации входа и выхода.",14,MontageUi.SUB);
-  String[] styles=MontageTransitions.labels();
-  if(inherit){
-   String[] all=new String[styles.length+1];all[0]="Как в проекте";System.arraycopy(styles,0,all,1,styles.length);styles=all;
-  }
-  Spinner mode=choice(home,box,"Тип перехода",styles);
-  mode.setSelection(initial==null?0:initial.style()+(inherit?1:0));
-  Spinner duration=choice(home,box,"Длительность",TIME_LABELS);
-  int desired=initial==null?360:initial.durationMs(),best=0;
-  for(int i=1;i<TIMES.length;i++)if(Math.abs(TIMES[i]-desired)<Math.abs(TIMES[best]-desired))best=i;
-  duration.setSelection(best);
-  Spinner power=choice(home,box,"Интенсивность",STRENGTH);
-  int strength=initial==null?65:initial.strength(),nearest=0;
-  for(int n=1;n<POWER.length;n++)if(Math.abs(POWER[n]-strength)<Math.abs(POWER[nearest]-strength))nearest=n;
-  power.setSelection(nearest);
-  mode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+ private static void watch(Spinner field,Runnable update){
+  var previous=new int[]{field.getSelectedItemPosition()};
+  field.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
    @Override public void onItemSelected(AdapterView<?> view,View child,int selected,long id){
-    boolean edit=selected>(inherit?1:0);duration.setEnabled(edit);power.setEnabled(edit&&selected-(inherit?1:0)!=MontageTransitions.CROSSFADE);
+    if(previous[0]!=selected){previous[0]=selected;update.run();}
    }
    @Override public void onNothingSelected(AdapterView<?> view){}
   });
-  new AlertDialog.Builder(home).setTitle(title).setView(scroll).setNegativeButton("Отмена",null)
-   .setPositiveButton("Применить",(dialog,which)->{
-    int style=mode.getSelectedItemPosition()-(inherit?1:0);
-    if(style<0)result.accept(null);
-    else if(style==0)result.accept(MontageTransitions.Settings.DEFAULT);
-    else result.accept(new MontageTransitions.Settings(style,TIMES[Math.max(0,duration.getSelectedItemPosition())],
-      POWER[Math.max(0,power.getSelectedItemPosition())]));
-   }).show();
+ }
+ private static void tabs(Home home,LinearLayout controls,String[] names,int initial,java.util.function.IntConsumer onSelect){
+  var scroller=new HorizontalScrollView(home);scroller.setHorizontalScrollBarEnabled(false);
+  var tabs=new LinearLayout(home);scroller.addView(tabs);controls.addView(scroller,0,new LinearLayout.LayoutParams(-1,-2));
+  var buttons=new ArrayList<android.widget.Button>();
+  for(int n=0;n<names.length;n++){
+   final int id=n;
+   var b=MontageUi.button(home,names[n],initial==n,()->{
+    for(int i=0;i<buttons.size();i++){buttons.get(i).setSelected(i==id);MontageUi.style(buttons.get(i),i==id);}
+    onSelect.accept(id);
+   });
+   b.setSelected(initial==n);buttons.add(b);var p=new LinearLayout.LayoutParams(-2,-2);p.setMarginEnd(MontageUi.dp(home,4));tabs.addView(b,p);
+  }
+  scroller.post(()->{if(initial>=0&&initial<buttons.size())scroller.scrollTo(buttons.get(initial).getLeft(),0);});
+ }
+ static MontageEffectGallery video(Home home,int initialMode,int initialStrength,Bitmap art,
+   BiFunction<Integer,Integer,MontageEffectGallery.Sample> preview,VideoApply result,Runnable close){
+  var selected=new int[]{MontageVideoFxPolicy.safeMode(initialMode),MontageVideoFxPolicy.safeIntensity(initialStrength)};
+  var applyAll=new boolean[]{false};
+  var g=new MontageEffectGallery(home,"Видеоэффекты",art,null,()->result.accept(selected[0],selected[1],applyAll[0]),close);
+  Spinner power=choice(home,g.controls,"Интенсивность",STRENGTH);
+  power.setSelection(selected[1]-1);power.setEnabled(selected[0]!=0);
+  CheckBox apply=all(home,g);apply.setOnCheckedChangeListener((b,x)->applyAll[0]=x);
+  var names=MontageVideoFxPolicy.names();
+  String[] categories={"Все","Цвет","Фактура и оптика","Движение"};
+  tabs(home,g.controls,categories,0,i->g.gallery(names,i==0?ids(names.length):MontageVideoFxPolicy.modesForGroup(i),selected[0],0,
+   id->{selected[0]=id;power.setEnabled(id!=0);}));
+  g.gallery(names,ids(names.length),selected[0],0,id->{selected[0]=id;power.setEnabled(id!=0);});
+  watch(power,()->{selected[1]=Math.max(1,power.getSelectedItemPosition()+1);g.queue();});
+  g.preview(id->preview.apply(selected[0],selected[1]));return g;
+ }
+ static MontageEffectGallery edge(Home home,MontageEdgeMotion.Settings initial,Bitmap art,
+   BiFunction<MontageEdgeMotion.Settings,Boolean,MontageEffectGallery.Sample> preview,EdgeApply result,Runnable close){
+  var values=new int[]{initial.inStyle(),initial.inMs(),initial.outStyle(),initial.outMs()};
+  var side=new int[]{0};
+  var applyAll=new boolean[]{false};
+  var g=new MontageEffectGallery(home,"Анимации клипа",art,null,()->result.accept(motion(values),applyAll[0]),close);
+  Spinner inTime=choice(home,g.controls,"Время входа",TIME_LABELS),outTime=choice(home,g.controls,"Время выхода",TIME_LABELS);
+  var controls=new Spinner[]{inTime,outTime};
+  inTime.setSelection(closest(initial.inMs(),TIMES));outTime.setSelection(closest(initial.outMs(),TIMES));
+  inTime.setEnabled(values[0]!=0);outTime.setEnabled(values[2]!=0);
+  ((View)outTime.getParent()).setVisibility(View.GONE);
+  CheckBox apply=all(home,g);apply.setOnCheckedChangeListener((b,x)->applyAll[0]=x);
+  var names=MontageEdgeMotion.labels();
+  java.util.function.IntConsumer select=id->{values[side[0]*2]=id;controls[side[0]].setEnabled(id!=0);};
+  g.gallery(names,ids(names.length),values[0],1,select);
+  tabs(home,g.controls,new String[]{"Появление","Уход"},0,i->{
+   side[0]=i;g.reset();
+   ((View)inTime.getParent()).setVisibility(i==0?View.VISIBLE:View.GONE);
+   ((View)outTime.getParent()).setVisibility(i==1?View.VISIBLE:View.GONE);
+   g.gallery(names,ids(names.length),values[i*2],1,select);
+  });
+  watch(inTime,()->{values[1]=TIMES[Math.max(0,inTime.getSelectedItemPosition())];if(side[0]==0)g.queue();});
+  watch(outTime,()->{values[3]=TIMES[Math.max(0,outTime.getSelectedItemPosition())];if(side[0]==1)g.queue();});
+  g.preview(id->preview.apply(motion(values),side[0]==0));return g;
+ }
+ private static MontageEdgeMotion.Settings motion(int[] values){
+  return new MontageEdgeMotion.Settings(values[0],values[1],values[2],values[3]);
+ }
+ static MontageEffectGallery transition(Home home,String title,MontageTransitions.Settings initial,boolean inherit,Bitmap a,Bitmap b,
+  Function<MontageTransitions.Settings,MontageEffectGallery.Sample> preview,Consumer<MontageTransitions.Settings> result,Runnable close){
+  var labels=MontageTransitions.labels();
+  var names=new String[labels.length+1];names[0]="Как в проекте";System.arraycopy(labels,0,names,1,labels.length);
+  var values=new int[]{initial==null?0:initial.style()+1,initial==null?360:initial.durationMs(),initial==null?65:initial.strength()};
+  var g=new MontageEffectGallery(home,title,a,b,()->result.accept(transition(values)),close);
+  int[] validTimes=Arrays.copyOf(TIMES,TIMES.length-1);
+  Spinner time=choice(home,g.controls,"Длительность",Arrays.copyOf(TIME_LABELS,validTimes.length));
+  time.setSelection(closest(values[1],validTimes));
+  Spinner power=choice(home,g.controls,"Интенсивность",STRENGTH);power.setSelection(closest(values[2],POWER));
+  time.setEnabled(values[0]>1);power.setEnabled(values[0]>1&&values[0]!=MontageTransitions.CROSSFADE+1);
+  g.gallery(names,IntStream.range(inherit?0:1,names.length).toArray(),values[0],2,id->{
+   values[0]=id;time.setEnabled(id>1);power.setEnabled(id>1&&id!=MontageTransitions.CROSSFADE+1);
+  });
+  watch(time,()->{values[1]=validTimes[Math.max(0,time.getSelectedItemPosition())];g.queue();});
+  watch(power,()->{values[2]=POWER[Math.max(0,power.getSelectedItemPosition())];g.queue();});
+  g.preview(id->preview.apply(transition(values)));return g;
+ }
+ private static MontageTransitions.Settings transition(int[] values){
+  int mode=values[0]-1;
+  return mode<0?null:mode==0?MontageTransitions.Settings.DEFAULT:new MontageTransitions.Settings(mode,values[1],values[2]);
+ }
+ private static int[] ids(int count){return IntStream.range(0,count).toArray();}
+ private static int closest(int value,int[] options){
+  int best=0;
+  for(int n=1;n<options.length;n++)if(Math.abs(options[n]-value)<Math.abs(options[best]-value))best=n;
+  return best;
  }
 }
