@@ -39,7 +39,7 @@ final class MasterCompare extends LinearLayout {
  private final LiveSpectrum spectrum;
  private boolean paired;
  private boolean disposed,updatingSeek,touchSeeking,preferredMatch=true;
- private int generation;
+ private int generation,shownSide=-1;
 
  MasterCompare(Context context){
   super(context);
@@ -96,7 +96,7 @@ final class MasterCompare extends LinearLayout {
   if(disposed)return;
   final int id=++generation;
   empty();
-  paired=processed!=null;
+  paired=processed!=null;shownSide=-1;
   wave.replace(before==null?null:before.waveform(),after==null?null:after.waveform());
   spectrum.replace(before==null?null:before.spectrumTimeline(),after==null?null:after.spectrumTimeline());
   summary.setText("A  "+metrics(originalLv,before)+"\nB  "+metrics(processedLv,after));
@@ -146,8 +146,8 @@ final class MasterCompare extends LinearLayout {
   paired=false;spectrum.update(0,0,false);
   touchSeeking=false;updatingSeek=true;
   a.setEnabled(false);b.setEnabled(false);play.setEnabled(false);seek.setEnabled(false);match.setEnabled(false);
-  play.setText("Воспроизвести");seek.setMax(1);seek.setProgress(0);updatingSeek=false;
-  a.setSelected(true);b.setSelected(false);a.setTextColor(A_COLOR);b.setTextColor(Color.WHITE);
+  textIfChanged(play,"Воспроизвести");seek.setMax(1);seek.setProgress(0);updatingSeek=false;
+  shownSide=-1;showSide(0);
   showTime(0,0);
  }
  private void send(Consumer<PlayerPair> action){
@@ -159,28 +159,33 @@ final class MasterCompare extends LinearLayout {
   main.post(()->{
    if(disposed||generation!=s.id())return;
    a.setEnabled(s.ready());b.setEnabled(s.ready()&&paired);play.setEnabled(s.ready());seek.setEnabled(s.ready());
-   boolean aa=s.active()==0;
-   a.setSelected(aa);b.setSelected(!aa);
-   a.setTextColor(aa?A_COLOR:Color.WHITE);b.setTextColor(!paired?Home.SUBTLE:!aa?B_COLOR:Color.WHITE);
-   a.setBackground(Home.bg(getContext(),aa?Home.MAIN_ACTION:Home.CARD));
-   b.setBackground(Home.bg(getContext(),aa?Home.CARD:Home.MAIN_ACTION));
-   play.setText(s.playing()?"Пауза":"Воспроизвести");
+   showSide(s.active());
+   textIfChanged(play,s.playing()?"Пауза":"Воспроизвести");
    if(!touchSeeking){
     updatingSeek=true;seek.setMax(Math.max(1,s.duration()));seek.setProgress(s.position());updatingSeek=false;
     showTime(s.position(),s.duration());
    }
+   // An internal A/B resync isn't a change of playback mode or selected version.
    String msg=s.message();
-   if(msg==null){
-    if(!s.ready())msg="Готовлю оба плеера…";
-    else if(s.seeking())msg="Синхронизирую позиции…";
-    else msg=(s.playing()?"Звучит ":"Выбрана версия ")+(aa?"A · оригинал":"B · мастер");
-   }
-   status.setText(msg);
+   if(msg==null)msg=!s.ready()?"Готовлю плеер…":
+     (s.playing()?"Звучит ":"Выбрана версия ")+(s.active()==0?"A · оригинал":"B · мастер");
+   textIfChanged(status,msg);
    wave.setSelectedVersion(s.active());spectrum.update(s.active(),s.position(),s.ready()&&s.playing()&&!s.seeking());
   });
  }
+ private void showSide(int side){
+  if(shownSide==side)return;
+  shownSide=side;boolean aa=side==0;
+  a.setSelected(aa);b.setSelected(!aa);
+  a.setTextColor(aa?A_COLOR:Color.WHITE);b.setTextColor(!paired?Home.SUBTLE:!aa?B_COLOR:Color.WHITE);
+  a.setBackground(Home.bg(getContext(),aa?Home.MAIN_ACTION:Home.CARD));
+  b.setBackground(Home.bg(getContext(),aa?Home.CARD:Home.MAIN_ACTION));
+ }
+ private static void textIfChanged(TextView view,String value){
+  if(!android.text.TextUtils.equals(view.getText(),value))view.setText(value);
+ }
  private void showTime(int time,int duration){
-  clock.setText(stamp(time)+" / "+stamp(duration));
+  textIfChanged(clock,stamp(time)+" / "+stamp(duration));
   wave.setPosition(duration<=0?0:time/(float)duration);
  }
  private static String stamp(int ms){
