@@ -36,10 +36,10 @@ jobs:
           printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
           ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
-      - name: Radio album module check
+      - name: Radio album module activate
         env:
           HOST: ${{ secrets.RADIO_SSH_HOST }}
           USER: ${{ secrets.RADIO_SSH_USER }}
         run: |
           set -euo pipefail
-          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --check' < ops/radio/install-vne-imen.py
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I - --activate' < ops/radio/install-vne-imen.py
