@@ -19,7 +19,28 @@ let fpsWindowR1229=[];
 let fpsSourceR1236='';
 let fpsSourceSinceR1236=0;
 const HISTORY_KEY='andrik-radio-diagnostics-r1183';
-const critical=e=>/error|stall|recycle|unexpected|incident|timeout|no-progress|freeze|frozen/i.test(e.event||'');
+function diagnosticSeverityR1703(e={}){
+const name=txt(e.event).toLowerCase(),snap=e.snapshot||e;
+const line=txt(e.line||snap.lastFfmpegLine),err=txt(snap.lastError);
+const queue=/^\s*(?:\[[^\]\n]+\]\s*)?Thread message queue blocking; consider raising the thread_queue_size option \(current value: \d+\)\s*$/i.test(line);
+const explicitFault=Boolean(err)||snap.transportHealthy===false||
+  (snap.service==='active'&&snap.publisher===false&&snap.reason!=='runtime-state-drop');
+if(!explicitFault&&queue&&(name==='ffmpeg-error'||(name==='agent-incident'&&snap.reason==='error-change')))return 'queue-warning';
+if(name==='r1400-master-video-continuity-hold')return 'picture-warning';
+return /error|stall|recycle|unexpected|incident|timeout|no-progress|freeze|frozen/i.test(name)?'incident':'normal';
+}
+const critical=e=>diagnosticSeverityR1703(e)==='incident';
+function fpsSampleR1703(sample={}){
+ const fps=sample.inputFps,at=Date.parse(sample.at||'');
+ return Number.isFinite(fps)&&fps>=0&&Number.isFinite(at)&&sample.publisherPid?{fps,at,publisherPid:sample.publisherPid}:null;
+}
+function pictureHoldR1703(runtime={}, now=Date.now()){
+ const hold=runtime?.continuityDiagnosticR1643?.events?.['r1400-master-video-continuity-hold'];
+ const at=Date.parse(hold?.lastAt||'');
+ if(!hold||!Number.isFinite(at)||at>now+5000||now-at>75000)return null;
+ const gap=hold.last?.gapMs;
+ return {at,gapMs:Number.isFinite(gap)&&gap>=0?gap:null,peakGapMs:Number.isFinite(hold.peakGapMs)?hold.peakGapMs:null};
+}
 function redact(value,key='',depth=0){
 if(/token|password|secret|authorization|stream.?key/i.test(key))return '[redacted]';
 if(depth>7)return '[nested]';
@@ -259,10 +280,13 @@ const fresh=Date.now()-seen<=75000;
 const transportOk=fresh&&s.transportHealthy===true&&rt>=exp&&(direct?ackKnown&&!ackStalled:(pSock||!p.pid)&&(bSock||!b.pid));
 set('r1293WatchTransport',`${!fresh?'УСТАРЕЛО':transportOk?'НОРМА':'ПРОВЕРЬ'} · RTMPS ${rt}/${exp}`);
 setWatchClassR1293('r1293WatchTransport',transportOk?'ok':'warn');
-const currentFps=Number(ingest.latest?.inputFps);
+const currentFps=fpsSampleR1703(ingest.latest||{});
 const source=s?.clipActive?'клип':s?.videoFeederRunning?'MP3':'источник';
 if(source!==fpsSourceR1236){fpsSourceR1236=source;fpsSourceSinceR1236=Date.now();fpsWindowR1229=[]}
-if(Number.isFinite(currentFps)&&currentFps>=0){fpsWindowR1229.push({at:Date.now(),fps:currentFps});fpsWindowR1229=fpsWindowR1229.slice(-8)}
+if(fpsWindowR1229.at(-1)?.publisherPid!==ingest.latest?.publisherPid)fpsWindowR1229=[];
+if(currentFps){
+ if(!fpsWindowR1229.some(sample=>sample.at===currentFps.at)){fpsWindowR1229.push(currentFps);fpsWindowR1229=fpsWindowR1229.slice(-8)}
+}
 const avgFps=avgFpsR1229();
 const sourceAgeMs=fpsSourceSinceR1236?Math.max(0,Date.now()-fpsSourceSinceR1236):999999;
 const settling=source==='клип'&&sourceAgeMs<20000;
@@ -299,7 +323,9 @@ const hold=Boolean(s?.safeRestartBackupHoldActiveR1287);set('r1293WatchHold',hol
 }
 function oneLine(v,max=900){return txt(v).replace(/\s+/g,' ').slice(0,max)}
 function eventText(e,index){
-const safe=redact(e),parts=[`#${index+1}  ${txt(safe.at)||'—'}  ${txt(safe.event)||'event'}`];
+const safe=redact(e),severity=diagnosticSeverityR1703(safe),parts=[`#${index+1}  ${txt(safe.at)||'—'}  ${txt(safe.event)||'event'}`];
+if(severity==='queue-warning')parts.push('  severity: warning · очередь заполнена; потеря эфира этим сообщением не подтверждается');
+if(severity==='picture-warning')parts.push('  severity: warning · временный повтор кадра');
 for(const [key,value] of Object.entries(safe)){if(key==='at'||key==='event'||value===undefined)continue;parts.push(`  ${key}: ${fmt(value).replace(/\n/g,'\n    ')}`)}
 return parts.join('\n');
 }
@@ -339,11 +365,17 @@ const {s,allEvents}=diagParts(data),m=ingest.latest||{},rt=n(s.rtmpsEstablishedC
 const seen=Date.parse(data?.agent?.lastSeen||'')||0,age=seen?Math.max(0,Date.now()-seen):null,stale=age===null||age>75000;
 const incident=allEvents.filter(critical).at(-1),recent=incident&&Date.now()-eventMs(incident)<120000;
 const stalled=Number.isFinite(m.inputFps)&&m.inputFps<20,transport=s.transportHealthy===true&&rt>=exp;
-const badge=document.getElementById('r813DiagBadge');if(badge){badge.textContent=stale?'Данные устарели':stalled?'Подача видео замедлена':recent?'Недавнее восстановление / ошибка':transport?'Транспорт подключён':'Проверь транспорт';badge.className='r813-diag-badge '+(stale||stalled||recent?'r813-warn':transport?'r813-ok':'r813-bad')}
+const hold=pictureHoldR1703(s.runtimeMetricsR1160K);
+const badge=document.getElementById('r813DiagBadge');if(badge){badge.textContent=stale?'Данные устарели':stalled?'Подача видео замедлена':recent?'Недавнее восстановление / ошибка':hold&&transport?'Транспорт в норме · были повторы кадров':transport?'Транспорт подключён':'Проверь транспорт';badge.className='r813-diag-badge '+(stale||stalled||recent||hold&&transport?'r813-warn':transport?'r813-ok':'r813-bad')}
 const summary=document.getElementById('r813DiagSummary');
 if(summary)summary.innerHTML=`<b>R1183 · ${esc(s.auditRevisionR1160L||s.version||'версия не передана')}</b><br>RTMPS ${rt}/${exp} · путь видео: ${s.clipActive?'клип / заставка':s.videoFeederRunning?'MP3-фон':'не подтверждён'} · возраст данных: ${age===null?'неизвестен':Math.round(age/1000)+' с'}<br>Подача видео: <b>${esc(fmt(m.inputFps))}</b> кадров/с · CPU VPS: ${esc(fmt(m.hostCpuPercent))}${m.hostCpuPercent===null?'':'%'} · ядер: ${esc(fmt(m.cores))}<br>Очереди: audio ${esc(fmt(m.audioQueued))} B / video ${esc(fmt(m.videoQueued))} B · всего пропусков ${esc(fmt(m.drops))} / повторов ${esc(fmt(m.duplicates))}${m.frameDelta?`<br>За ${esc(m.frameDelta.seconds)} с · пропуски +${esc(m.frameDelta.drops)} / повторы +${esc(m.frameDelta.duplicates)}`:''}<br>PID кодировщика ${esc(fmt(m.publisherPid))} · PID фона ${esc(fmt(m.videoPid))} · память Node ${m.nodeRss===null?'нет данных':esc(humanBytesR1015(m.nodeRss))}<br>Load average ${esc(fmt(m.load))} · входная фаза ${esc(fmt(m.submittedLeadMs))} мс (это не задержка у зрителя)<br>${incident?'Последний инцидент: '+esc(incident.at)+' · '+esc(incident.event):'В доступной истории инцидентов нет.'}<br>Watchdog: ${esc(txt(s?.watchdogR1293?.mode)||txt(s?.transportWatchdogMode)||'—')} · self-heal ${Boolean(s?.transportSelfHealPending||s?.watchdogR1293?.selfHeal?.pending)?'PENDING':'OK'} · recovery ${n(s?.transportSelfHealCount)||n(s?.watchdogR1293?.selfHeal?.count)}<br>MP3 reservoir: ${esc(fmt(s?.runtimeMetricsR1160K?.mp3AudioReservoirBufferedBytesR1293))}/${esc(fmt(s?.runtimeMetricsR1160K?.mp3AudioReservoirHighWaterBytesR1293))} B · true underrun ${esc(fmt(s?.runtimeMetricsR1160K?.mp3PcmLastTrueUnderrunMsR1293))} ms<br>${!s.runtimeMetricsR1160K?'Для очередей и счётчиков нужны server R1160L и агент R1183. ':''}RTMPS-соединение само по себе не подтверждает плавность картинки.${archiveWarning?'<br>'+esc(archiveWarning):''}`;
+if(summary&&hold){
+ const picture=document.createElement('span');
+ picture.textContent='Последняя пауза источника видео: '+(hold.gapMs??'н/д')+' мс · макс. с запуска: '+(hold.peakGapMs??'н/д')+' мс.';
+ summary.append(document.createElement('br'),picture);
+}
 lastFullText=buildText(data);
-const view=allEvents.filter(e=>(!hiddenBefore||eventMs(e)>=hiddenBefore)&&(!onlyProblems||critical(e)));
+const view=allEvents.filter(e=>(!hiddenBefore||eventMs(e)>=hiddenBefore)&&(!onlyProblems||diagnosticSeverityR1703(e)!=='normal'));
 const log=document.getElementById('r813DiagLog');if(log)log.textContent='Обновлено: '+new Date().toISOString()+'\n\n'+(view.length?view.map(eventText).join('\n\n'):'Нет событий по выбранному фильтру. Полная история доступна в TXT / JSON.');
 }
 async function api(path,opts={}){
