@@ -454,6 +454,7 @@ document.body.classList.toggle('control-push-summary-view',pushSnapshot);
 const sourceBox=$('controlSummarySource');
 if(sourceBox){
 sourceBox.hidden=!pushSnapshot;
+sourceBox.title=data.siteVerification ? 'Сайт: пересчёт по журналу посещений. Технических просмотров исключено: '+number(data.siteVerification.technicalViews) : '';
 const period=[data.windowStartAt,data.windowEndAt].map(value=>Date.parse(value));
 if(pushSnapshot && data.periodHours===24 && period.every(Number.isFinite)){
 const fmt=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Bratislava',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
@@ -503,6 +504,7 @@ let activeSummaryWindowKey=activeViewWindowKey();
 async function load({silent=false,forceLive=false}={}){
 if(loading)return;
 if(isArchiveViewR442()&&!IS_ARCHIVE_SUMMARY_VIEW)return;
+const archiveAtStart=runtimeArchiveWindowKeyR442;
 loading=true;
 if(summaryMode){
 const cached=IS_PUSH_SUMMARY_VIEW?null:readHomeCache();
@@ -533,6 +535,7 @@ if(forceLive||IS_PUSH_SUMMARY_VIEW)query.set('refresh','1');
 if(IS_PUSH_SUMMARY_VIEW){query.set('source','push');query.set('window',PUSH_SUMMARY_WINDOW_KEY);if(PUSH_SUMMARY_SNAPSHOT_ID)query.set('snapshot',PUSH_SUMMARY_SNAPSHOT_ID)}
 data=await api(`/api/control/home?${query.toString()}`,{timeoutMs:forceLive&&!IS_PUSH_SUMMARY_VIEW?20000:12000});
 }
+if(runtimeArchiveWindowKeyR442!==archiveAtStart)return;
 if(!forceLive&&!IS_PUSH_SUMMARY_VIEW){
 const summary=data?.summary||{};
 const numericKeys=['websiteUsers','websiteViews','siteSubscribers','siteComments','siteLikes','youtubeComments','youtubeSubscribers','youtubeLikes','youtubeViews','youtubeViewDelta','releases'];
@@ -550,6 +553,7 @@ hydrateSocialSummaryR509(stable);
 renderActivity(stable.activity||[]);
 if(summaryHasSignalR375(stable))fastRetryCountR398=0;
 }catch(error){
+if(runtimeArchiveWindowKeyR442!==archiveAtStart)return;
 const cached=readHomeCache();
 if(cachedForCurrentWindow(cached)){
 renderSummary(cached.data);
@@ -569,7 +573,7 @@ syncCarouselClones();
 loading=false;
 if(showRefreshEffect)setTimeout(()=>shell?.classList.remove('is-refreshing'),260);
 else shell?.classList.remove('is-refreshing');
-if(queuedLiveRefreshR390 && !IS_PUSH_SUMMARY_VIEW && fastRetryCountR398<1){
+if(queuedLiveRefreshR390 && !IS_PUSH_SUMMARY_VIEW && !isArchiveViewR442() && fastRetryCountR398<1){
 queuedLiveRefreshR390=false;
 fastRetryCountR398+=1;
 setTimeout(()=>load({silent:true,forceLive:false}),5000);
@@ -967,6 +971,7 @@ window.addEventListener('resize',()=>applyPosition({animate:false}));
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){updatePageState();if(summaryMode)load({silent:true,forceLive:false})}});
 if(summaryMode)window.setInterval(()=>{if(!document.hidden)load({silent:true,forceLive:false})},900000);
 if(summaryMode&&!IS_PUSH_SUMMARY_VIEW)window.setInterval(()=>{
+if(isArchiveViewR442())return;
 const nextKey=currentSummaryWindowKey();
 if(nextKey===activeSummaryWindowKey)return;
 activeSummaryWindowKey=nextKey;
@@ -1002,13 +1007,14 @@ setLogicalPage(logicalPage,{animate:false});
 let summaryAutoRefreshBusyR403=false;
 let summaryAutoRefreshLastTryR403=0;
 async function runSummaryAutoRefreshR403({force=false}={}){
-if(!summaryMode || IS_PUSH_SUMMARY_VIEW || document.hidden || summaryAutoRefreshBusyR403)return;
+if(!summaryMode || IS_PUSH_SUMMARY_VIEW || isArchiveViewR442() || document.hidden || summaryAutoRefreshBusyR403)return;
 const now=Date.now();
 if(!force && now-summaryAutoRefreshLastTryR403<14*60*1000)return;
 summaryAutoRefreshLastTryR403=now;
 summaryAutoRefreshBusyR403=true;
 try{
 const refreshed=await api('/api/control/daily-summary/auto-refresh?v=55.00-r405',{method:'POST',body:{},timeoutMs:22000});
+if(isArchiveViewR442())return;
 absorbUpdateTimesR396(refreshed||{});
 renderUpdateTimesR396();
 if(refreshed?.summary && refreshed?.windowKey){
