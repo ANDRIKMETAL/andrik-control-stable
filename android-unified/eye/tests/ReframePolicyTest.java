@@ -38,6 +38,13 @@ final class ReframePolicyTest {
   close(ReframePolicy.frame(cut,2_000_000).scale(),ReframePolicy.frame(List.of(a),2_000_000).scale());
   check(ReframePolicy.sourceAt(1800,3300,150,400)==2400);
   reject(()->ReframePolicy.sourceAt(1800,3300,150,1001));
+  var anchored=ReframePolicy.pinch(ReframePolicy.IDENTITY,2,.5f,-.5f,.5f,-.5f);
+  check(anchored.equals(new ReframePolicy.Key(0,200,50,-50)));
+  var small=ReframePolicy.pinch(ReframePolicy.IDENTITY,0,0,0,0,0);check(small.zoom()==50);
+  var big=ReframePolicy.pinch(ReframePolicy.IDENTITY,99,0,0,0,0);check(big.zoom()==300);
+  close(ReframePolicy.pose(50,100,-100).tx(),-.5f);close(ReframePolicy.pose(50,100,-100).ty(),-.5f);
+  check(ReframePolicy.decode(ReframePolicy.encode(List.of(small)),1000).equals(List.of(small)));
+  reject(()->new ReframePolicy.Key(0,49,0,0));
   System.out.println("REFRAME POLICY PASS");
  }
 }

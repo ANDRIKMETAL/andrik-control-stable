@@ -42,7 +42,9 @@ final class MontageProject extends LinearLayout {
  private List<ExtraAudioTracks.Track> extraTracks=List.of();
  private AudioCutLane audioLane;
  private ProjectPreview inlinePreview;
- private Segment posterSegment;
+ private Segment posterSegment, displayedPoster, pinchClip;
+ private long pinchAt;
+ private ReframePolicy.Key pinchOld;
  private long posterTime=-1;
  private int posterRequest;
  private boolean posterWorking;
@@ -175,7 +177,7 @@ final class MontageProject extends LinearLayout {
   Film.Clip filmClip(){return new Film.Clip(uri,begin(),end(),turn,color,mute,gain,rate,reframes,videoFx,fxIntensity,incoming,edgeMotion,mask);}
  }
  MontageProject(Home home){
-  super(home);this.home=home;setOrientation(VERTICAL);setBackgroundColor(MontageUi.PAGE);
+  super(home);this.home=home;setOrientation(VERTICAL);setBackgroundColor(MontageUi.WORKSPACE);
   int outer=px(8);setPadding(outer,px(6),outer,px(18));
   header=new MontageHeader(home,this::openSelectedSource,this::toggleInline,this::undo,this::redo,()->tab(4,true));
   projectName=header.name;previewClock=header.clock;sourcePlayer=header.player;
@@ -192,7 +194,7 @@ final class MontageProject extends LinearLayout {
     closeInline();editTransition(clips.get(incoming),true);
    }}
    @Override public void openVideo(int index){if(index>=0&&index<clips.size()&&!loading()&&!home.film.busy){
-    select(index);var starts=crossfadeClock().starts();var clip=clips.get(index);
+    MontageProject.this.select(index);var starts=crossfadeClock().starts();var clip=clips.get(index);
     if(index<starts.size())try{
      playhead=Math.max(clip.begin(),Math.min(clip.end(),clip.begin()+Math.round((audioCursor-starts.get(index))*clip.rate/100d)));
     }catch(IllegalArgumentException ignored){}
@@ -267,9 +269,17 @@ final class MontageProject extends LinearLayout {
   for(View pane:panes)addView(pane,new LayoutParams(-1,-2));
   dock=new MontageUi.Dock(home,n->tab(n,true),this::autoSubtitles);
   header.key.setOnClickListener(v->keyAtCursor());
-  watch(aspect,i->{closeInline();showFraming(i);persist();checkFast();});
-  watch(quality,i->{refreshExportTuning(projectLength());persist();checkFast();});
-  watch(framing,i->{closeInline();persist();});
+  header.projectFrame.setContentDescription("Предпросмотр. Разведи или сведи два пальца, чтобы изменить кадр выбранного клипа.");
+  header.projectFrame.setOnTouchListener(new PreviewFraming(header.poster,new PreviewFraming.Edits(){
+   public ReframePolicy.Pose begin(){return beginPreviewPinch();}
+   public void preview(ReframePolicy.Key k){
+    if(pinchClip!=null){header.poster.pose(ReframePolicy.pose(k.zoom(),k.x(),k.y()));header.projectStatus.setText("Масштаб клипа "+(selected+1)+": "+k.zoom()+"%");}
+   }
+   public void finish(ReframePolicy.Key k){finishPreviewPinch(k);}
+  }));
+  watch(aspect,i->{closeInline();schedulePoster();showFraming(i);persist();checkFast();});
+  watch(quality,i->{schedulePoster();refreshExportTuning(projectLength());persist();checkFast();});
+  watch(framing,i->{closeInline();schedulePoster();persist();});
   showFraming(0);
   loadDraft();
   updateMusic();rebuildEdit();refresh();header.saved(unsaved,durableReady);tab(0,false);
@@ -423,6 +433,50 @@ final class MontageProject extends LinearLayout {
   }
   timeline.spectrum(signal.spectrum(),-1);
  }
+ private void posterGeometry(Segment clip){
+  Segment first=clips.get(0);
+  var plan=MontagePolicy.plan(1000,first.width,first.height,"0","1",aspect.getSelectedItemPosition(),
+   first.turn,false,outputLimit(),framing.getSelectedItemPosition()==1);
+  header.poster.geometry(plan.width(),plan.height(),clip.width,clip.height,clip.turn,plan.crop());
+ }
+ private ReframePolicy.Pose beginPreviewPinch(){
+  if(!validSelection()||!studioIdle()||playable!=null)return null;
+  Segment clip=clips.get(selected);
+  if(!available(clip)||clip.sceneLocked){message(clip.sceneLocked?"Сначала разблокируй сцену.":"Исходник клипа недоступен.");return null;}
+  var starts=crossfadeClock().starts();int visible=starts.size()-1;
+  while(visible>0&&starts.get(visible)>audioCursor)--visible;
+  long at=keyCursor(clip);
+  if(visible!=selected||at<0){message("Коснись нужного фрагмента на видеодорожке, затем измени кадр двумя пальцами.");return null;}
+  try{posterGeometry(clip);}catch(IllegalArgumentException ex){return null;}
+  // A single key is a constant framing for the whole clip. Keep it constant
+  // until the user deliberately adds another diamond for animation.
+  var old=nearKey(clip,at);
+  if(old==null&&clip.reframes.size()==1&&clip.reframes.get(0).ms()>=clip.begin()&&clip.reframes.get(0).ms()<=clip.end())old=clip.reframes.get(0);
+  if(old==null&&clip.reframes.size()>=ReframePolicy.CAP){message("Все 8 ключевых кадров заняты. Поставь указатель на ромбик.");return null;}
+  closeInline();
+  // Refresh fallback now if the user pinches immediately after scrubbing to another fragment.
+  buildPoster();
+  pinchClip=clip;pinchOld=old;pinchAt=at;
+  return old==null?ReframePolicy.at(clip.reframes,at):ReframePolicy.pose(old.zoom(),old.x(),old.y());
+ }
+ private void finishPreviewPinch(ReframePolicy.Key k){
+  Segment clip=pinchClip;var old=pinchOld;pinchClip=null;pinchOld=null;
+  if(clip==null)return;
+  boolean same=canEditReframe(clip)&&studioIdle()&&!clip.sceneLocked&&keyCursor(clip)==pinchAt;
+  if(k!=null&&same){
+   long ms=old!=null?old.ms():pinchAt;
+   var next=new ReframePolicy.Key(ms,k.zoom(),k.x(),k.y());
+   var p=ReframePolicy.at(clip.reframes,ms);var q=ReframePolicy.pose(k.zoom(),k.x(),k.y());
+   if(!next.equals(old)&&(Math.abs(p.scale()-q.scale())>.0001f||Math.abs(p.tx()-q.tx())>.0001f||Math.abs(p.ty()-q.ty())>.0001f)){
+    var edited=ReframePolicy.edit(clip.reframes,old,next);
+    checkpoint();clip.reframes=edited;refresh();persist();
+   }
+  }
+  if(same){
+   var p=ReframePolicy.at(clip.reframes,pinchAt);
+   header.poster.pose(p);header.projectStatus.setText("Клип "+(selected+1)+" · масштаб "+Math.round(p.scale()*100)+"%");
+  }else schedulePoster();
+ }
  private void schedulePoster(){
   timer.removeCallbacks(posterLater);timer.postDelayed(posterLater,95);
  }
@@ -437,12 +491,17 @@ final class MontageProject extends LinearLayout {
   final long at;
   try{at=Math.max(clip.begin(),Math.min(clip.end()-1,clip.begin()+Math.round((audioCursor-starts.get(i))*clip.rate/100d)));}
   catch(IllegalArgumentException ex){return;}
+  try{posterGeometry(clip);}catch(IllegalArgumentException ex){return;}
+  header.poster.setSelected(i==selected&&!clip.sceneLocked);
+  if(pinchClip==null)header.poster.pose(ReframePolicy.at(clip.reframes,at));
+  // An undo checkpoint invalidates the request, not the current decoded picture.
+  if(displayedPoster!=clip||header.poster.getDrawable()==null){
+   header.showPoster(thumbnails.get(clip.uri));displayedPoster=clip;
+  }
   if(clip==posterSegment&&Math.abs(at-posterTime)<65)return;
-  if(posterWorking){schedulePoster();return;}
+  if(posterWorking){if(clip!=posterSegment)++posterRequest;schedulePoster();return;}
   posterSegment=clip;posterTime=at;posterWorking=true;int ticket=++posterRequest;
-  Bitmap basic=thumbnails.get(clip.uri);
-  if(basic!=null)header.showPoster(basic);
-  header.projectStatus.setText("Кадр из клипа "+(i+1)+" · ▶ готовый монтаж");
+  if(pinchClip==null)header.projectStatus.setText("Клип "+(i+1)+" · масштаб "+Math.round(ReframePolicy.at(clip.reframes,at).scale()*100)+"%");
   var app=home.getApplicationContext();
   new Thread(()->{
    Bitmap picture=null;
@@ -455,7 +514,7 @@ final class MontageProject extends LinearLayout {
    home.runOnUiThread(()->{
     posterWorking=false;
     if(ticket!=posterRequest||home.isDestroyed()||!isShown()||inlinePreview!=null||playable!=null)return;
-    if(found!=null)header.showPoster(found);
+    if(found!=null){header.showPoster(found);displayedPoster=clip;}
    });
   },"andrik-montage-frame").start();
  }
@@ -2185,14 +2244,14 @@ final class MontageProject extends LinearLayout {
   EditText time=titleNumber(box,"Время от начала клипа, до "+MontagePolicy.seconds(length)+" с",initialMs);
   if(fixedSource>=0){
    time.setEnabled(false);
-   label(box,"◇+ ставит точку под красной полосой. Две точки с разным масштабом дают плавное приближение или отдаление.",14,Home.SUBTLE);
+   label(box,"◇+ ставит точку у указателя. Две точки с разным масштабом дают плавное приближение или отдаление.",14,Home.SUBTLE);
   }
-  var pose=ReframePolicy.at(seg.reframes,source);float room=pose.scale()-1;
+  var pose=ReframePolicy.at(seg.reframes,source);float room=Math.abs(pose.scale()-1);
   int initialX=room>0?Math.round(-100*pose.tx()/room):0,initialY=room>0?Math.round(100*pose.ty()/room):0;
-  SeekBar scale=reframeSlider(box,"Приближение",100,300,old!=null?old.zoom():Math.round(pose.scale()*100));
+  SeekBar scale=reframeSlider(box,"Масштаб",ReframePolicy.MIN_ZOOM,ReframePolicy.MAX_ZOOM,old!=null?old.zoom():Math.round(pose.scale()*100));
   SeekBar x=reframeSlider(box,"Горизонталь: влево − / вправо +",-100,100,old==null?initialX:old.x());
   SeekBar y=reframeSlider(box,"Вертикаль: вверх − / вниз +",-100,100,old==null?initialY:old.y());
-  label(box,"При 100% смещение не применяется. На большем зуме положение ограничено краями кадра.",14,Home.SUBTLE);
+  label(box,"100% возвращает исходный размер. Ниже 100% вокруг клипа появятся поля.",14,Home.SUBTLE);
   TextView status=label(box,"",14,0xffffd6aa);
   AlertDialog.Builder builder=new AlertDialog.Builder(home).setTitle(old==null?"Новый ключевой кадр":"Изменить ключевой кадр")
    .setView(scroll).setNegativeButton(fixedSource>=0?"Отмена":"Назад",(d,w)->{if(fixedSource<0)showReframe(seg);}).setPositiveButton("Сохранить",null);
@@ -2205,7 +2264,7 @@ final class MontageProject extends LinearLayout {
    try{
     long local=MontagePolicy.milliseconds(time.getText().toString());
     long at=fixedSource>=0?fixedSource:old!=null&&!hidden&&local==initialMs?old.ms():ReframePolicy.sourceAt(begin,end,seg.rate,local);
-    ReframePolicy.Key next=new ReframePolicy.Key(at,scale.getProgress()+100,x.getProgress()-100,y.getProgress()-100);
+    ReframePolicy.Key next=new ReframePolicy.Key(at,scale.getProgress()+ReframePolicy.MIN_ZOOM,x.getProgress()-100,y.getProgress()-100);
     if(!next.equals(old)){
      List<ReframePolicy.Key> changed=ReframePolicy.edit(seg.reframes,old,next);
      checkpoint();seg.reframes=changed;rebuildEdit();refresh();persist();

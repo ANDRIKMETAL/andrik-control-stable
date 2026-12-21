@@ -12,17 +12,27 @@ final class MontageTimelinePanel extends LinearLayout {
  final HorizontalScrollView scroll;
  final LinearLayout strip;
  private final LinearLayout empty,editor;
- private final Button emptyAdd,emptyImport,joins,clipTools;
+ private final Button emptyAdd,emptyImport,joins,clipTools,addToTimeline;
  private final SpectrumMeter meter;
  MontageTimelinePanel(Home home,Runnable addVideo,Runnable importMp4,Runnable editJoins,Runnable openClipTools){
   super(home);setOrientation(VERTICAL);
   var info=new LinearLayout(home);info.setGravity(Gravity.CENTER_VERTICAL);addView(info,new LayoutParams(-1,-2));
-  var words=MontageUi.column(home);info.addView(words,new LayoutParams(0,-2,1));
-  MontageUi.label(words,"Таймлайн",17,MontageUi.INK).setAccessibilityHeading(true);
-  summary=MontageUi.label(words,"",12,MontageUi.TEAL);
+  info.setPadding(0,0,0,MontageUi.dp(home,3));
+  TextView title=new TextView(home);title.setText("Таймлайн");title.setTextColor(MontageUi.INK);
+  title.setTextSize(13);title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);title.setAccessibilityHeading(true);
+  info.addView(title,new LayoutParams(-2,-2));
+  summary=new TextView(home);summary.setTextColor(MontageUi.SUB);summary.setTextSize(11);
+  summary.setMaxLines(2);summary.setEllipsize(android.text.TextUtils.TruncateAt.END);
+  summary.setPadding(MontageUi.dp(home,7),0,MontageUi.dp(home,5),0);
+  info.addView(summary,new LayoutParams(0,-2,1));
   meter=new SpectrumMeter(home);meter.setVisibility(GONE);
   info.addView(meter,new LayoutParams(MontageUi.dp(home,86),MontageUi.dp(home,37)));
   summary.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+  addToTimeline=MontageUi.button(home,"+",false,addVideo);MontageUi.flat(addToTimeline,false);
+  addToTimeline.setMinWidth(0);addToTimeline.setMinimumWidth(0);
+  addToTimeline.setPadding(0,0,0,0);addToTimeline.setTextSize(20);
+  addToTimeline.setContentDescription("Добавить клип на таймлайн");addToTimeline.setTooltipText("Добавить клип");
+  info.addView(addToTimeline,new LayoutParams(MontageUi.dp(home,48),MontageUi.dp(home,48)));
   empty=MontageUi.column(home);addView(empty);
   MontageUi.label(empty,"Добавь видео, чтобы начать. Под ним появятся звук, титры и эффекты.",14,MontageUi.SUB);
   emptyAdd=MontageUi.add(empty,"Добавить видео",true,addVideo);
@@ -59,6 +69,7 @@ final class MontageTimelinePanel extends LinearLayout {
  void state(int count,boolean busy){
   boolean present=count>0;
   summary.setVisibility(present?VISIBLE:GONE);editor.setVisibility(present?VISIBLE:GONE);
+  addToTimeline.setVisibility(present?VISIBLE:GONE);addToTimeline.setEnabled(!busy&&count<TimelinePolicy.MAX_CLIPS);
   empty.setVisibility(present?GONE:VISIBLE);emptyAdd.setEnabled(!busy);emptyImport.setEnabled(!busy);
   clipTools.setEnabled(!busy);
   joins.setVisibility(count>1?VISIBLE:GONE);joins.setEnabled(!busy);

@@ -6,11 +6,11 @@ import java.util.List;
 
 /** Store positions in source time; calculate each render frame in project time. */
 final class ReframePolicy {
- static final int CAP=8;
+ static final int CAP=8, MIN_ZOOM=50, MAX_ZOOM=300;
  static final Pose IDENTITY=new Pose(1,0,0);
  record Key(long ms,int zoom,int x,int y){
   Key {
-   if(ms<0||ms>Long.MAX_VALUE/1000||zoom<100||zoom>300||Math.abs((long)x)>100||Math.abs((long)y)>100)
+   if(ms<0||ms>Long.MAX_VALUE/1000||zoom<MIN_ZOOM||zoom>MAX_ZOOM||Math.abs((long)x)>100||Math.abs((long)y)>100)
     throw new IllegalArgumentException("Проверь время и положение кадра.");
   }
  }
@@ -71,10 +71,18 @@ final class ReframePolicy {
   }
   return pose(left.zoom(),left.x(),left.y());
  }
- private static Pose pose(double zoom,double x,double y){
+ /** x/y are normalized canvas coordinates, positive right/down; Pose uses GL Y-up. */
+ static Key pinch(Pose start,float factor,float x0,float y0,float x1,float y1){
+  int zoom=Math.max(MIN_ZOOM,Math.min(MAX_ZOOM,Math.round(start.scale()*factor*100)));
+  float s=zoom/100f,r=s/start.scale(),room=Math.abs(s-1);
+  float tx=x1-r*(x0-start.tx()),down=y1-r*(y0+start.ty());
+  return new Key(0,zoom,room==0?0:percent(-100*tx/room),room==0?0:percent(-100*down/room));
+ }
+ private static int percent(float value){return Math.max(-100,Math.min(100,Math.round(value)));}
+ static Pose pose(double zoom,double x,double y){
   float s=(float)(zoom/100);
   // Positive focus X means right; positive focus Y means down (GL Y points up).
-  return new Pose(s,(float)(-(s-1)*x/100),(float)((s-1)*y/100));
+  float room=Math.abs(s-1);return new Pose(s,(float)(-room*x/100),(float)(room*y/100));
  }
  static Pose frame(List<Span> spans,long projectUs){
   long remaining=Math.max(0,projectUs);

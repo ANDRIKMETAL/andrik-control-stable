@@ -72,8 +72,8 @@ final class AudioCutLane extends LinearLayout {
   default void openEffects(int index){}
  }
  private static final long[] STEPS={100,250,500,1000,2000,5000,10000,15000,30000,60000,120000,300000,600000};
- private static final int PAPER=0xff1a1b22,GRID=0xff535665,VIDEO=0xff374053,VIDEO_EDGE=0xff758aa4,
-          AUDIO=0xff20464b,AUDIO_EDGE=0xff5fb1b3,HIT=0xff70ecff,SELECT=0xffc7fff2,MARKER=0xffffbf63,PLAY=0xffff6d87;
+ private static final int PAPER=0xff202126,GRID=0xff494b54,VIDEO=0xff35383f,VIDEO_EDGE=0xff555962,
+          AUDIO=0xff24464c,AUDIO_EDGE=0xff5fb1b3,HIT=0xff70ecff,SELECT=0xfff0f7ff,MARKER=0xffffbf63,PLAY=0xfff4f7fb;
  private static final int[] PART_COLORS={0xffff8c7c,0xff78e6a3,0xffd4a0ff,0xffffc363};
  private static final String[] PART_NAMES={"● Барабаны","■ Гитара","▲ Вокал","◆ Возможный гроул"};
  private static final int MAX_PARTS=1800,VIDEO_ROW=-2;
@@ -519,7 +519,7 @@ final class AudioCutLane extends LinearLayout {
    super.onDraw(c);
    float left=scroll.getScrollX(),right=left+scroll.getWidth();
    c.drawColor(PAPER);
-   p.setColor(0xff171921);c.drawRect(left,rulerHeight,right,audioTop(),p);
+   p.setColor(0xff18191d);c.drawRect(left,rulerHeight,right,audioTop(),p);
    p.setStrokeWidth(dp(1));p.setColor(GRID);c.drawLine(left,rulerHeight-.5f,right,rulerHeight-.5f,p);
    if(length>0)drawTicks(c,left,right);
    if(video.isEmpty())empty(c,left,rulerHeight,videoHeight,"Нет видео");
@@ -574,7 +574,8 @@ final class AudioCutLane extends LinearLayout {
    }
    drawDrag(c,left,right);
    if(length>0){
-    float at=x(head);p.setColor(PLAY);p.setStrokeWidth(dp(2));c.drawLine(at,dp(2),at,getHeight(),p);
+    float at=x(head);p.setColor(0xb8000000);p.setStrokeWidth(dp(3));c.drawLine(at,dp(2),at,getHeight(),p);
+    p.setColor(PLAY);p.setStrokeWidth(dp(1));c.drawLine(at,dp(2),at,getHeight(),p);
     flag.reset();flag.moveTo(at-dp(5),0);flag.lineTo(at+dp(5),0);flag.lineTo(at,dp(8));flag.close();c.drawPath(flag,p);
    }
   }
@@ -706,7 +707,7 @@ final class AudioCutLane extends LinearLayout {
     int cx=(bmp.getWidth()-cropW)/2;
     bitmapCrop.set(cx,0,cx+cropW,bmp.getHeight());p.setFilterBitmap(true);
     for(float bx=imageLeft;bx<Math.min(right,rect.right);bx+=tileW){
-     int frameShade=0x24000000;
+     int frameShade=active?0x08000000:0x24000000;
      bitmapDst.set(bx,rect.top,bx+tileW,rect.bottom);
      c.drawBitmap(bmp,bitmapCrop,bitmapDst,p);
      p.setColor(frameShade);c.drawRect(bitmapDst,p);

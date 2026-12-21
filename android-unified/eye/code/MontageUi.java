@@ -11,6 +11,7 @@ import java.util.function.IntConsumer;
 
 final class MontageUi {
  static final int PAGE=0xff0c1521, CARD=0xff172637, INK=0xfff3f8fc, SUB=0xffa9bbcc, TEAL=0xff83e5dc, RED=0xff065854, EDGE=0xff32495c;
+ static final int WORKSPACE=0xff121317,TOOLBAR=0xff202126;
  enum Icon{BACK,UNDO,REDO,MEDIA,CLIP,SOUND,TEXT,EXPORT,MENU,SPLIT,VOLUME,MOTION,EFFECT,COPY,CROP,MASK,DELETE,UNLINK,KEY,MUTE,ROTATE,REVERSE,COLOR,CAPTIONS}
  static int dp(Context c,int dp){return Home.px(c,dp);}
  static GradientDrawable bg(Context c,int color){
@@ -24,6 +25,13 @@ final class MontageUi {
  }
  static Button button(Context c,String label,boolean primary,Runnable run){
   Button b=Home.button(c,label,primary?RED:CARD,run);style(b,primary);return b;
+ }
+ /** Low-chrome controls for the montage workspace; dialogs retain the regular cards. */
+ static void flat(Button b,boolean highlighted){
+  var c=b.getContext();
+  var base=new GradientDrawable();base.setColor(highlighted?0xffa4efe8:Color.TRANSPARENT);base.setCornerRadius(dp(c,7));
+  var mask=new GradientDrawable();mask.setColor(Color.WHITE);mask.setCornerRadius(dp(c,7));
+  b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x3cffffff),base,mask));
  }
  static void style(Button b,boolean active){
   var c=b.getContext();
@@ -72,7 +80,7 @@ final class MontageUi {
     LinearLayout group=new LinearLayout(c);group.setGravity(Gravity.CENTER_VERTICAL);group.setBaselineAligned(false);
     int height=dp(c,Math.max(62,48+Math.round(13*c.getResources().getConfiguration().fontScale)));
     group.setPadding(dp(c,5),dp(c,4),dp(c,5),dp(c,5));
-    Button back=button(c,"",false,close);icon(back,Icon.BACK,true);
+    Button back=button(c,"",false,close);flat(back,false);icon(back,Icon.BACK,true);
     back.setContentDescription("Закрыть инструменты клипа");back.setTooltipText("Назад к вкладкам");
     back.setMinimumWidth(0);back.setMinWidth(0);
     group.addView(back,new LinearLayout.LayoutParams(dp(c,44),height));
@@ -80,7 +88,7 @@ final class MontageUi {
     scroll.setHorizontalScrollBarEnabled(true);
     group.addView(scroll,new LinearLayout.LayoutParams(0,-2,1));
     LinearLayout list=new LinearLayout(c);list.setBaselineAligned(false);scroll.addView(list,new HorizontalScrollView.LayoutParams(-2,-2));
-    Button more=button(c,"Ещё",false,()->{});icon(more,Icon.MENU,true);
+    Button more=button(c,"Ещё",false,()->{});flat(more,false);icon(more,Icon.MENU,true);
     more.setPadding(0,0,0,0);more.setTextSize(11);more.setMinWidth(0);more.setMinimumWidth(0);
     more.setContentDescription("Все инструменты клипа");
     group.addView(more,new LinearLayout.LayoutParams(dp(c,46),height));
@@ -98,7 +106,7 @@ final class MontageUi {
    if(list.getChildCount()!=actions.length){
     list.removeAllViews();
     for(Action a:actions){
-     Button b=button(getContext(),a.name(),false,a.run());
+     Button b=button(getContext(),a.name(),false,a.run());flat(b,false);
      b.setTextSize(12);b.setSingleLine(true);b.setEllipsize(android.text.TextUtils.TruncateAt.END);b.setPadding(dp(getContext(),3),dp(getContext(),5),dp(getContext(),3),dp(getContext(),5));
      icon(b,a.icon(),true);b.setContentDescription(fullName(a.name()));
      LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(getContext(),77),dp(getContext(),Math.max(62,48+Math.round(13*getResources().getConfiguration().fontScale))));lp.setMarginStart(dp(getContext(),4));list.addView(b,lp);
@@ -121,7 +129,7 @@ final class MontageUi {
   };}
   void normal(){row.setVisibility(VISIBLE);if(tools!=null)tools.setVisibility(GONE);}
   Dock(Context c,IntConsumer select,Runnable captions){
-   super(c);setBackgroundColor(PAGE);
+   super(c);setBackgroundColor(TOOLBAR);
    row=new TabRow(c);addView(row,new FrameLayout.LayoutParams(-1,-2));
    String[] names={"Медиа","Клип","Звук","Текст","Экспорт","Субтитры"};
    Icon[] signs={Icon.MEDIA,Icon.CLIP,Icon.SOUND,Icon.TEXT,Icon.EXPORT,Icon.CAPTIONS};
@@ -132,7 +140,7 @@ final class MontageUi {
    }
   }
   private static void styleTab(Button b,boolean selected){
-   style(b,selected);
+   flat(b,false);b.setTextColor(selected?TEAL:INK);
    b.setTextSize(12);b.setSingleLine(true);b.setEllipsize(android.text.TextUtils.TruncateAt.END);
    b.setMinimumWidth(0);b.setMinWidth(0);
    b.setPadding(dp(b.getContext(),2),dp(b.getContext(),5),dp(b.getContext(),2),dp(b.getContext(),5));

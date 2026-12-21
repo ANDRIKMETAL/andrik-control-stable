@@ -310,7 +310,7 @@ public class Home extends Activity {
  private void updateMontageChrome(){
   boolean open="montage".equals(activePanel);
   if(productHeader!=null)productHeader.setVisibility(open?View.GONE:View.VISIBLE);
-  if(body!=null)body.setBackgroundColor(open?MontageUi.PAGE:Color.TRANSPARENT);
+  if(body!=null)body.setBackgroundColor(open?MontageUi.WORKSPACE:Color.TRANSPARENT);
   if(bottomActions!=null)bottomActions.setVisibility(open||dashboardIme?View.GONE:View.VISIBLE);
   if(montage!=null){
    montage.top().setVisibility(open&&!dashboardIme?View.VISIBLE:View.GONE);
@@ -491,7 +491,7 @@ public class Home extends Activity {
 
 
   panel("montage","Монтажный стол");
-  list.setBackgroundColor(MontageUi.PAGE);
+  list.setBackgroundColor(MontageUi.WORKSPACE);
   list.getChildAt(0).setVisibility(View.GONE);
   montage=new MontageProject(this);
   list.addView(montage);

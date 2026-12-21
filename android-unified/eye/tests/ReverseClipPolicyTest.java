@@ -14,6 +14,11 @@ final class ReverseClipPolicyTest {
   var keys=ReverseClipPolicy.shiftKeys(java.util.List.of(new ReframePolicy.Key(63_000,110,-50,0),
    new ReframePolicy.Key(64_500,125,0,50),new ReframePolicy.Key(66_000,170,50,0)),from,to);
   if(keys.size()!=3||keys.get(0).ms()!=0||keys.get(1).ms()!=500||keys.get(2).ms()!=to-from)throw new AssertionError("key offsets "+keys);
+  var zoomedOut=java.util.List.of(new ReframePolicy.Key(1000,70,25,-20),new ReframePolicy.Key(2000,70,25,-20));
+  var preserved=ReverseClipPolicy.shiftKeys(zoomedOut,1200,1800);
+  if(preserved.size()!=2||preserved.get(0).zoom()!=70||preserved.get(0).x()!=25||preserved.get(0).y()!=-20
+   ||preserved.get(1).x()!=25||preserved.get(1).y()!=-20)
+   throw new AssertionError("reverse must preserve reduced framing and focus");
   var hd=ReverseClipPolicy.size(1920,1080);
   long free=ReverseClipPolicy.requiredFreeBytes(hd,0,600_000);
   if(free<=512L*1024*1024||free<=ReverseClipPolicy.requiredFreeBytes(hd,64_000,100_000))

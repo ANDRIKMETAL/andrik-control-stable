@@ -51,7 +51,8 @@ final class ReverseClipPolicy {
  private static ReframePolicy.Key poseKey(List<ReframePolicy.Key> keys,long source,long target){
   var pose=ReframePolicy.at(keys,source);int zoom=Math.round(100*pose.scale());
   if(zoom==100)return new ReframePolicy.Key(target,100,0,0);
-  return new ReframePolicy.Key(target,zoom,Math.max(-100,Math.min(100,Math.round(-100*pose.tx()/(pose.scale()-1)))),
-   Math.max(-100,Math.min(100,Math.round(100*pose.ty()/(pose.scale()-1)))));
+  float room=Math.abs(pose.scale()-1);
+  return new ReframePolicy.Key(target,zoom,Math.max(-100,Math.min(100,Math.round(-100*pose.tx()/room))),
+   Math.max(-100,Math.min(100,Math.round(100*pose.ty()/room))));
  }
 }
