@@ -401,6 +401,24 @@ public class Home extends Activity {
    if(!reading&&!film.busy&&!modelBusy())status.setText(hints.get(key));
    return;
   }
+  if(QuickMp4Import.isShare(in)){
+   Uri source=QuickMp4Import.selectedShare(in);
+   if(source==null){Toast.makeText(this,"Поделись одним MP4 с доступом на чтение.",Toast.LENGTH_LONG).show();return;}
+   if(montage==null||film.busy||reading||modelBusy()||montage.loading()){
+    Toast.makeText(this,"Сначала заверши обработку, затем поделись MP4 ещё раз.",Toast.LENGTH_LONG).show();return;
+   }
+   int token=generation;
+   String project=montage.importProjectName(),projectId=montage.importProjectId();
+   new AlertDialog.Builder(this).setTitle("Добавить MP4 в монтаж?")
+    .setMessage("Проект: "+project+"\nКлип будет добавлен в конец. Исходник не изменится.")
+    .setNegativeButton("Отмена",null).setPositiveButton("Добавить",(dialog,which)->{
+     if(token!=generation||!Objects.equals(projectId,montage.importProjectId())){
+      Toast.makeText(this,"Проект сменился. Поделись MP4 ещё раз.",Toast.LENGTH_LONG).show();return;
+     }
+     showPanel("montage");montage.importMp4(source,token);
+    }).show();
+   return;
+  }
   if(Intent.ACTION_SEND.equals(in.getAction())||Intent.ACTION_PROCESS_TEXT.equals(in.getAction())){
    CharSequence cs=in.getCharSequenceExtra(Intent.ACTION_SEND.equals(in.getAction())?Intent.EXTRA_TEXT:Intent.EXTRA_PROCESS_TEXT);
    if(cs!=null&&cs.length()<=150){
@@ -460,6 +478,7 @@ public class Home extends Activity {
   panel("sound","Звук · M4A");
   add("Извлечь звук из видео",MAIN_ACTION,()->pick(20,30));
   add("Прослушать последний M4A",CARD,this::playAudio);
+  add("Редактировать дорожки в монтаже",CARD,()->{showPanel("montage");montage.showAudioLane();});
 
   panel("video-master","Video Master");
   master=new VideoMaster(this);list.addView(master);
@@ -509,7 +528,7 @@ public class Home extends Activity {
   add("VPS · параметры и SSH-ключ",CARD,()->showPanel("vps"));
   list=body;
   monitor.post(checkPower);
-  incoming(getIntent());
+  if(b==null||!QuickMp4Import.isShare(getIntent()))incoming(getIntent());
   if(b!=null){
    String restored=b.getString("active.panel");
    if(restored!=null)showPanel(restored);
@@ -532,7 +551,7 @@ public class Home extends Activity {
  private static final int PICK_DUPLICATE_FOLDER=22;
  private static final int PICK_SCENE=23;
  private static final int PICK_PREVIEW=24;
- private static final int PICK_MONTAGE=25, PICK_MONTAGE_MUSIC=26;
+ private static final int PICK_MONTAGE=25, PICK_MONTAGE_MUSIC=26, PICK_QUICK_MP4=27, PICK_TIMELINE_AUDIO=28;
  MontageProject montage;
  private int montagePickerGeneration=-1;
  private int inventoryPickerGeneration=-1;
@@ -905,6 +924,25 @@ public class Home extends Activity {
   else montage.addDownloaded(download,generation);
  }
  void clearMontagePicker(){montagePickerGeneration=-1;}
+ void pickTimelineAudio(int lane){
+  if(montage==null)return;
+  if(lane<=0){pickMontage(true);return;}
+  if(film.busy||reading||modelBusy()||montage.loading()){montage.message("Сначала заверши обработку.");return;}
+  if(montage.extraAudioFull()){montage.message("Доступны основная и две дополнительные аудиодорожки.");return;}
+  montage.releasePreview();montagePickerGeneration=generation;
+  Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*");
+  try{startActivityForResult(picker,PICK_TIMELINE_AUDIO);}
+  catch(ActivityNotFoundException|SecurityException e){montagePickerGeneration=-1;montage.message("Нет приложения для выбора аудио.");}
+ }
+ void pickQuickMp4(){
+  if(montage==null)return;
+  if(film.busy||reading||modelBusy()||montage.loading()){montage.message("Сначала заверши обработку.");return;}
+  if(montage.full()){montage.message("В проекте уже 12 клипов.");return;}
+  montage.releasePreview();montagePickerGeneration=generation;
+  Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/mp4");
+  try{startActivityForResult(picker,PICK_QUICK_MP4);}
+  catch(ActivityNotFoundException|SecurityException e){montagePickerGeneration=-1;montage.message("Нет приложения для выбора MP4.");}
+ }
  void pickMontage(boolean music){
   if(montage==null)return;
   if(film.busy||reading||modelBusy()){montage.message("Сначала заверши обработку.");return;}
@@ -913,7 +951,7 @@ public class Home extends Activity {
   montage.releasePreview();
   montagePickerGeneration=generation;
   Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-   .putExtra(Intent.EXTRA_LOCAL_ONLY,true).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,!music).setType(music?"audio/*":"video/*");
+   .putExtra(Intent.EXTRA_LOCAL_ONLY,!music).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,!music).setType(music?"audio/*":"video/*");
   try{startActivityForResult(picker,music?PICK_MONTAGE_MUSIC:PICK_MONTAGE);}
   catch(ActivityNotFoundException|SecurityException e){montagePickerGeneration=-1;montage.message("Нет приложения для выбора файлов.");}
  }
@@ -1023,6 +1061,24 @@ public class Home extends Activity {
   if(n==SmartShorts.PICK){if(smartShorts!=null)smartShorts.picked(result,data);return;}
   if(n==VideoMaster.PICK){if(master!=null&&result==RESULT_OK&&data!=null)master.open(data.getData());return;}
   if(n==VpsPanel.KEY||n==VpsPanel.SEND){if(vps!=null)vps.result(n,result,data);return;}
+  if(n==PICK_TIMELINE_AUDIO){
+   int token=montagePickerGeneration;montagePickerGeneration=-1;
+   if(token!=generation||result!=RESULT_OK||data==null||isFinishing()||isDestroyed()||montage==null)return;
+   Uri source=QuickMp4Import.source(data.getData());
+   if(source==null||(data.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION)==0){
+    montage.message("Нет доступа к аудиофайлу.");return;
+   }
+   showPanel("montage");montage.addExtraAudio(source);return;
+  }
+  if(n==PICK_QUICK_MP4){
+   int token=montagePickerGeneration;montagePickerGeneration=-1;
+   if(token!=generation||result!=RESULT_OK||data==null||isFinishing()||isDestroyed()||montage==null)return;
+   Uri source=QuickMp4Import.source(data.getData());
+   if(source==null||(data.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION)==0){
+    montage.message("Нет доступа к выбранному MP4.");return;
+   }
+   showPanel("montage");montage.importMp4(source,token);return;
+  }
   if(n==PICK_MONTAGE||n==PICK_MONTAGE_MUSIC){
    int token=montagePickerGeneration;montagePickerGeneration=-1;
    if(token!=generation||result!=RESULT_OK||data==null||isFinishing()||isDestroyed()||montage==null)return;
@@ -1192,5 +1248,5 @@ public class Home extends Activity {
  }
  @Override protected void onPause(){if(smartShorts!=null)smartShorts.closePreview();if(master!=null)master.releasePreview();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(true);super.onPause();}
  protected void onStop(){if(montage!=null){montage.studio.cancel();if(montage.photos.busy())montage.photos.cancel();montage.director.cancel();montage.flushPending();}if(smartShorts!=null)smartShorts.stop();if(montage!=null){montage.closeProjectPreview();montage.cancelAccents();}if(mediaLibrary!=null)mediaLibrary.cancel();if(master!=null)master.cancelDiagnosis(false);if(vps!=null){vps.cancelBiometric();vps.cancelRemoteWork();}if(playerDialog!=null)playerDialog.dismiss();super.onStop();if(localModel!=null)localModel.cancel();}
- protected void onDestroy(){if(montage!=null){montage.photos.close();montage.studio.cancel();montage.director.close();}if(smartShorts!=null)smartShorts.close();if(mediaLibrary!=null)mediaLibrary.close();if(master!=null){master.cancelDiagnosis(false);master.closeQc();}if(vps!=null)vps.stop("Остановлено.");activePanel="";syncPanelBack();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(false);if(inventoryCancel!=null)inventoryCancel.cancel();if(latestCancel!=null)latestCancel.cancel();if(localModel!=null)localModel.close();monitor.removeCallbacks(checkPower);film.stop();if(mic!=null)mic.destroy();super.onDestroy();}
+ protected void onDestroy(){if(montage!=null){montage.stopFileRequests();montage.photos.close();montage.studio.cancel();montage.director.close();}if(smartShorts!=null)smartShorts.close();if(mediaLibrary!=null)mediaLibrary.close();if(master!=null){master.cancelDiagnosis(false);master.closeQc();}if(vps!=null)vps.stop("Остановлено.");activePanel="";syncPanelBack();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(false);if(inventoryCancel!=null)inventoryCancel.cancel();if(latestCancel!=null)latestCancel.cancel();if(localModel!=null)localModel.close();monitor.removeCallbacks(checkPower);film.stop();if(mic!=null)mic.destroy();super.onDestroy();}
 }

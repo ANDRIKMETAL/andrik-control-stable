@@ -41,6 +41,9 @@ final class ProjectPreview {
  private long effectiveDelay;
  private List<java.io.File> silence=List.of();
  private final StudioAudio.Settings studioAudio;
+ private final List<AudioCutTrack.Span> musicCuts;
+ private final List<ExtraAudioTracks.Track> extraTracks;
+ private long editedMusicEnd;
  private final AtomicLong audioSeekMs=new AtomicLong();
  private final BrandKit.Settings brand;
  private final StudioVisualizer.Settings visualizer;
@@ -82,6 +85,10 @@ final class ProjectPreview {
   this(home,clips,music,aspect,crop,dip,musicGain,musicDelay,mixOriginal,originalGain,marks,titles,studioAudio,brand,StudioVisualizer.Settings.DEFAULT);
  }
  ProjectPreview(Home home,List<Film.Clip> clips,Uri music,int aspect,boolean crop,boolean dip,int musicGain,long musicDelay,boolean mixOriginal,int originalGain,List<Long> marks,List<TitleTrackPolicy.Cue> titles,StudioAudio.Settings studioAudio,BrandKit.Settings brand,StudioVisualizer.Settings visualizer){
+  this(home,clips,music,aspect,crop,dip,musicGain,musicDelay,mixOriginal,originalGain,marks,titles,studioAudio,brand,visualizer,List.of(),List.of());
+ }
+ ProjectPreview(Home home,List<Film.Clip> clips,Uri music,int aspect,boolean crop,boolean dip,int musicGain,long musicDelay,boolean mixOriginal,int originalGain,List<Long> marks,List<TitleTrackPolicy.Cue> titles,StudioAudio.Settings studioAudio,BrandKit.Settings brand,StudioVisualizer.Settings visualizer,List<AudioCutTrack.Span> musicCuts,List<ExtraAudioTracks.Track> extraTracks){
+  this.musicCuts=List.copyOf(musicCuts);this.extraTracks=ExtraAudioTracks.validate(extraTracks);
   this.studioAudio=studioAudio;this.brand=brand;this.visualizer=visualizer;
   this.home=home;this.clips=List.copyOf(clips);this.music=music;this.aspect=aspect;
   this.crop=crop;this.dip=dip;this.musicGain=musicGain;this.musicDelay=musicDelay;this.mixOriginal=mixOriginal;this.originalGain=originalGain;this.marks=List.copyOf(marks);this.titles=List.copyOf(titles);
@@ -127,6 +134,7 @@ final class ProjectPreview {
   timing.bind(now->{pause();seekAt(now,true);},this::position);
   dialog.setTitle("Lyric Video · разметка фраз");
  }
+ void startAt(long at){comparisonStart=Math.max(0,at);}
  void comparison(String name,String other,long start,java.util.function.LongConsumer swap){
   comparisonStart=Math.max(0,start);
   dialog.setTitle(name);
@@ -167,13 +175,15 @@ final class ProjectPreview {
   }
   TimelinePolicy.Plan plan=TimelinePolicy.plan(input,aspect,720,music!=null,musicUs);
   long delay=music==null?0:TimelineDragPolicy.offset(plan.durationMs(),musicDelay);
-  if(delay==0&&plan.loopMusic()&&!ProjectPreviewPolicy.audioLoopAllowed(plan.durationMs(),musicUs))
+  if(musicCuts.isEmpty()&&delay==0&&plan.loopMusic()&&!ProjectPreviewPolicy.audioLoopAllowed(plan.durationMs(),musicUs))
    throw new IllegalArgumentException("Музыка слишком короткая для предпросмотра этого проекта. Выбери трек подлиннее.");
   int peak=0;
   for(int i=0;i<clips.size();i++)if(metas.get(i).audio&&!clips.get(i).mute())peak=Math.max(peak,clips.get(i).gain());
   StudioAudio.EffectInput effect=StudioAudio.inspect(app,studioAudio.effect(),plan.durationMs());
-  StudioAudioPolicy.Mix levels=StudioAudioPolicy.mix(music!=null,mixOriginal,peak,originalGain,musicGain,
-   effect==null?0:effect.cue().gain());
+  List<ExtraAudioTracks.Input> extra=ExtraAudioTracks.inspect(app,extraTracks,plan.durationMs());
+  ExtraAudioTracks.Levels scaled=ExtraAudioTracks.levels(StudioAudioPolicy.mix(music!=null,mixOriginal,peak,originalGain,musicGain,
+   effect==null?0:effect.cue().gain()),peak,extra);
+  StudioAudioPolicy.Mix levels=scaled.base();
   TimelineMixPolicy.Plan mix=levels.soundtrack();
   ArrayList<EditedMediaItem> video=new ArrayList<>();
   for(int i=0;i<clips.size();i++){
@@ -194,7 +204,11 @@ final class ProjectPreview {
   sequences.add(new EditedMediaItemSequence.Builder(video).build());
   List<java.io.File> gaps=new ArrayList<>(2);
   try{
-   if(music!=null&&(delay>0||studioAudio.fades())){
+   if(music!=null&&!musicCuts.isEmpty()){
+    AudioCutTrack.validate(musicCuts,musicUs/1000);
+    Uri gap=previewGap(app,gaps,delay,audioSource);
+    sequences.add(AudioCutComposition.music(music,musicUs,plan.durationMs(),delay,mix.musicGain(),studioAudio,musicCuts,gap,audioSeekMs));
+   }else if(music!=null&&(delay>0||studioAudio.fades())){
     Uri gap=previewGap(app,gaps,delay,audioSource);
     sequences.add(StudioAudio.music(music,musicUs,plan.durationMs(),delay,mix.musicGain(),studioAudio,gap,audioSeekMs));
    }else if(music!=null){
@@ -206,6 +220,7 @@ final class ProjectPreview {
    }
    if(effect!=null)sequences.add(StudioAudio.effect(effect,levels.effectGain(),
     previewGap(app,gaps,effect.cue().offsetMs(),effect.audio())));
+   ExtraAudioTracks.appendPreview(app,sequences,gaps,extra,plan.durationMs(),scaled.gains(),audioSeekMs);
    Effects visual=BrandOverlay.append(app,StudioVisualizer.withEffects(ReframeEffect.withTitles(clips,titles),visualizer,plan.durationMs()),brand,plan.durationMs());
    return new CompositionInfo(new Composition.Builder(sequences).setEffects(visual).build(),ProjectPreviewPolicy.cuts(durations),
     plan.width(),plan.height(),delay,List.copyOf(gaps));
@@ -220,7 +235,7 @@ final class ProjectPreview {
  private static void removeSilence(List<java.io.File> gaps){for(var f:gaps)f.delete();}
  private void prepare(CompositionInfo info){
   silence=info.silence();effectiveDelay=info.delay();
-  cuts=info.cuts;total=cuts.get(cuts.size()-1);view=ProjectPreviewPolicy.window(total,0,zoom);
+  cuts=info.cuts;total=cuts.get(cuts.size()-1);editedMusicEnd=musicCuts.isEmpty()?total:Math.min(total,effectiveDelay+AudioCutTrack.duration(musicCuts));view=ProjectPreviewPolicy.window(total,0,zoom);
   int screenWidth=home.getResources().getDisplayMetrics().widthPixels;
   int screenHeight=home.getResources().getDisplayMetrics().heightPixels;
   float ratio=info.width/(float)info.height;
@@ -239,12 +254,14 @@ final class ProjectPreview {
       if(comparison!=null)comparison.setEnabled(true);
       if(comparisonStart>0){long at=comparisonStart;comparisonStart=0;seekAt(at,true);}
 
-      label.setText((music==null?"Звук клипов":mixOriginal?"Звук клипов + музыка":"Музыка проекта")+(dip?" · Затемнения видны только в экспорте.":""));
+      label.setText((music==null?"Звук клипов":mixOriginal?"Звук клипов + музыка":"Музыка проекта")+(extraTracks.isEmpty()?"":" + дополнительные дорожки")+(dip?" · Затемнения видны только в экспорте.":""));
      }else if(state==Player.STATE_ENDED){pause();controls(true);}
      render();
     }
     @Override public void onIsPlayingChanged(boolean playing){if(player==candidate&&!closed.get())render();}
-    @Override public void onPlayerError(PlaybackException error){if(player==candidate&&!closed.get())fail("Предпросмотр не открылся. Исходники и черновик не изменены.");}
+    @Override public void onPlayerError(PlaybackException error){
+     if(player==candidate&&!closed.get())fail("Предпросмотр не открылся · "+error.getErrorCodeName()+". Исходники и черновик не изменены.");
+    }
    });
    candidate.setComposition(info.value);candidate.setVideoSurfaceView(surface);candidate.prepare();
    if(lyrics!=null)lyrics.analyze();
@@ -323,7 +340,7 @@ final class ProjectPreview {
    for(int i=1;i<cuts.size();i++){
     p.setColor(i%2==0?0xff285d77:0xff276a66);c.drawRect(x(cuts.get(i-1)),px(5),x(cuts.get(i))-1,px(24),p);
    }
-   if(music!=null){p.setColor(0xff4c3a74);if(effectiveDelay<view.end())c.drawRect(Math.max(px(16),x(effectiveDelay)),px(27),getWidth()-px(16),px(39),p);}
+   if(music!=null){p.setColor(0xff4c3a74);if(effectiveDelay<view.end()&&editedMusicEnd>view.start())c.drawRect(Math.max(px(16),x(effectiveDelay)),px(27),getWidth()-px(16),px(39),p);}
    if(music==null||mixOriginal){
     p.setColor(0xff377375);c.drawRect(px(16),px(42),getWidth()-px(16),px(53),p);
    }

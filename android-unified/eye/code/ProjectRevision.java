@@ -8,7 +8,7 @@ import java.util.List;
 /** Read-only view of a saved project; opening it never activates or rewrites the draft. */
 record ProjectRevision(List<Film.Clip> clips,Uri music,int aspect,boolean crop,boolean dip,
  int musicGain,long musicDelay,boolean mix,int originalGain,List<Long> marks,List<TitleTrackPolicy.Cue> titles,
- StudioAudio.Settings audio,BrandKit.Settings brand,StudioVisualizer.Settings visualizer) {
+ StudioAudio.Settings audio,BrandKit.Settings brand,StudioVisualizer.Settings visualizer,List<AudioCutTrack.Span> musicCuts,List<ExtraAudioTracks.Track> extraTracks) {
  static ProjectRevision read(Bundle source,boolean bypassAutoColor){
   int count=source.getInt("count");
   if(count<1||count>12)throw new IllegalArgumentException("Для предпросмотра в версии должны быть клипы.");
@@ -45,16 +45,17 @@ record ProjectRevision(List<Film.Clip> clips,Uri music,int aspect,boolean crop,b
    studio=new StudioAudio.Settings(audio.getInt("in"),audio.getInt("out"),cue);
   }catch(IllegalArgumentException ignored){}
   long delay=Math.max(0,source.getInt("musicDelay"));
+  List<AudioCutTrack.Span> cuts=AudioCutTrack.decode(source.getString("musicCuts"));
   return new ProjectRevision(List.copyOf(clips),readUri(source.getString("music")),Math.max(0,Math.min(3,source.getInt("aspect"))),
    source.getInt("framing")==1,source.getInt("transition")==1,clampGain(source.getInt("musicGain",100)),delay,
    source.getBoolean("mixOriginal"),clampGain(source.getInt("originalGain",100)),AccentPolicy.decode(source.getString("accents")),titles,
-   studio,BrandKit.Settings.restore(source.getBundle("studioBrand")),StudioVisualizer.Settings.restore(source.getBundle("studioVisualizer")).timing(delay));
+   studio,BrandKit.Settings.restore(source.getBundle("studioBrand")),StudioVisualizer.Settings.restore(source.getBundle("studioVisualizer")).timing(delay),cuts,ExtraAudioTracks.decode(source.getString("extraAudio")));
  }
  private static int clampGain(int g){return Math.max(0,Math.min(100,g));}
  private static Uri readUri(String raw){
   if(raw==null)return null;Uri uri=Uri.parse(raw);return "content".equals(uri.getScheme())?uri:null;
  }
  ProjectPreview open(Home home){
-  return new ProjectPreview(home,clips,music,aspect,crop,dip,musicGain,musicDelay,mix,originalGain,marks,titles,audio,brand,visualizer);
+  return new ProjectPreview(home,clips,music,aspect,crop,dip,musicGain,musicDelay,mix,originalGain,marks,titles,audio,brand,musicCuts.isEmpty()?visualizer:visualizer.noSpectrum(),musicCuts,extraTracks);
  }
 }

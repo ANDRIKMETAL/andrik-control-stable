@@ -13,7 +13,7 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.util.regex.Pattern;
 
-/** Process-private, read-only view of MP4s rendered locally from photos. */
+/** Process-private, read-only view of locally rendered photo clips and private MP4 imports. */
 public final class StudioPhotoProvider extends ContentProvider {
  private static final String DIRECTORY="studio-photos";
  private static final Pattern NAME=Pattern.compile("[a-f0-9]{32}\\.mp4");
@@ -23,13 +23,20 @@ public final class StudioPhotoProvider extends ContentProvider {
   if(!NAME.matcher(name).matches())throw new IllegalArgumentException("Invalid local photo clip");
   return new Uri.Builder().scheme("content").authority(authority(context)).appendPath("clip").appendPath(name).build();
  }
+ static File importRoot(Context context){return new File(context.getFilesDir(),"montage-imports");}
+ static Uri importUri(Context context,String name){
+  if(!NAME.matcher(name).matches())throw new IllegalArgumentException("Invalid imported clip");
+  return new Uri.Builder().scheme("content").authority(authority(context)).appendPath("import").appendPath(name).build();
+ }
  private static File existing(Context context,Uri uri){
   if(uri==null||!"content".equals(uri.getScheme())||!authority(context).equals(uri.getAuthority())
    ||uri.getEncodedQuery()!=null||uri.getEncodedFragment()!=null)return null;
   var parts=uri.getPathSegments();
-  if(parts.size()!=2||!"clip".equals(parts.get(0))||!NAME.matcher(parts.get(1)).matches())return null;
-  if(!("/clip/"+parts.get(1)).equals(uri.getEncodedPath()))return null;
-  File file=new File(root(context),parts.get(1));
+  if(parts.size()!=2||!NAME.matcher(parts.get(1)).matches())return null;
+  String category=parts.get(0);
+  File directory="clip".equals(category)?root(context):"import".equals(category)?importRoot(context):null;
+  if(directory==null||!("/"+category+"/"+parts.get(1)).equals(uri.getEncodedPath()))return null;
+  File file=new File(directory,parts.get(1));
   return file.isFile()&&file.length()>0?file:null;
  }
  static boolean contains(Context context,Uri uri){return existing(context,uri)!=null;}
@@ -48,7 +55,7 @@ public final class StudioPhotoProvider extends ContentProvider {
   Object[] row=new Object[columns.length];
   for(int n=0;n<columns.length;n++){
    if(OpenableColumns.SIZE.equals(columns[n]))row[n]=file.length();
-   else if(OpenableColumns.DISPLAY_NAME.equals(columns[n]))row[n]="Фото · "+file.getName().substring(0,8)+".mp4";
+   else if(OpenableColumns.DISPLAY_NAME.equals(columns[n]))row[n]=("import".equals(uri.getPathSegments().get(0))?"Импорт · ":"Фото · ")+file.getName().substring(0,8)+".mp4";
   }
   reply.addRow(row);return reply;
  }

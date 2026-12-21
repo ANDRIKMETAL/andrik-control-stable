@@ -5,6 +5,7 @@
 <uses-permission android:name="android.permission.RECORD_AUDIO"/><queries><intent><action android:name="android.speech.RecognitionService"/></intent><package android:name="com.lemon.lvoverseas"/></queries>
 <application android:usesCleartextTraffic="false" android:allowBackup="false" android:icon="@drawable/mark" android:label="${eyeAppLabel}" android:theme="@style/AndrikTheme">
 <activity android:name=".Home" android:enableOnBackInvokedCallback="true" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden" android:launchMode="singleTop" android:exported="true">
+<intent-filter android:label="ANDRIK · В монтаж"><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="video/*"/></intent-filter>
 <intent-filter android:label="Передать шаг в EYE"><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>
 <intent-filter android:label="Шаг EYE"><action android:name="android.intent.action.PROCESS_TEXT"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>

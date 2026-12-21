@@ -1,0 +1,501 @@
+package com.andrikmetal.eyelocal;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** A single project-time ruler, with stacked read-only video and editable soundtrack lanes. */
+final class AudioCutLane extends LinearLayout {
+ /** Project interval and optional source interval for real waveform alignment. */
+ record Span(long fromMs,long toMs,String label,long sourceFromMs,long sourceToMs){
+  Span(long fromMs,long toMs,String label){this(fromMs,toMs,label,0,Math.max(0,toMs-fromMs));}
+  Span{if(label==null)label="";}
+ }
+ interface Actions {
+  default void seek(long projectMs){}
+  default void select(int index){}
+  /** The second index is the final position after removal and reinsertion. */
+  default void move(int from,int to){}
+  default void split(long projectMs){}
+  default void addMarker(long projectMs){}
+  default void trim(int index){}
+  default void delete(int index){}
+  default void join(int leftIndex){}
+  default void select(int track,int index){if(track==0)select(index);}
+  default void move(int track,int from,int to){if(track==0)move(from,to);}
+  default void split(int track,long projectMs){if(track==0)split(projectMs);}
+  default void trim(int track,int index){if(track==0)trim(index);}
+  default void delete(int track,int index){if(track==0)delete(index);}
+  default void join(int track,int leftIndex){if(track==0)join(leftIndex);}
+  default void scanWave(int track){}
+  default void openTitles(int index){}
+  default void openEffects(int index){}
+ }
+ private static final long[] STEPS={100,250,500,1000,2000,5000,10000,15000,30000,60000,120000,300000,600000};
+ private static final int PAPER=0xff1a1b22,GRID=0xff535665,VIDEO=0xff374053,VIDEO_EDGE=0xff758aa4,
+          AUDIO=0xff20464b,AUDIO_EDGE=0xff5fb1b3,SELECT=0xffc7fff2,MARKER=0xffffbf63,PLAY=0xffff6d87;
+ private final Actions actions;
+ private final HorizontalScrollView scroll;
+ private final TrackCanvas lanes;
+ private final TextView clock,selection;
+ private final Button less,more,split,mark,trim,drop,join,previous,next,before,after,scan,trackToggle;
+ private final int rulerHeight,videoHeight,audioHeight,extraHeight,gutter;
+ private final LinearLayout laneRow,labels;
+ private List<Span> video=List.of(),titles=List.of(),soundEffects=List.of();
+ private List<List<Span>> musicRows=List.of(List.of());
+ private List<Long> markers=List.of();
+ private long length,head;
+ private int chosen=-1,track,lastWidth,labelRows=-1;
+ private double zoom=1;
+ private boolean editable,extras;
+ private final Wave[] waves=new Wave[3];
+ private record Wave(MusicWavePolicy.Envelope envelope,float[] peaks,long duration){}
+
+ AudioCutLane(Home home,Actions actions){this((Context)home,actions);}
+ AudioCutLane(Context context,Actions actions){
+  super(context);this.actions=actions==null?new Actions(){}:actions;
+  setOrientation(VERTICAL);
+  rulerHeight=dp(35);videoHeight=dp(42);audioHeight=dp(53);extraHeight=dp(40);gutter=dp(8);
+  LinearLayout toolbar=new LinearLayout(context);toolbar.setGravity(Gravity.CENTER_VERTICAL);
+  less=MontageUi.button(context,"−",false,()->changeZoom(.5));less.setContentDescription("Уменьшить таймлайн");
+  more=MontageUi.button(context,"+",false,()->changeZoom(2));more.setContentDescription("Увеличить таймлайн");
+  clock=new TextView(context);clock.setTextSize(13);clock.setTextColor(MontageUi.INK);
+  clock.setGravity(Gravity.CENTER);clock.setSingleLine(true);clock.setEllipsize(android.text.TextUtils.TruncateAt.END);
+  toolbar.addView(less,new LayoutParams(dp(54),dp(48)));
+  toolbar.addView(clock,new LayoutParams(0,-2,1));
+  toolbar.addView(more,new LayoutParams(dp(54),dp(48)));
+  addView(toolbar,new LayoutParams(-1,-2));
+
+  laneRow=new LinearLayout(context);laneRow.setBackgroundColor(PAPER);
+  labels=MontageUi.column(context);
+  float font=context.getResources().getConfiguration().fontScale;
+  int labelWidth=dp((int)(61*Math.min(1.55f,Math.max(1f,font))));
+  laneRow.addView(labels,new LayoutParams(labelWidth,-1));
+  scroll=new HorizontalScrollView(context){
+   @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){
+    super.onSizeChanged(w,h,oldw,oldh);
+    if(w!=oldw)post(()->updateWidth(false));
+   }
+  };
+  scroll.setFillViewport(true);scroll.setHorizontalScrollBarEnabled(false);
+  scroll.setLayoutDirection(LAYOUT_DIRECTION_LTR);scroll.setOverScrollMode(OVER_SCROLL_NEVER);
+  lanes=new TrackCanvas(context);
+  scroll.addView(lanes,new FrameLayout.LayoutParams(dp(100),-1));
+  laneRow.addView(scroll,new LayoutParams(0,-1,1));
+  addView(laneRow,new LayoutParams(-1,lanesHeight()));
+  rebuildRowLabels();
+  selection=MontageUi.label(this,"",13,MontageUi.SUB);
+  selection.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+  LinearLayout main=tools(context);
+  mark=tool(main,"+ Метка",()->this.actions.addMarker(head));
+  split=tool(main,"Разделить",()->this.actions.split(track,head));
+  trim=tool(main,"Обрезать",()->this.actions.trim(track,chosen));
+  drop=tool(main,"Удалить",()->this.actions.delete(track,chosen));
+  join=tool(main,"Склеить со следующим",()->this.actions.join(track,chosen));
+  scan=tool(main,"Звуковая волна",()->this.actions.scanWave(track));
+  LinearLayout order=tools(context);
+  trackToggle=tool(order,"Дорожка",this::chooseTrack);
+  previous=tool(order,"‹ Фрагмент",()->pickRelative(-1));previous.setContentDescription("Выбрать предыдущий аудиофрагмент");
+  next=tool(order,"Фрагмент ›",()->pickRelative(1));next.setContentDescription("Выбрать следующий аудиофрагмент");
+  before=tool(order,"Сдвинуть влево",()->moveRelative(-1));
+  after=tool(order,"Сдвинуть вправо",()->moveRelative(1));
+  syncControls();
+ }
+ private TextView laneLabel(Context context,String text,int color){
+  TextView v=new TextView(context);v.setText(text);v.setTextSize(11);v.setTypeface(Typeface.DEFAULT_BOLD);
+  v.setSingleLine(true);v.setEllipsize(android.text.TextUtils.TruncateAt.END);v.setGravity(Gravity.CENTER);
+  v.setTextColor(color);return v;
+ }
+ private LinearLayout tools(Context context){
+  HorizontalScrollView overflow=new HorizontalScrollView(context);
+  overflow.setFillViewport(false);overflow.setHorizontalScrollBarEnabled(false);overflow.setOverScrollMode(OVER_SCROLL_NEVER);
+  LinearLayout buttons=new LinearLayout(context);
+  overflow.addView(buttons,new FrameLayout.LayoutParams(-2,-2));
+  addView(overflow,new LayoutParams(-1,-2));return buttons;
+ }
+ private Button tool(LinearLayout into,String label,Runnable action){
+  Button b=MontageUi.button(getContext(),label,false,action);b.setSingleLine(true);b.setTextSize(12);
+  LayoutParams lp=new LayoutParams(-2,-2);lp.setMargins(0,dp(3),dp(5),dp(1));into.addView(b,lp);return b;
+ }
+ private int audioTop(){return rulerHeight+videoHeight;}
+ private int titleTop(){return audioTop()+musicRows.size()*audioHeight;}
+ private int effectTop(){return titleTop()+extraHeight;}
+ private int lanesHeight(){return titleTop()+(extras?2*extraHeight:0);}
+ private List<Span> audio(){return musicRows.get(track);}
+ private void rebuildRowLabels(){
+  int count=musicRows.size()+(extras?100:0);
+  if(count==labelRows)return;
+  labelRows=count;labels.removeAllViews();
+  Context context=getContext();
+  labels.addView(laneLabel(context,"Время",MontageUi.SUB),new LayoutParams(-1,rulerHeight));
+  labels.addView(laneLabel(context,"Видео",0xffc4d2ec),new LayoutParams(-1,videoHeight));
+  for(int n=0;n<musicRows.size();n++)
+   labels.addView(laneLabel(context,trackLabel(n),MontageUi.TEAL),new LayoutParams(-1,audioHeight));
+  if(extras){
+   labels.addView(laneLabel(context,"Текст",0xffe6c1ff),new LayoutParams(-1,extraHeight));
+   labels.addView(laneLabel(context,"Эффекты",MARKER),new LayoutParams(-1,extraHeight));
+  }
+  android.view.ViewGroup.LayoutParams lp=laneRow.getLayoutParams();lp.height=lanesHeight();laneRow.setLayoutParams(lp);
+ }
+ private String trackLabel(int n){return musicRows.size()==1&&!extras?"Аудио":n==0?"Музыка 1":"Звук "+(n+1);}
+ private void chooseTrack(){
+  if(musicRows.size()<2)return;
+  String[] names=new String[musicRows.size()];
+  for(int n=0;n<names.length;n++)names[n]=trackLabel(n);
+  new android.app.AlertDialog.Builder(getContext()).setTitle("Аудиодорожка")
+   .setSingleChoiceItems(names,track,(dialog,which)->{select(which,-1);dialog.dismiss();})
+   .setNegativeButton("Закрыть",null).show();
+ }
+ private void pickRelative(int delta){
+  List<Span> row=audio();
+  int next=chosen<0?0:chosen+delta;
+  if(next>=0&&next<row.size()){
+   select(track,next);position(row.get(next).fromMs());actions.seek(head);reveal(head);
+  }
+ }
+ private void moveRelative(int delta){
+  int to=chosen+delta;
+  if(editable&&chosen>=0&&to>=0&&to<audio().size())actions.move(track,chosen,to);
+ }
+ private int dp(int value){return MontageUi.dp(getContext(),value);}
+ /** Single-track overload for compatibility with the first lane. */
+ void show(List<Span> video,List<Span> audio,List<Long> markers,long durationMs,long playheadMs,int selectedAudio,boolean editable){
+  setContent(video,List.of(audio==null?List.of():audio),null,null,markers,durationMs,playheadMs,0,selectedAudio,editable,false);
+ }
+ /** Feed ordered, non-overlapping audio spans in composition milliseconds; text/FX are read-only ranges. */
+ void show(List<Span> video,List<List<Span>> musicRows,List<Span> titles,List<Span> soundEffects,List<Long> markers,
+           long durationMs,long playheadMs,int selectedTrack,int selectedAudio,boolean editable){
+  setContent(video,musicRows,titles,soundEffects,markers,durationMs,playheadMs,selectedTrack,selectedAudio,editable,true);
+ }
+ private void setContent(List<Span> video,List<List<Span>> inputRows,List<Span> titles,List<Span> soundEffects,List<Long> markers,
+                         long durationMs,long playheadMs,int selectedTrack,int selectedAudio,boolean editable,boolean extras){
+  long nextLength=Math.max(0,durationMs);
+  List<Span> nextVideo=video==null?List.of():List.copyOf(video);
+  ArrayList<List<Span>> rows=new ArrayList<>(3);
+  if(inputRows!=null)for(int i=0;i<Math.min(3,inputRows.size());i++)
+   rows.add(inputRows.get(i)==null?List.of():List.copyOf(inputRows.get(i)));
+  if(rows.isEmpty())rows.add(List.of());
+  List<List<Span>> nextRows=List.copyOf(rows);
+  if(length!=nextLength||!musicRows.equals(nextRows))lanes.stopDrag();
+  this.video=nextVideo;this.musicRows=nextRows;this.extras=extras;
+  this.titles=titles==null?List.of():List.copyOf(titles);
+  this.soundEffects=soundEffects==null?List.of():List.copyOf(soundEffects);
+  if(markers==null||markers.isEmpty())this.markers=List.of();
+  else{
+   ArrayList<Long> copy=new ArrayList<>(markers.size());
+   for(Long m:markers)if(m!=null&&m>=0&&m<=nextLength)copy.add(m);
+   this.markers=List.copyOf(copy);
+  }
+  this.editable=editable;
+  this.track=Math.max(0,Math.min(nextRows.size()-1,selectedTrack));
+  this.chosen=selectedAudio>=0&&selectedAudio<audio().size()?selectedAudio:-1;
+  this.length=nextLength;this.head=Math.max(0,Math.min(length,playheadMs));
+  rebuildRowLabels();updateWidth(false);syncControls();lanes.invalidate();
+ }
+ void position(long ms){
+  long value=Math.max(0,Math.min(length,ms));
+  if(value==head)return;
+  head=value;syncClock();lanes.invalidate();
+ }
+ /** Scroll the one shared viewport only when needed; safe to use when selecting from outside this view. */
+ void reveal(long projectMs){
+  int x=Math.round(lanes.x(projectMs));
+  int left=scroll.getScrollX(),width=scroll.getWidth(),pad=dp(22);
+  if(x<left+pad||x>left+width-pad)scroll.smoothScrollTo(Math.max(0,x-width/2),0);
+ }
+ /** Real waveform sampled over the same source intervals given in Span. */
+ void waveform(MusicWavePolicy.Envelope value){waveform(0,value);}
+ void waveform(int track,MusicWavePolicy.Envelope value){
+  if(track<0||track>=waves.length)return;
+  waves[track]=value==null?null:new Wave(value,null,0);lanes.invalidate();
+ }
+ void waveform(float[] normalizedPeaks,long sourceDurationMs){waveform(0,normalizedPeaks,sourceDurationMs);}
+ void waveform(int track,float[] normalizedPeaks,long sourceDurationMs){
+  if(track<0||track>=waves.length)return;
+  waves[track]=normalizedPeaks==null?null:new Wave(null,normalizedPeaks.clone(),Math.max(0,sourceDurationMs));
+  lanes.invalidate();
+ }
+ private float peak(Wave wave,long from,long to){
+  if(wave.envelope()!=null)return wave.envelope().peak(from,to);
+  float[] peaks=wave.peaks();long peakDuration=wave.duration();
+  if(peaks==null||peaks.length==0||peakDuration<=0||from>=peakDuration||to<=0)return 0;
+  int a=(int)Math.max(0,Math.min(peaks.length-1,from*peaks.length/(double)peakDuration));
+  int b=(int)Math.max(a,Math.min(peaks.length-1,(Math.max(from,to-1))*peaks.length/(double)peakDuration));
+  float max=0;for(int n=a;n<=b;n++)if(Float.isFinite(peaks[n]))max=Math.max(max,peaks[n]);
+  return Math.min(1,max);
+ }
+ private void select(int row,int index){
+  if(row<0||row>=musicRows.size()||index< -1||index>=musicRows.get(row).size())return;
+  track=row;chosen=index;syncControls();lanes.invalidate();actions.select(row,index);
+ }
+ private boolean covered(long ms,boolean strictlyInside){
+  for(Span s:audio())if(strictlyInside?ms>s.fromMs()&&ms<s.toMs():ms>=s.fromMs()&&ms<s.toMs())return true;
+  return false;
+ }
+ private void syncControls(){
+  syncClock();
+  List<Span> audio=audio();
+  trackToggle.setVisibility(musicRows.size()>1?VISIBLE:GONE);trackToggle.setText(trackLabel(track)+" ▾");
+  trackToggle.setContentDescription("Выбрать аудиодорожку. Сейчас "+trackLabel(track));
+  boolean have=chosen>=0&&chosen<audio.size();
+  trim.setEnabled(editable&&have);drop.setEnabled(editable&&have);
+  join.setEnabled(editable&&have&&chosen+1<audio.size());
+  scan.setEnabled(editable&&!audio.isEmpty());
+  previous.setEnabled(audio.size()>0&&(chosen<0||chosen>0));
+  next.setEnabled(audio.size()>0&&(chosen<0||chosen+1<audio.size()));
+  before.setEnabled(editable&&have&&chosen>0);after.setEnabled(editable&&have&&chosen+1<audio.size());
+  if(!have)selection.setText(trackLabel(track)+": "+(audio.isEmpty()?"дорожка пуста":"нажми на фрагмент; удерживай для перестановки."));
+  else{
+   Span s=audio.get(chosen);
+   selection.setText(trackLabel(track)+" · фрагмент "+(chosen+1)+" из "+audio.size()+" · "+MontagePolicy.clock(s.fromMs())+" — "+MontagePolicy.clock(s.toMs()));
+  }
+ }
+ private void syncClock(){
+  clock.setText(MontagePolicy.clock(head)+"  ·  "+Math.round(zoom*100)+"%");
+  clock.setContentDescription("Указатель "+MontagePolicy.clock(head)+". Масштаб "+Math.round(zoom*100)+" процентов.");
+  split.setEnabled(editable&&covered(head,true));mark.setEnabled(editable&&length>0);
+  less.setEnabled(length>0&&zoom>1.001);more.setEnabled(length>0&&zoom+0.001<maxZoom());
+ }
+ private double maxZoom(){return Math.max(1,Math.min(128,length/1200d));}
+ private void changeZoom(double by){
+  int viewport=Math.max(1,scroll.getWidth()),oldLeft=scroll.getScrollX();
+  int oldHead=Math.round(lanes.x(head));
+  boolean headShown=oldHead>=oldLeft&&oldHead<=oldLeft+viewport;
+  float pivot=headShown?oldHead-oldLeft:viewport*.5f;
+  long at=headShown?head:lanes.time(oldLeft+pivot);
+  zoom=Math.max(1,Math.min(maxZoom(),zoom*by));updateWidth(true);syncClock();
+  lanes.post(()->scroll.scrollTo(Math.max(0,Math.round(lanes.x(at)-pivot)),0));
+ }
+ private void updateWidth(boolean force){
+  zoom=Math.min(zoom,maxZoom());int viewport=scroll.getWidth();
+  if(viewport<=0)return;
+  int width=(int)Math.max(viewport,Math.min(dp(55_000),Math.round((viewport-2d*gutter)*zoom)+2L*gutter));
+  if(force||lastWidth!=width){
+   lastWidth=width;android.view.ViewGroup.LayoutParams lp=lanes.getLayoutParams();lp.width=width;lanes.setLayoutParams(lp);
+  }
+ }
+
+ private final class TrackCanvas extends View {
+  private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.SUBPIXEL_TEXT_FLAG);
+  private final RectF rect=new RectF();
+  private final Path flag=new Path();
+  private final int slop;
+  private float pressedX,pressedY,viewportFingerX,ghostX;
+  private int pressTrack=-1,pending=-1,dragRow=-1,dragging=-1,destination=-1;
+  private boolean ruler,pressed,moved;
+  private long lastSeek=-1;
+  private final Runnable hold=()->{
+   if(!pressed||moved||pressTrack<0||pressTrack>=musicRows.size()||pending<0||!editable)return;
+   List<Span> audio=musicRows.get(pressTrack);
+   if(pending>=audio.size()||audio.size()<2)return;
+   dragRow=pressTrack;dragging=pending;destination=pending;ghostX=pressedX;
+   viewportFingerX=ghostX-scroll.getScrollX();
+   if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);
+   performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+   select(dragRow,pending);invalidate();
+  };
+  private final Runnable edge=new Runnable(){
+   @Override public void run(){
+    if(dragging<0)return;
+    int margin=dp(30),view=scroll.getWidth(),delta=viewportFingerX<margin?-dp(12):viewportFingerX>view-margin?dp(12):0;
+    if(delta==0)return;
+    int was=scroll.getScrollX();scroll.scrollBy(delta,0);
+    if(was!=scroll.getScrollX()){updateDrag(viewportFingerX+scroll.getScrollX());postDelayed(this,22);}
+   }
+  };
+  TrackCanvas(Context context){
+   super(context);slop=ViewConfiguration.get(context).getScaledTouchSlop();
+   setClickable(true);setFocusable(true);setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+  }
+  private float runWidth(){return Math.max(1,(lastWidth>0?lastWidth:getWidth())-2f*gutter);}
+  float x(long time){return gutter+(length<=0?0:runWidth()*(Math.max(0,Math.min(length,time))/(float)length));}
+  long time(float screenX){return length<=0?0:Math.max(0,Math.min(length,Math.round((screenX-gutter)/runWidth()*length)));}
+  @Override protected void onDraw(Canvas c){
+   super.onDraw(c);
+   float left=scroll.getScrollX(),right=left+scroll.getWidth();
+   c.drawColor(PAPER);
+   p.setColor(0xff171921);c.drawRect(left,rulerHeight,right,audioTop(),p);
+   p.setStrokeWidth(dp(1));p.setColor(GRID);c.drawLine(left,rulerHeight-.5f,right,rulerHeight-.5f,p);
+   if(length>0)drawTicks(c,left,right);
+   if(video.isEmpty())empty(c,left,rulerHeight,videoHeight,"Нет видео");
+   for(int i=0;i<video.size();i++)drawSpan(c,video.get(i),i,rulerHeight,videoHeight,-1,left,right);
+   for(int row=0;row<musicRows.size();row++){
+    int top=audioTop()+row*audioHeight;
+    p.setColor(row==track?0xff1a3033:0xff162329);c.drawRect(left,top,right,top+audioHeight,p);
+    p.setColor(GRID);c.drawLine(left,top,right,top,p);
+    List<Span> audio=musicRows.get(row);
+    if(audio.isEmpty())empty(c,left,top,audioHeight,row==0?"Добавь музыку во вкладке «Звук»":"Пустая дорожка");
+    for(int i=0;i<audio.size();i++)drawSpan(c,audio.get(i),i,top,audioHeight,row,left,right);
+   }
+   if(extras){
+    p.setColor(0xff251d32);c.drawRect(left,titleTop(),right,effectTop(),p);
+    p.setColor(0xff30251f);c.drawRect(left,effectTop(),right,getHeight(),p);
+    p.setColor(GRID);c.drawLine(left,titleTop(),right,titleTop(),p);c.drawLine(left,effectTop(),right,effectTop(),p);
+    if(titles.isEmpty())empty(c,left,titleTop(),extraHeight,"Нет титров");
+    if(soundEffects.isEmpty())empty(c,left,effectTop(),extraHeight,"Нет эффектов");
+    for(int i=0;i<titles.size();i++)drawSpan(c,titles.get(i),i,titleTop(),extraHeight,-2,left,right);
+    for(int i=0;i<soundEffects.size();i++)drawSpan(c,soundEffects.get(i),i,effectTop(),extraHeight,-3,left,right);
+   }
+   p.setColor(MARKER);p.setStrokeWidth(dp(1));
+   for(long m:markers){
+    float mx=x(m);if(mx<left-10||mx>right+10)continue;
+    c.drawLine(mx,dp(15),mx,getHeight(),p);
+    flag.reset();flag.moveTo(mx,dp(8));flag.lineTo(mx+dp(5),dp(13));flag.lineTo(mx,dp(18));flag.lineTo(mx-dp(5),dp(13));flag.close();c.drawPath(flag,p);
+   }
+   if(dragRow>=0&&dragRow<musicRows.size()&&dragging>=0&&destination>=0&&destination<musicRows.get(dragRow).size()){
+    Span slot=musicRows.get(dragRow).get(destination);float to=x(destination>dragging?slot.toMs():slot.fromMs());
+    int top=audioTop()+dragRow*audioHeight,end=top+audioHeight;
+    p.setColor(MARKER);p.setStrokeWidth(dp(3));c.drawLine(to,top+dp(4),to,end-dp(4),p);
+    p.setColor(SELECT);p.setStrokeWidth(dp(1));c.drawLine(ghostX,top+dp(8),ghostX,end-dp(8),p);
+   }
+   if(length>0){
+    float at=x(head);p.setColor(PLAY);p.setStrokeWidth(dp(2));c.drawLine(at,dp(2),at,getHeight(),p);
+    flag.reset();flag.moveTo(at-dp(5),0);flag.lineTo(at+dp(5),0);flag.lineTo(at,dp(8));flag.close();c.drawPath(flag,p);
+   }
+  }
+  private void drawTicks(Canvas c,float left,float right){
+   long step=STEPS[STEPS.length-1];
+   for(long tick:STEPS)if(tick*runWidth()/length>=dp(58)){step=tick;break;}
+   long first=time(left-gutter)/step*step;
+   float size=dp(11);p.setTextSize(size);p.setTypeface(Typeface.MONOSPACE);
+   for(long t=first;t<=length&&x(t)<right+dp(15);t+=step){
+    float x=x(t);if(x<left-dp(60))continue;
+    p.setColor(GRID);c.drawLine(x,rulerHeight-dp(10),x,rulerHeight,p);
+    p.setColor(MontageUi.SUB);c.drawText(tickLabel(t,step<1000),x+dp(3),rulerHeight-dp(11),p);
+   }
+  }
+  private String tickLabel(long ms,boolean fractional){
+   long m=ms/60000,s=ms/1000%60;
+   String base=(m<10?"0":"")+m+":"+(s<10?"0":"")+s;
+   if(!fractional)return base;
+   long fraction=ms%1000;
+   return base+","+(fraction<100?"0":"")+(fraction/10);
+  }
+  private void empty(Canvas c,float left,int top,int height,String label){
+   p.setTypeface(Typeface.DEFAULT);p.setColor(MontageUi.SUB);p.setTextSize(dp(11));
+   c.save();c.clipRect(left,top,left+scroll.getWidth(),top+height);
+   c.drawText(label,left+dp(9),top+height*.59f,p);c.restore();
+  }
+  private void drawSpan(Canvas c,Span s,int index,int top,int height,int row,float left,float right){
+   boolean sound=row>=0,active=sound&&row==track&&index==chosen;
+   if(s.fromMs()>=s.toMs())return;
+   float a=x(s.fromMs()),b=x(s.toMs());
+   if(b<left||a>right||b<=a)return;
+   float cap=dp(4),mid=(top+height*.45f);
+   rect.set(a+Math.min(dp(1),(b-a)*.15f),top+cap,b-Math.min(dp(1),(b-a)*.15f),top+height-cap);
+   p.setStyle(Paint.Style.FILL);p.setColor(sound?AUDIO:row==-2?0xff53396c:row==-3?0xff69472f:VIDEO);c.drawRoundRect(rect,dp(5),dp(5),p);
+   p.setColor(sound?(active?SELECT:AUDIO_EDGE):row==-2?0xffae79d5:row==-3?MARKER:VIDEO_EDGE);
+   p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(active?2:1));c.drawRoundRect(rect,dp(5),dp(5),p);p.setStyle(Paint.Style.FILL);
+   if(b-a<dp(14))return;
+   c.save();c.clipRect(Math.max(a+dp(3),left),top+cap,Math.min(b-dp(3),right),top+height-cap);
+   p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextSize(dp(11));p.setColor(MontageUi.INK);
+   String label=s.label().isBlank()?(sound?"Аудио ":row==-2?"Титр ":row==-3?"Эффект ":"Клип ")+(index+1):s.label();
+   c.drawText(label,a+dp(5),top+(sound?dp(18):dp(25)),p);
+   Wave wave=sound?waves[row]:null;
+   if(wave!=null){
+    float center=mid+dp(9);int spacing=dp(4);
+    long sourceLength=Math.max(1,s.sourceToMs()-s.sourceFromMs());
+    long duration=Math.max(1,s.toMs()-s.fromMs());
+    float bar=a+dp(5);
+    if(bar<left)bar+=Math.max(0,Math.floor((left-bar)/spacing))*spacing;
+    p.setColor(0xc9a3f7de);p.setStrokeWidth(dp(1));
+    for(;bar<Math.min(b-dp(4),right+spacing);bar+=spacing){
+     long local=Math.max(0,time(bar)-s.fromMs()),localNext=Math.max(local+1,time(bar+spacing)-s.fromMs());
+     long f=s.sourceFromMs()+Math.min(duration,local)*sourceLength/duration;
+     long t=s.sourceFromMs()+Math.min(duration,localNext)*sourceLength/duration;
+     float amplitude=peak(wave,f,Math.max(f+1,t));float h=dp(1)+amplitude*dp(13);
+     c.drawLine(bar,center-h,bar,center+h,p);
+    }
+   }
+   c.restore();
+  }
+  private int hitTrack(float y){
+   if(y<audioTop()||y>=titleTop())return -1;
+   return (int)(y-audioTop())/audioHeight;
+  }
+  private int hit(List<Span> spans,float x){
+   long at=time(x);
+   for(int n=0;n<spans.size();n++){Span s=spans.get(n);if(at>=s.fromMs()&&at<s.toMs())return n;}
+   return -1;
+  }
+  private void seekTouch(float x,boolean commit){
+   position(time(x));
+   long now=android.os.SystemClock.uptimeMillis();
+   if(commit||now-lastSeek>=32){lastSeek=now;actions.seek(head);}
+  }
+  private void updateDrag(float contentX){
+   ghostX=contentX;
+   int target=0;List<Span> audio=musicRows.get(dragRow);
+   for(int i=0;i<audio.size();i++){
+    if(i==dragging)continue;
+    Span s=audio.get(i);if(x(s.fromMs()+(s.toMs()-s.fromMs())/2)<contentX)target++;
+   }
+   destination=Math.max(0,Math.min(audio.size()-1,target));invalidate();
+  }
+  void stopDrag(){
+   if((ruler||dragging>=0)&&getParent()!=null)getParent().requestDisallowInterceptTouchEvent(false);
+   pressed=false;ruler=false;pressTrack=-1;pending=-1;dragRow=-1;dragging=-1;destination=-1;moved=false;
+   removeCallbacks(hold);removeCallbacks(edge);
+  }
+  @Override public boolean onTouchEvent(MotionEvent event){
+   float px=event.getX(),py=event.getY();
+   switch(event.getActionMasked()){
+    case MotionEvent.ACTION_DOWN->{
+     if(length<=0)return false;pressed=true;moved=false;ruler=py<rulerHeight;pressedX=px;pressedY=py;
+     pressTrack=hitTrack(py);pending=pressTrack<0?-1:hit(musicRows.get(pressTrack),px);
+     if(ruler){if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);seekTouch(px,false);}
+     else if(pending>=0&&editable)postDelayed(hold,ViewConfiguration.getLongPressTimeout());
+     return true;
+    }
+    case MotionEvent.ACTION_POINTER_DOWN->{stopDrag();return true;}
+    case MotionEvent.ACTION_MOVE->{
+     if(!pressed)return true;
+     if(ruler){seekTouch(px,false);return true;}
+     if(dragging>=0){
+      viewportFingerX=px-scroll.getScrollX();updateDrag(px);
+      removeCallbacks(edge);postDelayed(edge,20);return true;
+     }
+     if(Math.abs(px-pressedX)>slop||Math.abs(py-pressedY)>slop){moved=true;removeCallbacks(hold);}
+     return true;
+    }
+    case MotionEvent.ACTION_UP->{
+     if(!pressed){stopDrag();return true;}
+     int from=dragging,to=destination,which=pending,row=pressTrack,movingRow=dragRow;
+     boolean wasRuler=ruler,wasMoved=moved;
+     stopDrag();invalidate();
+     if(from>=0){if(editable&&to>=0&&from!=to)actions.move(movingRow,from,to);return true;}
+     if(wasRuler){seekTouch(px,true);return true;}
+     if(!wasMoved){
+      if(row>=0)select(row,which);
+      seekTouch(px,true);performClick();
+      if(extras&&py>=titleTop()){
+       if(py<effectTop())actions.openTitles(hit(titles,px));
+       else actions.openEffects(hit(soundEffects,px));
+      }
+     }
+     return true;
+    }
+    case MotionEvent.ACTION_CANCEL->{stopDrag();invalidate();return true;}
+   }
+   return true;
+  }
+  @Override public boolean performClick(){return super.performClick();}
+  @Override protected void onDetachedFromWindow(){stopDrag();super.onDetachedFromWindow();}
+ }
+}

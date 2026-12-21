@@ -370,6 +370,11 @@ final class Film {
   return exportTimeline(sequence,music,aspect,quality,crop,dipToBlack,musicGain,musicDelay,mixOriginal,originalGain,titles,bitrateLevel,fpsChoice,fast,studioAudio,brand,StudioVisualizer.Settings.DEFAULT);
  }
  boolean exportTimeline(List<Clip> sequence,Uri music,int aspect,int quality,boolean crop,boolean dipToBlack,int musicGain,long musicDelay,boolean mixOriginal,int originalGain,List<TitleTrackPolicy.Cue> titles,int bitrateLevel,int fpsChoice,boolean fast,StudioAudio.Settings studioAudio,BrandKit.Settings brand,StudioVisualizer.Settings visualizer){
+  return exportTimeline(sequence,music,aspect,quality,crop,dipToBlack,musicGain,musicDelay,mixOriginal,originalGain,titles,bitrateLevel,fpsChoice,fast,studioAudio,brand,visualizer,List.of(),List.of());
+ }
+ boolean exportTimeline(List<Clip> sequence,Uri music,int aspect,int quality,boolean crop,boolean dipToBlack,int musicGain,long musicDelay,boolean mixOriginal,int originalGain,List<TitleTrackPolicy.Cue> titles,int bitrateLevel,int fpsChoice,boolean fast,StudioAudio.Settings studioAudio,BrandKit.Settings brand,StudioVisualizer.Settings visualizer,List<AudioCutTrack.Span> musicCuts,List<ExtraAudioTracks.Track> additionalAudio){
+  List<AudioCutTrack.Span> cuts=List.copyOf(musicCuts);
+  List<ExtraAudioTracks.Track> tracks=ExtraAudioTracks.validate(additionalAudio);
   if(busy){ui.msg("Дождись завершения текущего задания или нажми «Стоп».");return false;}
   if(!ui.powerReady())return false;
   if(sequence==null||sequence.isEmpty()||sequence.size()>TimelinePolicy.MAX_CLIPS){
@@ -407,7 +412,8 @@ final class Film {
     }
     TimelinePolicy.Plan basePlan=TimelinePolicy.plan(edits,aspect,quality,hasMusic,musicUs);
     StudioAudio.EffectInput effect=StudioAudio.inspect(ui,studioAudio.effect(),basePlan.durationMs());
-    TimelinePolicy.Plan plan=effect==null?basePlan:new TimelinePolicy.Plan(basePlan.durationMs(),basePlan.width(),basePlan.height(),
+    List<ExtraAudioTracks.Input> extra=ExtraAudioTracks.inspect(ui.getApplicationContext(),tracks,basePlan.durationMs());
+    TimelinePolicy.Plan plan=effect==null&&extra.isEmpty()?basePlan:new TimelinePolicy.Plan(basePlan.durationMs(),basePlan.width(),basePlan.height(),
      true,true,basePlan.loopMusic(),basePlan.musicEndMs());
     int videoBps=ExportTuning.videoBps(quality,bitrateLevel);
     int targetFps=ExportTuning.targetFps(fpsChoice);
@@ -420,7 +426,7 @@ final class Film {
      Clip c=clips.get(0);Meta m=metas.get(0);
      if(!FastTrimPolicy.plain(aspect==MontagePolicy.FIT_SOURCE,plan.width()==m.w&&plan.height()==m.h,
       c.rate(),c.turn(),c.color(),c.mute(),c.gain(),originalGain,
-      hasMusic||effect!=null||brand.enabled()||visualizer.rendering()||!captions.isEmpty()||!c.reframes().isEmpty(),videoBps!=0||targetFps!=0))
+      hasMusic||!tracks.isEmpty()||effect!=null||brand.enabled()||visualizer.rendering()||!captions.isEmpty()||!c.reframes().isEmpty(),videoBps!=0||targetFps!=0))
       throw new IOException("Без перекодирования можно только обрезать один MP4 без смены формата, качества, звука, титров и эффектов. Иначе выбери обычный экспорт.");
      try{fastCut=FastTrim.inspect(ui,c.uri(),m,c.startMs(),c.endMs());}
      catch(IOException|IllegalArgumentException ex){throw ex;}
@@ -436,18 +442,20 @@ final class Film {
      if(present)peak=Math.max(peak,clips.get(i).gain());
     }
     boolean fillOriginalGaps=someOriginal&&!allOriginal;
-    StudioAudioPolicy.Mix mix=StudioAudioPolicy.mix(hasMusic,mixOriginal,peak,originalGain,musicGain,
-     effect==null?0:effect.cue().gain());
-    if(hasMusic&&(delay>0||studioAudio.fades()))TimelineDragPolicy.musicPieces(plan.durationMs(),delay,musicUs);
+    ExtraAudioTracks.Levels levels=ExtraAudioTracks.levels(StudioAudioPolicy.mix(hasMusic,mixOriginal,peak,originalGain,musicGain,
+     effect==null?0:effect.cue().gain()),peak,extra);
+    StudioAudioPolicy.Mix mix=levels.base();
+    if(hasMusic&&!cuts.isEmpty())AudioCutTrack.validate(cuts,sourceMusicUs/1000);
+    else if(hasMusic&&(delay>0||studioAudio.fades()))TimelineDragPolicy.musicPieces(plan.durationMs(),delay,musicUs);
     Effects visuals=validatedCut==null?BrandOverlay.append(ui.getApplicationContext(),
      StudioVisualizer.withEffects(ReframeEffect.withTitles(clips,captions),visualizer,plan.durationMs()),brand,plan.durationMs()):null;
     ui.runOnUiThread(()->{
      if(canceled||requested!=ui.generation||!uiAlive()){finish("Монтаж остановлен");return;}
      if(!ui.powerReady()){finish("Экспорт отложен: проверь заряд и температуру телефона.");return;}
-     TimelineExport job=new TimelineExport(plan,clips.size(),hasMusic,effect!=null,dipToBlack&&clips.size()>1,videoBps,targetFps,validatedCut);
+     TimelineExport job=new TimelineExport(plan,clips.size(),hasMusic,effect!=null||!extra.isEmpty(),dipToBlack&&clips.size()>1,videoBps,targetFps,validatedCut);
      if(validatedCut!=null)startFastTrim(clips.get(0),metas.get(0),job);
      else startTimeline(clips,metas,music,aspect!=MontagePolicy.FIT_SOURCE&&crop,mix.soundtrack(),fillOriginalGaps,delay,sourceMusicUs,
-      studioAudio,effect,mix.effectGain(),visuals,job);
+      studioAudio,effect,mix.effectGain(),visuals,job,cuts,extra,levels.gains());
     });
    }catch(IOException|IllegalArgumentException e){
     ui.runOnUiThread(()->finish(canceled?"Монтаж остановлен":e.getMessage()));
@@ -487,7 +495,7 @@ final class Film {
  }
  private void startTimeline(List<Clip> clips,List<Meta> metas,Uri music,boolean crop,TimelineMixPolicy.Plan mix,boolean fillOriginalGaps,
                             long delay,long musicUs,StudioAudio.Settings studioAudio,
-                            StudioAudio.EffectInput effect,int effectGain,Effects titleEffects,TimelineExport project){
+                            StudioAudio.EffectInput effect,int effectGain,Effects titleEffects,TimelineExport project,List<AudioCutTrack.Span> musicCuts,List<ExtraAudioTracks.Input> extra,List<Integer> extraGains){
   TimelinePolicy.Plan plan=project.plan();
   file=new File(ui.getCacheDir(),"eye-montage-"+UUID.randomUUID()+".mp4");
   final File job=file;
@@ -520,7 +528,9 @@ final class Film {
    }
    ArrayList<EditedMediaItemSequence> sequences=new ArrayList<>();
    sequences.add(new EditedMediaItemSequence.Builder(items).build());
-   if(music!=null&&(delay>0||studioAudio.fades())){
+   if(music!=null&&!musicCuts.isEmpty()){
+    sequences.add(AudioCutComposition.music(music,musicUs,plan.durationMs(),delay,mix.musicGain(),studioAudio,musicCuts,null,null));
+   }else if(music!=null&&(delay>0||studioAudio.fades())){
     sequences.add(StudioAudio.music(music,musicUs,plan.durationMs(),delay,mix.musicGain(),studioAudio,null));
    }else if(project.replacement()){
     MediaItem.Builder source=new MediaItem.Builder().setUri(music);
@@ -530,10 +540,11 @@ final class Film {
     sequences.add(new EditedMediaItemSequence.Builder(soundtrack).setIsLooping(plan.loopMusic()).build());
    }
    if(effect!=null)sequences.add(StudioAudio.effect(effect,effectGain,null));
+   ExtraAudioTracks.appendExport(sequences,extra,plan.durationMs(),extraGains);
    ArrayList<Effect> outputEffects=new ArrayList<>(titleEffects.videoEffects);
    if(project.targetFps()>0)outputEffects.add(FrameDropEffect.createDefaultFrameDropEffect(project.targetFps()));
    Composition composition=new Composition.Builder(sequences)
-    .setEffects(new Effects(titleEffects.audioProcessors,outputEffects)).setTransmuxAudio(false).setTransmuxVideo(false).experimentalSetForceAudioTrack(plan.fillAudioGaps()||fillOriginalGaps||delay>0).build();
+    .setEffects(new Effects(titleEffects.audioProcessors,outputEffects)).setTransmuxAudio(false).setTransmuxVideo(false).experimentalSetForceAudioTrack(plan.fillAudioGaps()||fillOriginalGaps||delay>0||!musicCuts.isEmpty()).build();
    Transformer.Builder builder=new Transformer.Builder(ui).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC);
    if(project.videoBps()>0)builder.setEncoderFactory(new DefaultEncoderFactory.Builder(ui)
     .setRequestedVideoEncoderSettings(new VideoEncoderSettings.Builder().setBitrate(project.videoBps()).build()).build());
