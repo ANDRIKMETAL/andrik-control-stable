@@ -11,7 +11,7 @@ import java.util.function.IntConsumer;
 
 final class MontageUi {
  static final int PAGE=0xff0c1521, CARD=0xff172637, INK=0xfff3f8fc, SUB=0xffa9bbcc, TEAL=0xff83e5dc, RED=0xff065854, EDGE=0xff32495c;
- enum Icon{BACK,UNDO,REDO,MEDIA,CLIP,SOUND,TEXT,EXPORT,MENU,SPLIT,VOLUME,MOTION,EFFECT,COPY,CROP,MASK,DELETE,UNLINK,KEY}
+ enum Icon{BACK,UNDO,REDO,MEDIA,CLIP,SOUND,TEXT,EXPORT,MENU,SPLIT,VOLUME,MOTION,EFFECT,COPY,CROP,MASK,DELETE,UNLINK,KEY,MUTE,ROTATE,REVERSE,COLOR,CAPTIONS}
  static int dp(Context c,int dp){return Home.px(c,dp);}
  static GradientDrawable bg(Context c,int color){
   GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(c,10));d.setStroke(dp(c,1),color==RED?0xff448e8d:EDGE);return d;
@@ -60,23 +60,36 @@ final class MontageUi {
  }
  /** A pinned navigation area; it reflows instead of hiding tabs offscreen. */
  static final class Dock extends FrameLayout {
-  private final Button[] buttons=new Button[5];
+  private final Button[] buttons=new Button[6];
   private final TabRow row;
   private View tools;
+  private Action[] current=new Action[0];
   record Action(String name,Icon icon,boolean enabled,Runnable run){}
   void contextual(Runnable close,Action... actions){
+   current=actions;
    if(tools==null){
     Context c=getContext();
-    LinearLayout group=new LinearLayout(c);group.setGravity(Gravity.CENTER_VERTICAL);
+    LinearLayout group=new LinearLayout(c);group.setGravity(Gravity.CENTER_VERTICAL);group.setBaselineAligned(false);
+    int height=dp(c,Math.max(62,48+Math.round(13*c.getResources().getConfiguration().fontScale)));
     group.setPadding(dp(c,5),dp(c,4),dp(c,5),dp(c,5));
     Button back=button(c,"",false,close);icon(back,Icon.BACK,true);
     back.setContentDescription("Закрыть инструменты клипа");back.setTooltipText("Назад к вкладкам");
     back.setMinimumWidth(0);back.setMinWidth(0);
-    group.addView(back,new LinearLayout.LayoutParams(dp(c,48),dp(c,58)));
+    group.addView(back,new LinearLayout.LayoutParams(dp(c,44),height));
     HorizontalScrollView scroll=new HorizontalScrollView(c);scroll.setFillViewport(false);
     scroll.setHorizontalScrollBarEnabled(true);
     group.addView(scroll,new LinearLayout.LayoutParams(0,-2,1));
-    LinearLayout list=new LinearLayout(c);scroll.addView(list,new HorizontalScrollView.LayoutParams(-2,-2));
+    LinearLayout list=new LinearLayout(c);list.setBaselineAligned(false);scroll.addView(list,new HorizontalScrollView.LayoutParams(-2,-2));
+    Button more=button(c,"Ещё",false,()->{});icon(more,Icon.MENU,true);
+    more.setPadding(0,0,0,0);more.setTextSize(11);more.setMinWidth(0);more.setMinimumWidth(0);
+    more.setContentDescription("Все инструменты клипа");
+    group.addView(more,new LinearLayout.LayoutParams(dp(c,46),height));
+    more.setOnClickListener(v->{
+     var menu=new PopupMenu(c,more);
+     for(Action a:current)menu.getMenu().add(fullName(a.name())).setEnabled(a.enabled())
+      .setOnMenuItemClickListener(item->{a.run().run();return true;});
+     menu.show();
+    });
     tools=group;addView(tools,new FrameLayout.LayoutParams(-1,-2));
    }
    HorizontalScrollView scroll=(HorizontalScrollView)((LinearLayout)tools).getChildAt(1);
@@ -86,35 +99,43 @@ final class MontageUi {
     list.removeAllViews();
     for(Action a:actions){
      Button b=button(getContext(),a.name(),false,a.run());
-     b.setTextSize(12);b.setMaxLines(2);b.setPadding(dp(getContext(),3),dp(getContext(),5),dp(getContext(),3),dp(getContext(),5));
-     icon(b,a.icon(),true);b.setContentDescription(a.name());
-     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(getContext(),92),dp(getContext(),62));lp.setMarginStart(dp(getContext(),4));list.addView(b,lp);
+     b.setTextSize(12);b.setSingleLine(true);b.setEllipsize(android.text.TextUtils.TruncateAt.END);b.setPadding(dp(getContext(),3),dp(getContext(),5),dp(getContext(),3),dp(getContext(),5));
+     icon(b,a.icon(),true);b.setContentDescription(fullName(a.name()));
+     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(getContext(),77),dp(getContext(),Math.max(62,48+Math.round(13*getResources().getConfiguration().fontScale))));lp.setMarginStart(dp(getContext(),4));list.addView(b,lp);
     }
    }
    for(int i=0;i<actions.length;i++){
-    Action a=actions[i];View b=list.getChildAt(i);
+    Action a=actions[i];Button b=(Button)list.getChildAt(i);
+    if(!a.name().contentEquals(b.getText())){b.setText(a.name());b.setContentDescription(fullName(a.name()));icon(b,a.icon(),true);}
     b.setEnabled(a.enabled());b.setAlpha(a.enabled()?1f:.47f);b.setOnClickListener(v->a.run().run());
    }
    row.setVisibility(GONE);tools.setVisibility(VISIBLE);
    scroll.post(()->{if(tools.getVisibility()==VISIBLE)scroll.scrollTo(x,0);});
   }
+  private static String fullName(String name){return switch(name){
+   case "Копия"->"Создать копию";
+   case "Отвязать"->"Отвязать звук";
+   case "Выкл. звук"->"Выключить звук клипа";
+   case "Вкл. звук"->"Включить звук клипа";
+   default->name;
+  };}
   void normal(){row.setVisibility(VISIBLE);if(tools!=null)tools.setVisibility(GONE);}
-  Dock(Context c,IntConsumer select){
+  Dock(Context c,IntConsumer select,Runnable captions){
    super(c);setBackgroundColor(PAGE);
    row=new TabRow(c);addView(row,new FrameLayout.LayoutParams(-1,-2));
-   String[] names={"Медиа","Клип","Звук","Текст","Экспорт"};
-   Icon[] signs={Icon.MEDIA,Icon.CLIP,Icon.SOUND,Icon.TEXT,Icon.EXPORT};
+   String[] names={"Медиа","Клип","Звук","Текст","Экспорт","Субтитры"};
+   Icon[] signs={Icon.MEDIA,Icon.CLIP,Icon.SOUND,Icon.TEXT,Icon.EXPORT,Icon.CAPTIONS};
    for(int i=0;i<names.length;i++){
-    final int t=i;Button b=button(c,names[i],false,()->select.accept(t));buttons[i]=b;
+    final int t=i;Button b=button(c,names[i],false,t==5?captions:()->select.accept(t));buttons[i]=b;
     styleTab(b,false);icon(b,signs[i],true);
     row.addView(b,new LinearLayout.LayoutParams(-1,-2));
    }
   }
   private static void styleTab(Button b,boolean selected){
    style(b,selected);
-   b.setTextSize(13);b.setSingleLine(true);b.setEllipsize(android.text.TextUtils.TruncateAt.END);
+   b.setTextSize(12);b.setSingleLine(true);b.setEllipsize(android.text.TextUtils.TruncateAt.END);
    b.setMinimumWidth(0);b.setMinWidth(0);
-   b.setPadding(dp(b.getContext(),4),dp(b.getContext(),5),dp(b.getContext(),4),dp(b.getContext(),5));
+   b.setPadding(dp(b.getContext(),2),dp(b.getContext(),5),dp(b.getContext(),2),dp(b.getContext(),5));
   }
   void mark(int index){
    for(int n=0;n<buttons.length;n++){
@@ -122,7 +143,7 @@ final class MontageUi {
    }
   }
  }
- /** Keep all five actual Buttons as direct children for stable focus and accessibility order. */
+ /** Keep actual Buttons as direct children for stable focus and accessibility order. */
  private static final class TabRow extends LinearLayout {
   private final int gap;
   private boolean wrapped;
@@ -141,7 +162,8 @@ final class MontageUi {
   @Override protected void onMeasure(int widthSpec,int heightSpec){
    int width=MeasureSpec.getMode(widthSpec)==MeasureSpec.UNSPECIFIED?getResources().getDisplayMetrics().widthPixels:MeasureSpec.getSize(widthSpec);
    int inner=Math.max(0,width-getPaddingLeft()-getPaddingRight());
-   int smallest=(inner-gap*4)/5;wrapped=smallest<dp(getContext(),48);
+   int countAll=getChildCount();
+   int smallest=(inner-gap*(countAll-1))/countAll;wrapped=smallest<dp(getContext(),48);
    for(int i=0;i<getChildCount()&&!wrapped;i++){
     Button tab=(Button)getChildAt(i);
     float required=android.text.Layout.getDesiredWidth(tab.getText(),tab.getPaint())+tab.getPaddingLeft()+tab.getPaddingRight();
@@ -149,7 +171,7 @@ final class MontageUi {
    }
    topHeight=bottomHeight=0;
    for(int i=0;i<getChildCount();i++){
-    boolean second=wrapped&&i>=3;int count=wrapped?(second?2:3):5,slot=second?i-3:i;
+    boolean second=wrapped&&i>=3;int count=wrapped?(second?getChildCount()-3:3):getChildCount(),slot=second?i-3:i;
     View tab=getChildAt(i);
     tab.measure(MeasureSpec.makeMeasureSpec(slotWidth(inner,count,slot),MeasureSpec.EXACTLY),
      MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
@@ -167,7 +189,7 @@ final class MontageUi {
    int inner=Math.max(0,r-l-getPaddingLeft()-getPaddingRight());
    boolean rtl=getLayoutDirection()==View.LAYOUT_DIRECTION_RTL;
    for(int i=0;i<getChildCount();i++){
-    boolean second=wrapped&&i>=3;int count=wrapped?(second?2:3):5,slot=second?i-3:i;
+    boolean second=wrapped&&i>=3;int count=wrapped?(second?getChildCount()-3:3):getChildCount(),slot=second?i-3:i;
     View tab=getChildAt(i);int tabWidth=tab.getMeasuredWidth();
     int x=left(inner,count,slot);
     if(rtl)x=inner-x-tabWidth;
@@ -183,6 +205,11 @@ final class MontageUi {
   @Override public void draw(Canvas c){Rect r=getBounds();c.save();c.translate(r.left,r.top);c.scale(r.width()/24f,r.height()/24f);
    switch(kind){
     case SPLIT->{path(c,10,5,6,5,6,19,10,19);path(c,14,5,18,5,18,19,14,19);path(c,12,8,12,16);}
+    case CAPTIONS->{c.drawRect(3,5,21,19,p);path(c,6,11,11,11);path(c,14,11,18,11);path(c,6,15,9,15);path(c,12,15,18,15);}
+    case COLOR->{c.drawCircle(9,10,5,p);c.drawCircle(15,10,5,p);c.drawCircle(12,15,5,p);}
+    case ROTATE->{c.drawArc(4,4,20,20,-90,270,false,p);path(c,4,5,4,12,10,12);}
+    case REVERSE->{path(c,19,6,9,12,19,18,19,6);path(c,5,6,5,18);}
+    case MUTE->{path(c,3,9,7,9,12,5,12,19,7,15,3,15,3,9);path(c,16,9,21,15);path(c,21,9,16,15);}
     case VOLUME->{path(c,4,9,8,9,13,5,13,19,8,15,4,15,4,9);c.drawArc(11,7,21,17,-62,124,false,p);}
     case MOTION->{c.drawRect(3,5,21,19,p);path(c,10,9,15,12,10,15,10,9);}
     case EFFECT->{path(c,12,3,14,9,21,9,16,13,18,20,12,16,6,20,8,13,3,9,10,9,12,3);}

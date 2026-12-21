@@ -53,6 +53,16 @@ final class ShortsFraming {
   View a=views.get(lo),b=views.get(hi);
   return new View(a.center+f*(b.center-a.center),a.width+f*(b.width-a.width));
  }
+ static boolean canPan(int width,int height){return height>0&&width/(double)height>ASPECT;}
+ /** Complete round trips around every twelve seconds, with a soft turn at both edges. */
+ static View panorama(double sourceAspect,long durationMs,double elapsedMs){
+  if(sourceAspect<=ASPECT)return new View(.5,1);
+  double width=ASPECT/sourceAspect;
+  long cycles=Math.max(1,Math.round(durationMs/12_000.0));
+  double lap=cycles*Math.max(0,Math.min(1,elapsedMs/Math.max(1,durationMs)));
+  double phase=(1-Math.cos(2*Math.PI*lap))/2;
+  return new View(width/2+(1-width)*phase,width);
+ }
  static Transform transform(double sourceAspect,View w){
   double sx=Math.min(1/w.width,sourceAspect/ASPECT);
   double sy=Math.min(1,sx*ASPECT/sourceAspect);

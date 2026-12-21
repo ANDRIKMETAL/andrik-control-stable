@@ -12,9 +12,9 @@ final class MontageTimelinePanel extends LinearLayout {
  final HorizontalScrollView scroll;
  final LinearLayout strip;
  private final LinearLayout empty,editor;
- private final Button emptyAdd,emptyImport,joins;
+ private final Button emptyAdd,emptyImport,joins,clipTools;
  private final SpectrumMeter meter;
- MontageTimelinePanel(Home home,Runnable addVideo,Runnable importMp4,Runnable editJoins){
+ MontageTimelinePanel(Home home,Runnable addVideo,Runnable importMp4,Runnable editJoins,Runnable openClipTools){
   super(home);setOrientation(VERTICAL);
   var info=new LinearLayout(home);info.setGravity(Gravity.CENTER_VERTICAL);addView(info,new LayoutParams(-1,-2));
   var words=MontageUi.column(home);info.addView(words,new LayoutParams(0,-2,1));
@@ -28,6 +28,7 @@ final class MontageTimelinePanel extends LinearLayout {
   emptyAdd=MontageUi.add(empty,"Добавить видео",true,addVideo);
   emptyImport=MontageUi.add(empty,"Импорт MP4 · Диск и файлы",false,importMp4);
   editor=MontageUi.column(home);addView(editor);
+  clipTools=MontageUi.add(editor,"Инструменты клипа",false,openClipTools);
   joins=MontageUi.add(editor,"Настроить переходы",false,editJoins);
   scroll=new HorizontalScrollView(home);scroll.setHorizontalScrollBarEnabled(true);
   strip=new LinearLayout(home);scroll.addView(strip);
@@ -59,6 +60,7 @@ final class MontageTimelinePanel extends LinearLayout {
   boolean present=count>0;
   summary.setVisibility(present?VISIBLE:GONE);editor.setVisibility(present?VISIBLE:GONE);
   empty.setVisibility(present?GONE:VISIBLE);emptyAdd.setEnabled(!busy);emptyImport.setEnabled(!busy);
+  clipTools.setEnabled(!busy);
   joins.setVisibility(count>1?VISIBLE:GONE);joins.setEnabled(!busy);
  }
 }

@@ -195,7 +195,7 @@ public class Montage137TimelineTest {
    layout(root,w,h);shadowOf(Looper.getMainLooper()).idle();layout(root,w,h);
    var canvas=findScroll(findLane(m)).getChildAt(0);
    tap(canvas,canvas.getWidth()/2f,Home.px(home,45));layout(root,w,h);
-   assertNotNull(findTextButton(m.dock(),"Создать копию"));
+   assertNotNull(findTextButton(m.dock(),"Копия"));
    assertEquals(View.GONE,m.dock().getChildAt(0).getVisibility());
    var key=m.top().key;assertTrue(key.isEnabled());assertEquals("◇+",key.getText().toString());
    assertTrue(key.performClick());
@@ -209,6 +209,48 @@ public class Montage137TimelineTest {
    assertEquals(keys,ReframePolicy.decode(m.save().getBundle("clip.0").getString("reframe"),9000));
    assertTrue(findButton(m.dock(),"Закрыть инструменты клипа").performClick());
    assertEquals(View.VISIBLE,m.dock().getChildAt(0).getVisibility());
+  }
+ }
+ @SuppressWarnings("unchecked")
+ @Test public void clipTabOpensPinnedMuteAndCopyWithoutASwipe() throws Exception {
+  try(var controller=Robolectric.buildActivity(Home.class).setup()){
+   var home=controller.get();home.showPanel("montage");
+   var m=home.montage;
+   var draft=new android.os.Bundle();draft.putInt("count",1);draft.putInt("selected",0);
+   var row=new android.os.Bundle();String uri="content://fixture/dock-audio";
+   row.putString("uri",uri);row.putLong("duration",5000);row.putString("from","0");row.putString("to","5");
+   row.putInt("width",1920);row.putInt("height",1080);row.putBoolean("audio",true);
+   draft.putBundle("clip.0",row);m.restore(draft);
+   var grants=MontageProject.class.getDeclaredField("sessionReadable");grants.setAccessible(true);
+   ((java.util.Set<String>)grants.get(m)).add(uri);
+   var root=home.findViewById(android.R.id.content);
+   int w=Home.px(home,393),h=Home.px(home,780);
+   layout(root,w,h);
+   var captions=findTextButton(m.dock(),"Субтитры");assertTrue(captions.isShown());
+   assertTrue(captions.performClick());
+   var subtitleDialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+   assertNotNull(subtitleDialog);
+   assertEquals("Распознать",subtitleDialog.getButton(-1).getText());subtitleDialog.dismiss();
+   assertTrue(findTextButton(m.dock(),"Клип").performClick());
+   layout(root,w,h);
+   var mute=findTextButton(m.dock(),"Выкл. звук");var copy=findTextButton(m.dock(),"Копия");
+   assertTrue(mute.isEnabled());assertTrue(copy.isEnabled());
+   var unlink=findButton(m.dock(),"Отвязать звук");assertNotNull(unlink);
+   assertEquals(copy.getTop(),unlink.getTop());assertEquals(copy.getHeight(),unlink.getHeight());
+   assertEquals(1,copy.getMaxLines());assertEquals(1,unlink.getMaxLines());
+   assertNull(findTextButton(m,"Появление и уход"));
+   for(var button:List.of(mute,copy,findButton(m.dock(),"Все инструменты клипа"))){
+    var visible=new android.graphics.Rect();
+    assertTrue(button.getGlobalVisibleRect(visible));assertEquals(button.getWidth(),visible.width());
+   }
+   assertTrue(mute.performClick());assertTrue(m.save().getBundle("clip.0").getBoolean("mute"));
+   assertEquals("Вкл. звук",mute.getText());
+   assertTrue(copy.performClick());assertEquals(2,m.save().getInt("count"));
+   assertEquals(uri,m.save().getBundle("clip.1").getString("uri"));
+   assertTrue(m.top().undo.performClick());assertEquals(1,m.save().getInt("count"));
+   assertTrue(findButton(m.dock(),"Закрыть инструменты клипа").performClick());
+   assertTrue(findTextButton(m,"Инструменты клипа").performClick());
+   assertTrue(findTextButton(m.dock(),"Вкл. звук").isShown());
   }
  }
  private static void drag(View viewport,float from,float to,float y,float endY){

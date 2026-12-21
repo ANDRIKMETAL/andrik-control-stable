@@ -25,10 +25,37 @@ public final class ShortsFramingTest {
   check(near(moving.center(),(left.center()+right.center())/2));
   check(near(ShortsFraming.transform(LAND,new ShortsFraming.View(.5,1)).sy(),81.0/256));
   check(near(ShortsFraming.transform(9.0/21,new ShortsFraming.View(.5,1)).sy(),1));
+  panorama();
   var scene=SceneSelection.choose(90_000,60_000,List.of());
   check(scene.from()==0&&scene.to()==60_000);
   var opts=ShortCandidates.choose(170_000,60,List.of());
   check(!opts.isEmpty()&&opts.stream().allMatch(o->o.to()-o.from()==60_000));
-  System.out.println("Shorts 60s / portrait framing: OK");
+  System.out.println("Shorts 60s / portrait framing / panoramic sweep: OK");
+ }
+ static void panorama(){
+  double width=81.0/256;
+  check(ShortsFraming.canPan(1920,1080)&&!ShortsFraming.canPan(1080,1920));
+  for(long t:new long[]{-1,0,12000,24000,36000,36500}){
+   var pan=ShortsFraming.panorama(LAND,36_000,t);
+   check(near(pan.center(),width/2)&&near(pan.width(),width));
+  }
+  for(long t:new long[]{6000,18000,30000}){
+   var pan=ShortsFraming.panorama(LAND,36_000,t);
+   check(near(pan.center(),1-width/2)&&near(pan.width(),width));
+  }
+  for(long t:new long[]{3000,9000,15000,21000,27000,33000})
+   check(near(ShortsFraming.panorama(LAND,36_000,t).center(),.5));
+  for(int t=0;t<=36000;t+=13){
+   var view=ShortsFraming.panorama(LAND,36_000,t);
+   var m=ShortsFraming.transform(LAND,view);
+   var delta=ShortsFraming.panorama(LAND,36_000,t+1).center()-view.center();
+   check(view.center()-view.width()/2>=-1e-8&&view.center()+view.width()/2<=1+1e-8);
+   check(near(m.sy(),1)&&Math.abs(m.tx())<=m.sx()-1+1e-6&&Math.abs(delta)<.0002);
+  }
+  check(near(ShortsFraming.panorama(LAND,36_000,6001).center(),1-width/2));
+  check(near(ShortsFraming.panorama(LAND,1000,500).center(),1-width/2));
+  var vertical=ShortsFraming.panorama(9.0/21,36_000,3000);
+  var contain=ShortsFraming.transform(9.0/21,vertical);
+  check(near(vertical.center(),.5)&&near(vertical.width(),1)&&near(contain.sy(),1)&&near(contain.tx(),0));
  }
 }

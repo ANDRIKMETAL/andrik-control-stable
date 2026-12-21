@@ -16,11 +16,6 @@ final class MontageClipPanel extends LinearLayout {
   if(rhythmic)MontageUi.add(this,"Разделить по ближайшему удару",false,p::splitOnBeat);
   Spinner rate=p.choice(this,"Скорость клипа",ClipRatePolicy.labels());
   rate.setSelection(ClipRatePolicy.index(s.rate));p.watch(rate,i->p.changeRate(s,rate,i));
-  MontageUi.add(this,"Кадр и зум"+(s.reframes.isEmpty()?"":" · "+s.reframes.size()),false,()->p.showReframe(s));
-  MontageUi.add(this,"Видеоэффекты · "+MontageVideoFxPolicy.name(s.videoFx),false,()->p.showVideoEffects(s));
-  MontageUi.add(this,"Появление и уход"+(s.edgeMotion.active()?" · настроено":""),false,()->p.showClipMotion(s));
-  MontageUi.label(this,"Цветокоррекция",16,MontageUi.INK).setAccessibilityHeading(true);
-  MontageUi.add(this,"Клип: "+p.clipLook(s),false,()->p.gradeClip(s));
   MontageUi.add(this,"Цвет всех сцен",false,p::gradeScenes);
   LinearLayout extra=MontageUi.disclosure(this,"Дополнительно",false);
   Spinner turn=p.choice(extra,"Поворот",new String[]{"Без поворота","90° вправо","180°","90° влево"});

@@ -166,9 +166,20 @@ final class Film {
   LinearLayout l=new LinearLayout(ui);l.setOrientation(1);int pad=Home.px(ui,22);l.setPadding(pad,0,pad,0);
   CheckBox fit=new CheckBox(ui);fit.setText("Весь кадр с полями");
   EditText a=shorts?num(l,"Начало, с","0"):null,b=shorts?num(l,"Длительность, до 60 с",""+len):null;
-  Spinner alignment=shorts?choice(l,"Кадрирование",new String[]{"Авто · по лицам","По центру","Левая часть","Правая часть"}):null;
-  if(shorts){l.addView(fit);TextView help=new TextView(ui);
-   help.setText("Авто: ищет лица на телефоне. Когда они не видны или далеко друг от друга, сохраняет широкий план с полями. Маски и рисованные лица могут не распознаться.");l.addView(help);}
+  Spinner alignment=shorts?choice(l,"Кадрирование",new String[]{"Авто · по лицам","По центру","Левая часть","Правая часть","Панорама ↔"}):null;
+  if(shorts){l.addView(fit);TextView help=new TextView(ui);l.addView(help);
+   final String autoHelp="Авто: ищет лица на телефоне. Когда они не видны или далеко друг от друга, сохраняет широкий план с полями. Маски и рисованные лица могут не распознаться.";
+   help.setText(autoHelp);
+   alignment.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+    @Override public void onItemSelected(AdapterView<?> parent,android.view.View v,int pos,long id){
+     fit.setVisibility(pos==4?android.view.View.GONE:android.view.View.VISIBLE);
+     help.setText(pos==4
+      ?(ShortsFraming.canPan(m.w,m.h)?"Окно 9:16 плавно скользит от левого края к правому и назад. Движение повторяется, если фрагмент длинный.":"У исходника нет запаса по ширине: сохранится весь кадр без движения.")
+      :pos==0?autoHelp:"Фиксированная область кадра без движения.");
+    }
+    @Override public void onNothingSelected(AdapterView<?> parent){}
+   });
+  }
   Spinner color=choice(l,"Цвет",new String[]{"Без изменений","Слегка светлее","Слегка контрастнее"});
   CheckBox blur=new CheckBox(ui);blur.setText("Размыть левый верхний угол (фиксированная зона)");l.addView(blur);
   ScrollView form=new ScrollView(ui);form.addView(l);
@@ -185,6 +196,8 @@ final class Film {
      long end=shorts?Math.min(m.ms,(start+sec)*1000):m.ms;
      if(shorts&&position==0&&!fit.isChecked()){
       renderAutoShort(uri,m,start*1000,end,color.getSelectedItemPosition(),blur.isChecked(),null);
+     }else if(shorts&&position==4){
+      renderPanShort(uri,m,start*1000,end,color.getSelectedItemPosition(),blur.isChecked());
      }else{
       render(uri,m,start*1000,end,shorts,fit.isChecked(),
        position==2?0:position==3?2:1,color.getSelectedItemPosition(),blur.isChecked());
@@ -285,6 +298,10 @@ final class Film {
  void render(Uri uri,Meta orig,long start,long end,boolean shorts,boolean fit,int align,int color,boolean blur,java.util.function.Consumer<Uri> completion){
   render(uri,orig,start,end,shorts,fit,align,color,blur,completion,null);
  }
+ void renderPanShort(Uri uri,Meta orig,long start,long end,int color,boolean blur){
+  if(!ui.powerReady())return;
+  render(uri,orig,start,end,true,false,1,color,blur,null,null,new ShortsPanFrame(end-start));
+ }
  void renderAutoShort(Uri uri,Meta orig,long start,long end,int color,boolean blur,java.util.function.Consumer<Uri> completion){
   if(busy||!ui.powerReady())return;
   if(orig.w/(double)orig.h<=ShortsFraming.ASPECT){render(uri,orig,start,end,true,true,1,color,blur,completion);return;}
@@ -320,7 +337,7 @@ final class Film {
  private void render(Uri uri,Meta orig,long start,long end,boolean shorts,boolean fit,int align,int color,boolean blur,java.util.function.Consumer<Uri> completion,MontagePolicy.Plan montage){
   render(uri,orig,start,end,shorts,fit,align,color,blur,completion,montage,null);
  }
- private void render(Uri uri,Meta orig,long start,long end,boolean shorts,boolean fit,int align,int color,boolean blur,java.util.function.Consumer<Uri> completion,MontagePolicy.Plan montage,ShortsAutoFrame framing){
+ private void render(Uri uri,Meta orig,long start,long end,boolean shorts,boolean fit,int align,int color,boolean blur,java.util.function.Consumer<Uri> completion,MontagePolicy.Plan montage,Effect framing){
   if(busy)return;
   if(tooHot()){if(ui.exportProgress!=null)ui.exportProgress.clear();test=false;ui.msg("Телефон перегрет. Дай ему остыть перед экспортом.");return;}
   if(ui.getCacheDir().getUsableSpace()<400000000L){if(ui.exportProgress!=null)ui.exportProgress.clear();test=false;ui.msg("Освободи хотя бы 400 МБ.");return;}

@@ -28,13 +28,18 @@ public final class StudioPhotoProvider extends ContentProvider {
   if(!NAME.matcher(name).matches())throw new IllegalArgumentException("Invalid imported clip");
   return new Uri.Builder().scheme("content").authority(authority(context)).appendPath("import").appendPath(name).build();
  }
+ static File reverseRoot(Context context){return new File(context.getFilesDir(),"montage-reverse");}
+ static Uri reverseUri(Context context,String name){
+  if(!NAME.matcher(name).matches())throw new IllegalArgumentException("Invalid reversed clip");
+  return new Uri.Builder().scheme("content").authority(authority(context)).appendPath("reverse").appendPath(name).build();
+ }
  private static File existing(Context context,Uri uri){
   if(uri==null||!"content".equals(uri.getScheme())||!authority(context).equals(uri.getAuthority())
    ||uri.getEncodedQuery()!=null||uri.getEncodedFragment()!=null)return null;
   var parts=uri.getPathSegments();
   if(parts.size()!=2||!NAME.matcher(parts.get(1)).matches())return null;
   String category=parts.get(0);
-  File directory="clip".equals(category)?root(context):"import".equals(category)?importRoot(context):null;
+  File directory="clip".equals(category)?root(context):"import".equals(category)?importRoot(context):"reverse".equals(category)?reverseRoot(context):null;
   if(directory==null||!("/"+category+"/"+parts.get(1)).equals(uri.getEncodedPath()))return null;
   File file=new File(directory,parts.get(1));
   return file.isFile()&&file.length()>0?file:null;
@@ -55,7 +60,7 @@ public final class StudioPhotoProvider extends ContentProvider {
   Object[] row=new Object[columns.length];
   for(int n=0;n<columns.length;n++){
    if(OpenableColumns.SIZE.equals(columns[n]))row[n]=file.length();
-   else if(OpenableColumns.DISPLAY_NAME.equals(columns[n]))row[n]=("import".equals(uri.getPathSegments().get(0))?"Импорт · ":"Фото · ")+file.getName().substring(0,8)+".mp4";
+   else if(OpenableColumns.DISPLAY_NAME.equals(columns[n]))row[n]=(switch(uri.getPathSegments().get(0)){case "import"->"Импорт · ";case "reverse"->"Реверс · ";default->"Фото · ";})+file.getName().substring(0,8)+".mp4";
   }
   reply.addRow(row);return reply;
  }

@@ -27,6 +27,7 @@ final class MontageProject extends LinearLayout {
  private int selected=-1;
  private volatile int fileRequest;
  private boolean importing;
+ private java.util.concurrent.atomic.AtomicBoolean reverseCancel;
  private AlertDialog colorAnalysis;
  private Uri music;
  private int musicGain=100,originalGain=100;
@@ -179,7 +180,7 @@ final class MontageProject extends LinearLayout {
   header=new MontageHeader(home,this::openSelectedSource,this::toggleInline,this::undo,this::redo,()->tab(4,true));
   projectName=header.name;previewClock=header.clock;sourcePlayer=header.player;
   previewProject=header.project;undo=header.undo;redo=header.redo;
-  timeline=new MontageTimelinePanel(home,()->home.pickMontage(false),home::pickQuickMp4,this::showTransitions);addView(timeline);
+  timeline=new MontageTimelinePanel(home,()->home.pickMontage(false),home::pickQuickMp4,this::showTransitions,()->tab(1,false));addView(timeline);
   time=timeline.summary;stripScroll=timeline.scroll;strip=timeline.strip;
   audioLane=new AudioCutLane(home,new AudioCutLane.Actions(){
    @Override public void seek(long ms){seekTimeline(ms);}
@@ -195,7 +196,7 @@ final class MontageProject extends LinearLayout {
     if(index<starts.size())try{
      playhead=Math.max(clip.begin(),Math.min(clip.end(),clip.begin()+Math.round((audioCursor-starts.get(index))*clip.rate/100d)));
     }catch(IllegalArgumentException ignored){}
-    tab(1,false);clipToolsOpen=true;refreshClipTools();refreshKeyButton();
+    tab(1,false);refreshKeyButton();
    }}
    @Override public void addAudio(int lane){home.pickTimelineAudio(lane);}
    @Override public void splitAtMarkers(){splitAtAudioMarks();}
@@ -264,7 +265,7 @@ final class MontageProject extends LinearLayout {
   export=exportPanel.save;fastExport=exportPanel.fast;
   panes=new View[]{mediaPanel,edit,audioPanel,titlesPanel,exportPanel};
   for(View pane:panes)addView(pane,new LayoutParams(-1,-2));
-  dock=new MontageUi.Dock(home,n->tab(n,true));
+  dock=new MontageUi.Dock(home,n->tab(n,true),this::autoSubtitles);
   header.key.setOnClickListener(v->keyAtCursor());
   watch(aspect,i->{closeInline();showFraming(i);persist();checkFast();});
   watch(quality,i->{refreshExportTuning(projectLength());persist();checkFast();});
@@ -277,7 +278,7 @@ final class MontageProject extends LinearLayout {
  MontageHeader top(){return header;}
  private void tab(int next,boolean jump){
   activeTab=Math.max(0,Math.min(panes.length-1,next));
-  clipToolsOpen=false;refreshClipTools();
+  clipToolsOpen=activeTab==1&&validSelection();refreshClipTools();
   for(int n=0;n<panes.length;n++)panes[n].setVisibility(n==activeTab?VISIBLE:GONE);
   dock.mark(activeTab);
   if(activeTab!=4)invalidateFast();else checkFast();
@@ -1082,10 +1083,10 @@ final class MontageProject extends LinearLayout {
  boolean loading(){return importing||partScan!=null||photos!=null&&photos.busy();}
  void message(String text){notice.setText(text);notice.setVisibility(text.isEmpty()?GONE:VISIBLE);if(!text.isEmpty())notice.post(()->{if(notice.isShown())notice.requestRectangleOnScreen(new android.graphics.Rect(0,0,notice.getWidth(),notice.getHeight()));});}
  String durationText(long ms){return MontagePolicy.seconds(ms)+" с";}
- void cancelImport(){cancelPartScan();cancelColorAnalysis();cancelAccents();++fileRequest;importing=false;releasePreview();message("");refresh();}
+ void cancelImport(){cancelReverseWork();cancelPartScan();cancelColorAnalysis();cancelAccents();++fileRequest;importing=false;releasePreview();message("");refresh();}
  String importProjectName(){return projectName.getText().toString();}
  String importProjectId(){return library==null?null:library.active().id();}
- void stopFileRequests(){cancelPartScan();++fileRequest;++audioReadTicket;++timelineMusicTicket;clearLaneWave();}
+ void stopFileRequests(){cancelReverseWork();cancelPartScan();++fileRequest;++audioReadTicket;++timelineMusicTicket;clearLaneWave();}
  void importMp4(Uri source,int generation){
   if(!projectIdle()||home.reading||home.modelBusy()){message("Сначала заверши обработку.");return;}
   if(!durableReady){message("Черновики недоступны. Клип не импортирован.");return;}
@@ -1602,7 +1603,7 @@ final class MontageProject extends LinearLayout {
    });
   },"andrik-fast-trim-check").start();
  }
- void leaveMontage(){cancelPartScan();++audioReadTicket;clearLaneWave();cancelColorAnalysis();photos.cancel();studio.cancel();director.cancel();flushPending();invalidateFast();releasePreview();}
+ void leaveMontage(){cancelReverseWork();cancelPartScan();++audioReadTicket;clearLaneWave();cancelColorAnalysis();photos.cancel();studio.cancel();director.cancel();flushPending();invalidateFast();releasePreview();}
  MontageLibrary.Entry storeCreativeDraft(Bundle state,String label)throws org.json.JSONException{
   if(library==null||!durableReady)throw new org.json.JSONException("Хранилище проектов недоступно.");
   flushPending();
@@ -1718,14 +1719,29 @@ final class MontageProject extends LinearLayout {
   var s=clips.get(selected);boolean ready=!loading()&&!home.film.busy&&available(s);
   dock.contextual(()->{clipToolsOpen=false;refreshClipTools();},
    new MontageUi.Dock.Action("Разделить",MontageUi.Icon.SPLIT,ready,()->splitVideoOnTimeline(audioCursor)),
+   new MontageUi.Dock.Action(s.mute?"Вкл. звук":"Выкл. звук",s.mute?MontageUi.Icon.VOLUME:MontageUi.Icon.MUTE,ready&&s.audio,()->{
+    if(canEditReframe(s))changeMute(s,!s.mute);
+   }),
+   new MontageUi.Dock.Action("Копия",MontageUi.Icon.COPY,ready&&!full(),this::duplicateSegment),
    new MontageUi.Dock.Action("Громкость",MontageUi.Icon.VOLUME,ready&&s.audio,()->clipVolume(s)),
    new MontageUi.Dock.Action("Анимации",MontageUi.Icon.MOTION,ready,()->showClipMotion(s)),
    new MontageUi.Dock.Action("Эффекты",MontageUi.Icon.EFFECT,ready,()->showVideoEffects(s)),
-   new MontageUi.Dock.Action("Создать копию",MontageUi.Icon.COPY,ready&&!full(),this::duplicateSegment),
+   new MontageUi.Dock.Action("Субтитры",MontageUi.Icon.CAPTIONS,ready,this::autoSubtitles),
+   new MontageUi.Dock.Action("Цвет",MontageUi.Icon.COLOR,ready,()->gradeClip(s)),
+   new MontageUi.Dock.Action("Повернуть",MontageUi.Icon.ROTATE,ready,()->clipRotation(s)),
+   new MontageUi.Dock.Action("Реверс",MontageUi.Icon.REVERSE,ready&&!s.sceneLocked,this::reverseSelected),
    new MontageUi.Dock.Action("Кадр и зум",MontageUi.Icon.CROP,ready,()->showReframe(s)),
    new MontageUi.Dock.Action("Маска",MontageUi.Icon.MASK,ready,()->showMask(s)),
-   new MontageUi.Dock.Action("Отвязать звук",MontageUi.Icon.UNLINK,ready&&s.audio,this::detachClipAudio),
+   new MontageUi.Dock.Action("Отвязать",MontageUi.Icon.UNLINK,ready&&s.audio,this::detachClipAudio),
    new MontageUi.Dock.Action("Удалить",MontageUi.Icon.DELETE,ready,this::removeSelected));
+ }
+ private void clipRotation(Segment s){
+  if(!canEditReframe(s))return;
+  new AlertDialog.Builder(home).setTitle("Поворот клипа")
+   .setSingleChoiceItems(new String[]{"Без поворота","90° вправо","180°","90° влево"},s.turn,(d,w)->{
+    if(canEditReframe(s)&&s.turn!=w){changeLook(s,true,w);rebuildEdit();refresh();}
+    d.dismiss();
+   }).setNegativeButton("Отмена",null).show();
  }
  private void clipVolume(Segment s){
   if(!canEditReframe(s)||!s.audio)return;
@@ -2040,6 +2056,71 @@ final class MontageProject extends LinearLayout {
  }
  private void projectError(){
   Toast.makeText(home,"Не удалось изменить проект. Проверь имя, свободное место и лимит проектов.",Toast.LENGTH_LONG).show();
+ }
+ void cancelReverseWork(){if(reverseCancel!=null)reverseCancel.set(true);}
+ void reverseSelected(){
+  if(!validSelection()||!projectIdle())return;
+  Segment before=clips.get(selected);
+  if(!available(before)||before.sceneLocked||!durableReady){
+   message("Открой доступный и незакреплённый клип в сохранённом проекте.");return;
+  }
+  long from,to;
+  try{from=before.begin();to=before.end();ReverseClipPolicy.count(from,to);}
+  catch(IllegalArgumentException ex){message("Для обратного хода выдели от 0,35 до 30 секунд.");return;}
+  new AlertDialog.Builder(home).setTitle("Обратный ход")
+   .setMessage("Выбранный отрезок пойдёт задом наперёд. Копия до 720p, без исходного звука. Отдельная музыка останется на месте. Исходный файл не изменится.")
+   .setNegativeButton("Отмена",null).setPositiveButton("Развернуть",(d,w)->{
+    if(canEditReframe(before)&&available(before))startReverse(before,from,to);
+   }).show();
+ }
+ private void startReverse(Segment before,long from,long to){
+  releasePreview();
+  int index=selected,ticket=++fileRequest,generation=home.generation;
+  String project=importProjectId();
+  importing=true;refresh();
+  var context=home.getApplicationContext();
+  var cancelled=new java.util.concurrent.atomic.AtomicBoolean();reverseCancel=cancelled;
+  var bar=new ProgressBar(home,null,android.R.attr.progressBarStyleHorizontal);
+  bar.setMax(100);
+  var holder=MontageUi.column(home);holder.setPadding(px(24),px(16),px(24),0);holder.addView(bar);
+  var dialog=new AlertDialog.Builder(home).setTitle("Готовлю обратный ход…").setView(holder)
+   .setNegativeButton("Отменить",(d,w)->cancelled.set(true)).create();
+  dialog.setCanceledOnTouchOutside(false);dialog.setOnCancelListener(d->cancelled.set(true));dialog.show();
+  new Thread(()->{
+   ReverseClip.Copy result=null;String problem=null;
+   try{
+    result=ReverseClip.render(context,before.uri,from,to,()->cancelled.get()||fileRequest!=ticket||home.film.tooHot(),
+     percent->home.runOnUiThread(()->{if(dialog.isShowing())bar.setProgress(percent);}));
+   }catch(Exception|OutOfMemoryError ex){
+    problem=home.film.tooHot()?"Телефон перегрелся. Дай ему остыть.":ex instanceof java.io.IOException&&ex.getMessage()!=null?ex.getMessage():"Не удалось развернуть этот клип. Попробуй короткий локальный MP4.";
+   }
+   ReverseClip.Copy ready=result;String failure=problem;
+   home.runOnUiThread(()->{
+    dialog.dismiss();
+    if(reverseCancel==cancelled)reverseCancel=null;
+    if(ticket!=fileRequest||home.isDestroyed()||home.isFinishing()){
+     if(ready!=null)ready.file().delete();return;
+    }
+    importing=false;refresh();
+    if(cancelled.get()||generation!=home.generation||!"montage".equals(home.activePanel)
+       ||!java.util.Objects.equals(project,importProjectId())||index>=clips.size()||clips.get(index)!=before){
+     if(ready!=null)ready.file().delete();return;
+    }
+    if(ready==null){message(failure);return;}
+    long usable=Math.min(to-from,ready.meta().ms);
+    if(!ClipRatePolicy.valid(usable,before.rate)){
+     ready.file().delete();message("Копия слишком короткая для выбранной скорости.");return;
+    }
+    var replacement=new Segment(ready.uri(),ready.meta().ms,ready.meta().w,ready.meta().h,false);
+    replacement.to=MontagePolicy.seconds(usable);replacement.turn=before.turn;replacement.color=before.color;
+    replacement.rate=before.rate;replacement.gain=before.gain;replacement.mute=true;
+    replacement.sceneName=before.sceneName;replacement.sceneNote=before.sceneNote;
+    replacement.reframes=ReverseClipPolicy.shiftKeys(before.reframes,from,from+usable);
+    replacement.videoFx=before.videoFx;replacement.fxIntensity=before.fxIntensity;
+    replacement.incoming=before.incoming;replacement.edgeMotion=before.edgeMotion;replacement.mask=before.mask;
+    checkpoint();clips.set(index,replacement);select(index);persist();message("Обратный ход применён. Для возврата нажми «Отменить».");
+   });
+  },"andrik-reverse-clip").start();
  }
  private boolean canEditReframe(Segment seg){
   return validSelection()&&clips.get(selected)==seg&&!importing&&!home.film.busy&&!home.isFinishing();
