@@ -2,29 +2,32 @@ package com.andrikmetal.eyelocal;
 
 import android.widget.*;
 
+/** One visible ruler; thumbnail management is a separate media-panel tool. */
 final class MontageTimelinePanel extends LinearLayout {
- final TextView summary,audio;
- private final ProgressBar stripAudio;
+ final TextView summary;
  final HorizontalScrollView scroll;
  final LinearLayout strip;
- MontageTimelinePanel(Home home){
+ private final LinearLayout empty,editor;
+ private final Button emptyAdd,emptyImport,joins;
+ MontageTimelinePanel(Home home,Runnable addVideo,Runnable importMp4,Runnable editJoins){
   super(home);setOrientation(VERTICAL);
-  MontageUi.label(this,"Таймлайн",17,MontageUi.INK).setAccessibilityHeading(true);
-  summary=MontageUi.label(this,"",14,MontageUi.TEAL);summary.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+  MontageUi.label(this,"Таймлайн",19,MontageUi.INK).setAccessibilityHeading(true);
+  summary=MontageUi.label(this,"",14,MontageUi.TEAL);
+  summary.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+  empty=MontageUi.column(home);addView(empty);
+  MontageUi.label(empty,"Добавь видео, чтобы начать. Под ним появятся звук, титры и эффекты.",14,MontageUi.SUB);
+  emptyAdd=MontageUi.add(empty,"Добавить видео",true,addVideo);
+  emptyImport=MontageUi.add(empty,"Импорт MP4 · Диск и файлы",false,importMp4);
+  editor=MontageUi.column(home);addView(editor);
+  joins=MontageUi.add(editor,"Настроить переходы",false,editJoins);
   scroll=new HorizontalScrollView(home);scroll.setHorizontalScrollBarEnabled(true);
-  strip=new LinearLayout(home);scroll.addView(strip);addView(scroll,new LayoutParams(-1,-2));
-  audio=MontageUi.label(this,"",14,MontageUi.TEAL);
-  audio.setBackground(MontageUi.bg(home,MontageUi.CARD));audio.setPadding(MontageUi.dp(home,10),MontageUi.dp(home,7),MontageUi.dp(home,10),MontageUi.dp(home,7));
-  stripAudio=new ProgressBar(home,null,android.R.attr.progressBarStyleHorizontal);stripAudio.setMax(1000);
-  stripAudio.setProgressTintList(android.content.res.ColorStateList.valueOf(0xff515057));
-  stripAudio.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(MontageUi.TEAL));
-  stripAudio.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-  addView(stripAudio,new LayoutParams(-1,MontageUi.dp(home,7)));
-
+  strip=new LinearLayout(home);scroll.addView(strip);
  }
- void music(boolean present,long delay,long total){
-  stripAudio.setVisibility(present&&total>0?VISIBLE:GONE);
-  stripAudio.setProgress(total<=0?0:(int)Math.max(0,Math.min(1000,delay*1000/total)));
-  audio.setText(present?"Музыкальная дорожка · старт "+MontagePolicy.clock(delay):"Музыкальная дорожка · нет");
+ void attachLane(AudioCutLane lane){editor.addView(lane,0,new LayoutParams(-1,-2));}
+ void state(int count,boolean busy){
+  boolean present=count>0;
+  summary.setVisibility(present?VISIBLE:GONE);editor.setVisibility(present?VISIBLE:GONE);
+  empty.setVisibility(present?GONE:VISIBLE);emptyAdd.setEnabled(!busy);emptyImport.setEnabled(!busy);
+  joins.setVisibility(count>1?VISIBLE:GONE);joins.setEnabled(!busy);
  }
 }

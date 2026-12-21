@@ -39,7 +39,9 @@ final class MontageProject extends LinearLayout {
  private int audioTrack=0,audioPiece=0;
  private long audioCursor=0;
  private int audioReadTicket;
- private boolean audioLaneOpen;
+ private boolean audioCursorActive;
+ private Uri requestedTimelineMusic;
+ private int timelineMusicTicket;
  private java.util.concurrent.atomic.AtomicBoolean laneWaveCancel;
  private int laneWaveTrack=-1;
  private boolean shiftingMusic;
@@ -160,12 +162,14 @@ final class MontageProject extends LinearLayout {
   header=new MontageHeader(home,this::openSelectedSource,this::openProjectPreview,this::undo,this::redo);
   addView(header);projectName=header.name;previewClock=header.clock;sourcePlayer=header.player;
   previewProject=header.project;undo=header.undo;redo=header.redo;
-  timeline=new MontageTimelinePanel(home);addView(timeline);
+  timeline=new MontageTimelinePanel(home,()->home.pickMontage(false),home::pickQuickMp4,this::showTransitions);addView(timeline);
   time=timeline.summary;stripScroll=timeline.scroll;strip=timeline.strip;
-  MontageUi.add(timeline,"Открыть дорожки монтажа",false,this::showAudioLane);
-  MontageUi.add(timeline,"Переходы между клипами",false,this::showTransitions);
   audioLane=new AudioCutLane(home,new AudioCutLane.Actions(){
-   @Override public void seek(long ms){audioCursor=ms;}
+   @Override public void seek(long ms){audioCursor=ms;audioCursorActive=true;}
+   @Override public void openVideo(int index){if(index>=0&&index<clips.size()&&!loading()&&!home.film.busy){select(index);tab(1,false);}}
+   @Override public void addAudio(int lane){home.pickTimelineAudio(lane);}
+   @Override public void splitAtMarkers(){splitAtAudioMarks();}
+   @Override public void removeMarker(){removeAudioMark();}
    @Override public void select(int track,int index){audioTrack=track;audioPiece=index;refreshAudioLane();}
    @Override public void move(int track,int from,int to){editAudio(track,from,pieces->AudioCutTrack.move(pieces,from,to),to);}
    @Override public void split(int track,long ms){splitAudio(track,ms);}
@@ -180,17 +184,12 @@ final class MontageProject extends LinearLayout {
    }
    @Override public void openEffects(int index){showEffectTools();}
   });
-  MontageUi.add(audioLane,"Разделить дорожку по меткам",false,this::splitAtAudioMarks);
-  MontageUi.add(audioLane,"Снять метку у указателя",false,this::removeAudioMark);
-  MontageUi.add(audioLane,"Предпросмотр с указателя",true,this::openProjectPreview);
-  MontageUi.add(audioLane,"Выбрать основную музыку",false,()->home.pickTimelineAudio(0));
-  MontageUi.add(audioLane,"Добавить ещё звук",false,()->home.pickTimelineAudio(1));
-  audioLane.setVisibility(GONE);timeline.addView(audioLane);
+  timeline.attachLane(audioLane);
   notice=label(this,"",14,0xffffd6aa);notice.setVisibility(GONE);notice.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
 
   mediaPanel=new MontageMediaPanel(home,this::showProjects,()->home.pickMontage(false),()->move(-1),()->move(1),this::duplicateSegment,this::removeSelected);
   projects=mediaPanel.projects;add=mediaPanel.add;
-  MontageUi.add(mediaPanel,"Импорт MP4 · Диск и файлы",false,home::pickQuickMp4);
+  mediaPanel.attachMedia(stripScroll,home::pickQuickMp4);
   photos=new StudioPhotos(home,this);MontageUi.add(mediaPanel,"Добавить фотографии",false,photos::choose);
   MontageUi.label(mediaPanel,"Создание проекта",16,MontageUi.INK).setAccessibilityHeading(true);
   studio=new CreativeStudio(home,this);MontageUi.add(mediaPanel,"Создать по идее, сценарию или песне",true,studio::choose);
@@ -199,7 +198,6 @@ final class MontageProject extends LinearLayout {
   audioPanel=new MontageAudioPanel(home,()->home.pickMontage(true),this::removeMusic,this::toggleMix,
    ()->scanAccents(true),()->scanAccents(false),()->scanAccents(false,true),()->shiftBeatGrid(-20),()->shiftBeatGrid(20),
    this::clearBeatGrid,this::pickWavePoint,this::playAudition,this::addAccent,this::removeAccent);
-  MontageUi.add(audioPanel,"Открыть дорожки монтажа",true,this::showAudioLane);
   MontageUi.add(audioPanel,"Добавить отдельную аудиодорожку",false,()->home.pickTimelineAudio(1));
   MontageUi.add(audioPanel,"Звук выбранного видео на дорожку",false,this::detachClipAudio);
   studioAudioInfo=audioPanel.studioControls(this::configureFades,this::chooseEffect,this::removeEffect);
@@ -218,9 +216,9 @@ final class MontageProject extends LinearLayout {
   });
   musicShift.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
    @Override public void onStartTrackingTouch(SeekBar bar){shiftingMusic=true;}
-   @Override public void onStopTrackingTouch(SeekBar bar){shiftingMusic=false;if(musicShift.wasCanceled()){refreshShift(projectLength());timeline.music(music!=null,musicDelay,projectLength());}else shiftMusic(bar.getProgress());}
+   @Override public void onStopTrackingTouch(SeekBar bar){shiftingMusic=false;if(musicShift.wasCanceled())refreshShift(projectLength());else shiftMusic(bar.getProgress());}
    @Override public void onProgressChanged(SeekBar bar,int progress,boolean user){
-    if(user&&shiftingMusic){musicShiftClock.setText("Музыка с "+MontagePolicy.clock(progress));timeline.music(true,progress,projectLength());}
+    if(user&&shiftingMusic){musicShiftClock.setText("Музыка с "+MontagePolicy.clock(progress));}
     else if(user)shiftMusic(progress);
    }
   });
@@ -247,7 +245,7 @@ final class MontageProject extends LinearLayout {
   if(activeTab!=4)invalidateFast();else checkFast();
   if(jump){
    View target=panes[activeTab];
-   post(()->target.requestRectangleOnScreen(new android.graphics.Rect(0,0,target.getWidth(),Math.min(target.getHeight(),px(170))),false));
+   post(()->target.requestRectangleOnScreen(new android.graphics.Rect(0,0,target.getWidth(),Math.min(target.getHeight(),px(390))),false));
   }
  }
  private void showFraming(int i){
@@ -268,25 +266,30 @@ final class MontageProject extends LinearLayout {
   return end<AudioCutTrack.MIN_MS?List.of():List.of(new AudioCutTrack.Span(0,end));
  }
  void showAudioLane(){
-  audioLaneOpen=true;audioLane.setVisibility(VISIBLE);refreshAudioLane();
-  audioLane.post(()->audioLane.requestRectangleOnScreen(new android.graphics.Rect(0,0,audioLane.getWidth(),Math.min(audioLane.getHeight(),px(360))),false));
-  if(music!=null&&musicSourceMs==0&&available(music)){
-   Uri source=music;int ticket=++audioReadTicket;String id=importProjectId();
-   new Thread(()->{
-    long length=0;
-    try{AudioMetadata meta=AudioMetadata.read(home.getApplicationContext(),source);if(meta.audioTracks()==1&&meta.sample())length=meta.lengthUs()/1000;}
-    catch(Exception ignored){}
-    long result=length;
-    home.runOnUiThread(()->{
-     if(ticket!=audioReadTicket||home.isDestroyed()||!java.util.Objects.equals(id,importProjectId())||!source.equals(music))return;
-     if(result>0){musicSourceMs=result;refreshAudioLane();}
-     else message("Не удалось прочитать музыку. Выбери файл заново.");
-    });
-   },"andrik-audio-info").start();
+  if(clips.isEmpty()){
+   timeline.post(()->timeline.requestRectangleOnScreen(new android.graphics.Rect(0,0,timeline.getWidth(),Math.min(timeline.getHeight(),px(290))),false));
+   return;
   }
+  refreshAudioLane();
+  audioLane.post(()->audioLane.requestRectangleOnScreen(new android.graphics.Rect(0,0,audioLane.getWidth(),Math.min(audioLane.getHeight(),px(400))),false));
+ }
+ private void ensureTimelineMusic(){
+  if(music==null||musicSourceMs!=0||!available(music)||music.equals(requestedTimelineMusic))return;
+  Uri source=music;requestedTimelineMusic=source;
+  int ticket=++timelineMusicTicket;String id=importProjectId();
+  new Thread(()->{
+   long length=0;
+   try{AudioMetadata meta=AudioMetadata.read(home.getApplicationContext(),source);if(meta.audioTracks()==1&&meta.sample())length=meta.lengthUs()/1000;}
+   catch(Exception ignored){}
+   long result=length;
+   home.runOnUiThread(()->{
+    if(ticket!=timelineMusicTicket||home.isDestroyed()||!java.util.Objects.equals(id,importProjectId())||!source.equals(music))return;
+    if(result>0){musicSourceMs=result;refreshAudioLane();}
+   });
+  },"andrik-timeline-music-info").start();
  }
  private void refreshAudioLane(){
-  if(audioLane==null||!audioLaneOpen)return;
+  if(audioLane==null||clips.isEmpty())return;
   long total=projectLength(),at=0;
   List<AudioCutLane.Span> videoRows=new ArrayList<>(),textRows=new ArrayList<>(),effectsRows=new ArrayList<>();
   List<List<AudioCutLane.Span>> audioRows=new ArrayList<>();
@@ -606,7 +609,7 @@ final class MontageProject extends LinearLayout {
  void cancelImport(){cancelColorAnalysis();cancelAccents();++fileRequest;importing=false;releasePreview();message("");refresh();}
  String importProjectName(){return projectName.getText().toString();}
  String importProjectId(){return library==null?null:library.active().id();}
- void stopFileRequests(){++fileRequest;++audioReadTicket;clearLaneWave();}
+ void stopFileRequests(){++fileRequest;++audioReadTicket;++timelineMusicTicket;clearLaneWave();}
  void importMp4(Uri source,int generation){
   if(!projectIdle()||home.reading||home.modelBusy()){message("Сначала заверши обработку.");return;}
   if(!durableReady){message("Черновики недоступны. Клип не импортирован.");return;}
@@ -698,7 +701,7 @@ final class MontageProject extends LinearLayout {
   int custom=0;for(int n=1;n<clips.size();n++)if(clips.get(n).incoming!=null)custom++;
   transition.setText("Переходы · "+transitionName(defaultTransition)+(custom==0?"":" · свои: "+custom));
   export.setEnabled(valid&&missing==0&&!missingMusic&&!importing&&total<=600_000);
-  previewProject.setEnabled(export.isEnabled());
+  previewProject.setEnabled(export.isEnabled());previewProject.setAlpha(previewProject.isEnabled()?1f:.55f);
   titlesPanel.show(titles,valid?total:0,importing||home.film.busy,music!=null);
   mediaPanel.selection(selected,clips.size(),importing||home.film.busy);
   if(studioAudioInfo!=null){
@@ -708,7 +711,8 @@ final class MontageProject extends LinearLayout {
     (cue==null?"Звуковой эффект не выбран.":"SFX · "+MontagePolicy.seconds(cue.endMs()-cue.startMs())+" с, с "+MontagePolicy.seconds(cue.offsetMs())+" с."));
   }
   header.sourceReady(validSelection()&&available(clips.get(selected))&&!loading(),playable!=null);
-  timeline.music(music!=null,TimelineDragPolicy.offset(valid?total:0,musicDelay),total);
+  timeline.state(clips.size(),loading()||home.film.busy);
+  if(isShown())ensureTimelineMusic();
   refreshAudioLane();
   checkFast();
   export.setAlpha(export.isEnabled()?1f:.55f);
@@ -1255,8 +1259,8 @@ final class MontageProject extends LinearLayout {
   cancelAccents();releasePreview();
   if(home.resultPlayer!=null)home.resultPlayer.hidePreview();
   wholePreview=new ProjectPreview(home,sequence,music,aspect.getSelectedItemPosition(),
-   framing.getSelectedItemPosition()==1,false,musicGain,musicDelay,mixOriginal,originalGain,audioLaneOpen?audioMarks:accents,titles,studioAudio,brand,cutVisualizer(),musicCuts,extraTracks,defaultTransition);
-  if(lyrics!=null)wholePreview.lyricControls(lyrics);else if(audioLaneOpen)wholePreview.startAt(audioCursor);
+   framing.getSelectedItemPosition()==1,false,musicGain,musicDelay,mixOriginal,originalGain,audioCursorActive?audioMarks:accents,titles,studioAudio,brand,cutVisualizer(),musicCuts,extraTracks,defaultTransition);
+  if(lyrics!=null)wholePreview.lyricControls(lyrics);else if(audioCursorActive)wholePreview.startAt(audioCursor);
   wholePreview.show();return true;
  }
  private void preview(Segment seg){
@@ -1382,6 +1386,7 @@ final class MontageProject extends LinearLayout {
   HashSet<String> previous=new HashSet<>(readable);
   refreshGrants();
   if(!previous.equals(readable)||clips.stream().anyMatch(s->s.vpsName!=null)){rebuildEdit();refresh();}
+  ensureTimelineMusic();
  }
  private void loadDraft(){
   refreshGrants();
@@ -2181,6 +2186,7 @@ final class MontageProject extends LinearLayout {
   if(state==null)return;
   restoring=true;resetAccents();clearLaneWave();clips.clear();music=null;musicDelay=0;musicSourceMs=0;musicCuts=List.of();extraTracks=List.of();
   audioMarks=AccentPolicy.decode(state.getString("audioMarks"));titles=List.of();
+  requestedTimelineMusic=null;++timelineMusicTicket;audioCursor=0;audioCursorActive=false;
   try{extraTracks=ExtraAudioTracks.decode(state.getString("extraAudio"));}catch(IllegalArgumentException ignored){}
   brand=BrandKit.Settings.restore(state.getBundle("studioBrand"));
   visualizer=StudioVisualizer.Settings.restore(state.getBundle("studioVisualizer"));

@@ -58,22 +58,84 @@ final class MontageUi {
   b.setCompoundDrawablePadding(dp(b.getContext(),5));
   if(above)b.setCompoundDrawables(null,g,null,null);else b.setCompoundDrawablesRelative(g,null,null,null);
  }
- static final class Dock extends HorizontalScrollView {
+ /** A pinned navigation area; it reflows instead of hiding tabs offscreen. */
+ static final class Dock extends FrameLayout {
   private final Button[] buttons=new Button[5];
   Dock(Context c,IntConsumer select){
-   super(c);setFillViewport(true);setHorizontalScrollBarEnabled(false);setBackgroundColor(PAGE);
-   LinearLayout row=new LinearLayout(c);row.setPadding(dp(c,5),dp(c,5),dp(c,5),dp(c,5));addView(row,new FrameLayout.LayoutParams(-2,-2));
+   super(c);setBackgroundColor(PAGE);
+   TabRow row=new TabRow(c);addView(row,new FrameLayout.LayoutParams(-1,-2));
    String[] names={"Медиа","Клип","Звук","Текст","Экспорт"};
    Icon[] signs={Icon.MEDIA,Icon.CLIP,Icon.SOUND,Icon.TEXT,Icon.EXPORT};
    for(int i=0;i<names.length;i++){
     final int t=i;Button b=button(c,names[i],false,()->select.accept(t));buttons[i]=b;
-    b.setTextSize(13);b.setMinimumWidth(dp(c,58));b.setPadding(dp(c,7),dp(c,6),dp(c,7),dp(c,6));icon(b,signs[i],true);
-    var p=new LinearLayout.LayoutParams(-2,-2,1);p.setMarginEnd(dp(c,3));row.addView(b,p);
+    styleTab(b,false);icon(b,signs[i],true);
+    row.addView(b,new LinearLayout.LayoutParams(-1,-2));
    }
   }
+  private static void styleTab(Button b,boolean selected){
+   style(b,selected);
+   b.setTextSize(13);b.setSingleLine(true);b.setEllipsize(android.text.TextUtils.TruncateAt.END);
+   b.setMinimumWidth(0);b.setMinWidth(0);
+   b.setPadding(dp(b.getContext(),4),dp(b.getContext(),5),dp(b.getContext(),4),dp(b.getContext(),5));
+  }
   void mark(int index){
-   for(int n=0;n<buttons.length;n++){Button b=buttons[n];b.setSelected(n==index);style(b,n==index);b.setTextSize(13);b.setPadding(dp(getContext(),7),dp(getContext(),6),dp(getContext(),7),dp(getContext(),6));}
-   Button chosen=buttons[index];post(()->chosen.requestRectangleOnScreen(new Rect(0,0,chosen.getWidth(),chosen.getHeight())));
+   for(int n=0;n<buttons.length;n++){
+    Button b=buttons[n];boolean active=n==index;b.setSelected(active);styleTab(b,active);
+   }
+  }
+ }
+ /** Keep all five actual Buttons as direct children for stable focus and accessibility order. */
+ private static final class TabRow extends LinearLayout {
+  private final int gap;
+  private boolean wrapped;
+  private int topHeight,bottomHeight;
+  TabRow(Context c){
+   super(c);gap=dp(c,4);setPadding(dp(c,5),dp(c,4),dp(c,5),dp(c,5));
+   setBaselineAligned(false);
+  }
+  private int left(int inner,int count,int slot){
+   return (inner-gap*(count-1))*slot/count+gap*slot;
+  }
+  private int slotWidth(int inner,int count,int slot){
+   int budget=inner-gap*(count-1);
+   return Math.max(0,budget*(slot+1)/count-budget*slot/count);
+  }
+  @Override protected void onMeasure(int widthSpec,int heightSpec){
+   int width=MeasureSpec.getMode(widthSpec)==MeasureSpec.UNSPECIFIED?getResources().getDisplayMetrics().widthPixels:MeasureSpec.getSize(widthSpec);
+   int inner=Math.max(0,width-getPaddingLeft()-getPaddingRight());
+   int smallest=(inner-gap*4)/5;wrapped=smallest<dp(getContext(),48);
+   for(int i=0;i<getChildCount()&&!wrapped;i++){
+    Button tab=(Button)getChildAt(i);
+    float required=android.text.Layout.getDesiredWidth(tab.getText(),tab.getPaint())+tab.getPaddingLeft()+tab.getPaddingRight();
+    wrapped=required>smallest;
+   }
+   topHeight=bottomHeight=0;
+   for(int i=0;i<getChildCount();i++){
+    boolean second=wrapped&&i>=3;int count=wrapped?(second?2:3):5,slot=second?i-3:i;
+    View tab=getChildAt(i);
+    tab.measure(MeasureSpec.makeMeasureSpec(slotWidth(inner,count,slot),MeasureSpec.EXACTLY),
+     MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
+    if(second)bottomHeight=Math.max(bottomHeight,tab.getMeasuredHeight());else topHeight=Math.max(topHeight,tab.getMeasuredHeight());
+   }
+   for(int i=0;i<getChildCount();i++){
+    View tab=getChildAt(i);int height=wrapped&&i>=3?bottomHeight:topHeight;
+    if(tab.getMeasuredHeight()!=height)
+     tab.measure(MeasureSpec.makeMeasureSpec(tab.getMeasuredWidth(),MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(height,MeasureSpec.EXACTLY));
+   }
+   setMeasuredDimension(resolveSize(width,widthSpec),
+    resolveSize(getPaddingTop()+topHeight+(wrapped?gap+bottomHeight:0)+getPaddingBottom(),heightSpec));
+  }
+  @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
+   int inner=Math.max(0,r-l-getPaddingLeft()-getPaddingRight());
+   boolean rtl=getLayoutDirection()==View.LAYOUT_DIRECTION_RTL;
+   for(int i=0;i<getChildCount();i++){
+    boolean second=wrapped&&i>=3;int count=wrapped?(second?2:3):5,slot=second?i-3:i;
+    View tab=getChildAt(i);int tabWidth=tab.getMeasuredWidth();
+    int x=left(inner,count,slot);
+    if(rtl)x=inner-x-tabWidth;
+    x+=getPaddingLeft();int y=getPaddingTop()+(second?topHeight+gap:0);
+    tab.layout(x,y,x+tabWidth,y+tab.getMeasuredHeight());
+   }
   }
  }
  private static final class Vector extends Drawable {

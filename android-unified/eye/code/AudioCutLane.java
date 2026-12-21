@@ -15,6 +15,7 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
@@ -44,6 +45,10 @@ final class AudioCutLane extends LinearLayout {
   default void delete(int track,int index){if(track==0)delete(index);}
   default void join(int track,int leftIndex){if(track==0)join(leftIndex);}
   default void scanWave(int track){}
+  default void addAudio(int track){}
+  default void splitAtMarkers(){}
+  default void removeMarker(){}
+  default void openVideo(int index){}
   default void openTitles(int index){}
   default void openEffects(int index){}
  }
@@ -53,8 +58,9 @@ final class AudioCutLane extends LinearLayout {
  private final Actions actions;
  private final HorizontalScrollView scroll;
  private final TrackCanvas lanes;
- private final TextView clock,selection;
- private final Button less,more,split,mark,trim,drop,join,previous,next,before,after,scan,trackToggle;
+ private final TextView clock,zoomLabel,selection;
+ private final Button less,more,split,mark,trim,drop,trackToggle,advanced;
+ private int shownZoom=-1;
  private final int rulerHeight,videoHeight,audioHeight,extraHeight,gutter;
  private final LinearLayout laneRow,labels;
  private List<Span> video=List.of(),titles=List.of(),soundEffects=List.of();
@@ -72,19 +78,30 @@ final class AudioCutLane extends LinearLayout {
   super(context);this.actions=actions==null?new Actions(){}:actions;
   setOrientation(VERTICAL);
   rulerHeight=dp(35);videoHeight=dp(42);audioHeight=dp(53);extraHeight=dp(40);gutter=dp(8);
-  LinearLayout toolbar=new LinearLayout(context);toolbar.setGravity(Gravity.CENTER_VERTICAL);
-  less=MontageUi.button(context,"−",false,()->changeZoom(.5));less.setContentDescription("Уменьшить таймлайн");
-  more=MontageUi.button(context,"+",false,()->changeZoom(2));more.setContentDescription("Увеличить таймлайн");
-  clock=new TextView(context);clock.setTextSize(13);clock.setTextColor(MontageUi.INK);
-  clock.setGravity(Gravity.CENTER);clock.setSingleLine(true);clock.setEllipsize(android.text.TextUtils.TruncateAt.END);
-  toolbar.addView(less,new LayoutParams(dp(54),dp(48)));
-  toolbar.addView(clock,new LayoutParams(0,-2,1));
-  toolbar.addView(more,new LayoutParams(dp(54),dp(48)));
+  float font=context.getResources().getConfiguration().fontScale;
+  boolean roomy=font<1.35f&&context.getResources().getConfiguration().screenWidthDp>=330;
+  LinearLayout toolbar=new LinearLayout(context);
+  toolbar.setOrientation(roomy?HORIZONTAL:VERTICAL);
+  toolbar.setGravity(Gravity.CENTER_VERTICAL);
+  less=MontageUi.button(context,"−",false,()->changeZoom(.5));less.setContentDescription("Уменьшить масштаб таймлайна");
+  more=MontageUi.button(context,"+",false,()->changeZoom(2));more.setContentDescription("Увеличить масштаб таймлайна");
+  clock=new TextView(context);clock.setTextSize(15);clock.setTextColor(MontageUi.INK);
+  clock.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);
+  clock.setGravity(roomy?Gravity.START|Gravity.CENTER_VERTICAL:Gravity.CENTER);
+  clock.setPadding(dp(6),dp(2),dp(6),dp(2));
+  clock.setSingleLine(true);clock.setEllipsize(android.text.TextUtils.TruncateAt.END);
+  LinearLayout zoomStrip=new LinearLayout(context);zoomStrip.setGravity(Gravity.CENTER_VERTICAL);
+  zoomLabel=new TextView(context);zoomLabel.setTextSize(11);zoomLabel.setTextColor(MontageUi.SUB);
+  zoomLabel.setGravity(Gravity.CENTER);zoomLabel.setPadding(dp(4),dp(2),dp(4),dp(2));
+  zoomStrip.addView(less,new LayoutParams(dp(48),dp(48)));
+  zoomStrip.addView(zoomLabel,roomy?new LayoutParams(dp(81),-2):new LayoutParams(0,-2,1));
+  zoomStrip.addView(more,new LayoutParams(dp(48),dp(48)));
+  toolbar.addView(clock,roomy?new LayoutParams(0,-2,1):new LayoutParams(-1,-2));
+  toolbar.addView(zoomStrip,new LayoutParams(roomy?-2:-1,-2));
   addView(toolbar,new LayoutParams(-1,-2));
 
   laneRow=new LinearLayout(context);laneRow.setBackgroundColor(PAPER);
   labels=MontageUi.column(context);
-  float font=context.getResources().getConfiguration().fontScale;
   int labelWidth=dp((int)(61*Math.min(1.55f,Math.max(1f,font))));
   laneRow.addView(labels,new LayoutParams(labelWidth,-1));
   scroll=new HorizontalScrollView(context){
@@ -102,19 +119,18 @@ final class AudioCutLane extends LinearLayout {
   rebuildRowLabels();
   selection=MontageUi.label(this,"",13,MontageUi.SUB);
   selection.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
-  LinearLayout main=tools(context);
-  mark=tool(main,"+ Метка",()->this.actions.addMarker(head));
-  split=tool(main,"Разделить",()->this.actions.split(track,head));
-  trim=tool(main,"Обрезать",()->this.actions.trim(track,chosen));
-  drop=tool(main,"Удалить",()->this.actions.delete(track,chosen));
-  join=tool(main,"Склеить со следующим",()->this.actions.join(track,chosen));
-  scan=tool(main,"Звуковая волна",()->this.actions.scanWave(track));
-  LinearLayout order=tools(context);
-  trackToggle=tool(order,"Дорожка",this::chooseTrack);
-  previous=tool(order,"‹ Фрагмент",()->pickRelative(-1));previous.setContentDescription("Выбрать предыдущий аудиофрагмент");
-  next=tool(order,"Фрагмент ›",()->pickRelative(1));next.setContentDescription("Выбрать следующий аудиофрагмент");
-  before=tool(order,"Сдвинуть влево",()->moveRelative(-1));
-  after=tool(order,"Сдвинуть вправо",()->moveRelative(1));
+  split=action("Разделить",true,()->this.actions.split(track,head));
+  split.setContentDescription("Разделить аудио у указателя");
+  trim=action("Обрезать",false,()->this.actions.trim(track,chosen));
+  trim.setContentDescription("Обрезать выбранный аудиофрагмент");
+  mark=action("+ Метка",false,()->this.actions.addMarker(head));
+  mark.setContentDescription("Поставить метку у указателя");
+  drop=action("Удалить",false,()->this.actions.delete(track,chosen));
+  drop.setContentDescription("Удалить выбранный аудиофрагмент");
+  pair(split,trim);pair(mark,drop);
+  trackToggle=action("Дорожка",false,this::chooseTrack);
+  advanced=action("Ещё инструменты",false,this::showAdvanced);
+  pair(trackToggle,advanced);
   syncControls();
  }
  private TextView laneLabel(Context context,String text,int color){
@@ -122,16 +138,41 @@ final class AudioCutLane extends LinearLayout {
   v.setSingleLine(true);v.setEllipsize(android.text.TextUtils.TruncateAt.END);v.setGravity(Gravity.CENTER);
   v.setTextColor(color);return v;
  }
- private LinearLayout tools(Context context){
-  HorizontalScrollView overflow=new HorizontalScrollView(context);
-  overflow.setFillViewport(false);overflow.setHorizontalScrollBarEnabled(false);overflow.setOverScrollMode(OVER_SCROLL_NEVER);
-  LinearLayout buttons=new LinearLayout(context);
-  overflow.addView(buttons,new FrameLayout.LayoutParams(-2,-2));
-  addView(overflow,new LayoutParams(-1,-2));return buttons;
+ private Button action(String label,boolean primary,Runnable work){
+  Button button=MontageUi.button(getContext(),label,primary,work);
+  button.setTextSize(13);return button;
  }
- private Button tool(LinearLayout into,String label,Runnable action){
-  Button b=MontageUi.button(getContext(),label,false,action);b.setSingleLine(true);b.setTextSize(12);
-  LayoutParams lp=new LayoutParams(-2,-2);lp.setMargins(0,dp(3),dp(5),dp(1));into.addView(b,lp);return b;
+ private void pair(Button first,Button second){
+  LinearLayout row=new LinearLayout(getContext());row.setOrientation(HORIZONTAL);
+  LayoutParams lp=new LayoutParams(0,-1,1);lp.setMarginEnd(dp(6));
+  row.addView(first,lp);row.addView(second,new LayoutParams(0,-1,1));
+  LayoutParams margin=new LayoutParams(-1,-2);margin.topMargin=dp(3);addView(row,margin);
+ }
+ private static void available(Button button,boolean enabled){
+  if(button.isEnabled()!=enabled)button.setEnabled(enabled);
+  float opacity=enabled?1f:.46f;if(button.getAlpha()!=opacity)button.setAlpha(opacity);
+ }
+ private void showAdvanced(){
+  Context context=getContext();
+  List<Span> selected=audio();boolean have=chosen>=0&&chosen<selected.size();
+  ScrollView content=new ScrollView(context);
+  LinearLayout options=MontageUi.column(context);options.setPadding(dp(14),dp(6),dp(14),dp(10));
+  content.addView(options,new FrameLayout.LayoutParams(-1,-2));
+  var menu=new android.app.AlertDialog.Builder(context).setTitle("Инструменты аудио")
+   .setView(content).setNegativeButton("Закрыть",null).create();
+  option(options,menu,"Склеить со следующим",editable&&have&&chosen+1<selected.size(),()->actions.join(track,chosen));
+  option(options,menu,"Показать звуковую волну",editable&&!selected.isEmpty(),()->actions.scanWave(track));
+  option(options,menu,"Разделить аудио по меткам",editable&&!selected.isEmpty()&&!markers.isEmpty(),actions::splitAtMarkers);
+  option(options,menu,"Убрать ближайшую метку",editable&&!markers.isEmpty(),actions::removeMarker);
+  option(options,menu,"Выбрать предыдущий фрагмент",!selected.isEmpty()&&(chosen<0||chosen>0),()->pickRelative(-1));
+  option(options,menu,"Выбрать следующий фрагмент",!selected.isEmpty()&&(chosen<0||chosen+1<selected.size()),()->pickRelative(1));
+  option(options,menu,"Переместить фрагмент раньше",editable&&have&&chosen>0,()->moveRelative(-1));
+  option(options,menu,"Переместить фрагмент позже",editable&&have&&chosen+1<selected.size(),()->moveRelative(1));
+  menu.show();
+ }
+ private void option(LinearLayout into,android.app.AlertDialog menu,String label,boolean enabled,Runnable run){
+  Button button=MontageUi.add(into,label,false,()->{menu.dismiss();run.run();});
+  available(button,enabled);
  }
  private int audioTop(){return rulerHeight+videoHeight;}
  private int titleTop(){return audioTop()+musicRows.size()*audioHeight;}
@@ -254,23 +295,24 @@ final class AudioCutLane extends LinearLayout {
   trackToggle.setVisibility(musicRows.size()>1?VISIBLE:GONE);trackToggle.setText(trackLabel(track)+" ▾");
   trackToggle.setContentDescription("Выбрать аудиодорожку. Сейчас "+trackLabel(track));
   boolean have=chosen>=0&&chosen<audio.size();
-  trim.setEnabled(editable&&have);drop.setEnabled(editable&&have);
-  join.setEnabled(editable&&have&&chosen+1<audio.size());
-  scan.setEnabled(editable&&!audio.isEmpty());
-  previous.setEnabled(audio.size()>0&&(chosen<0||chosen>0));
-  next.setEnabled(audio.size()>0&&(chosen<0||chosen+1<audio.size()));
-  before.setEnabled(editable&&have&&chosen>0);after.setEnabled(editable&&have&&chosen+1<audio.size());
-  if(!have)selection.setText(trackLabel(track)+": "+(audio.isEmpty()?"дорожка пуста":"нажми на фрагмент; удерживай для перестановки."));
+  available(trim,editable&&have);available(drop,editable&&have);
+  available(advanced,!audio.isEmpty()||!markers.isEmpty());
+  if(!have)selection.setText(audio.isEmpty()?"Аудиодорожка пуста":"Выбери аудиофрагмент на шкале.");
   else{
    Span s=audio.get(chosen);
-   selection.setText(trackLabel(track)+" · фрагмент "+(chosen+1)+" из "+audio.size()+" · "+MontagePolicy.clock(s.fromMs())+" — "+MontagePolicy.clock(s.toMs()));
+   selection.setText(trackLabel(track)+" · №"+(chosen+1)+" · "+MontagePolicy.clock(s.toMs()-s.fromMs()));
   }
  }
  private void syncClock(){
-  clock.setText(MontagePolicy.clock(head)+"  ·  "+Math.round(zoom*100)+"%");
-  clock.setContentDescription("Указатель "+MontagePolicy.clock(head)+". Масштаб "+Math.round(zoom*100)+" процентов.");
-  split.setEnabled(editable&&covered(head,true));mark.setEnabled(editable&&length>0);
-  less.setEnabled(length>0&&zoom>1.001);more.setEnabled(length>0&&zoom+0.001<maxZoom());
+  String position=MontagePolicy.clock(head);
+  clock.setText(position);clock.setContentDescription("Указатель "+position);
+  int percent=(int)Math.round(zoom*100);
+  if(shownZoom!=percent){
+   shownZoom=percent;zoomLabel.setText("Масштаб\n"+percent+"%");
+   zoomLabel.setContentDescription("Масштаб "+percent+" процентов");
+  }
+  available(split,editable&&covered(head,true));available(mark,editable&&length>0);
+  available(less,length>0&&zoom>1.001);available(more,length>0&&zoom+0.001<maxZoom());
  }
  private double maxZoom(){return Math.max(1,Math.min(128,length/1200d));}
  private void changeZoom(double by){
@@ -340,7 +382,7 @@ final class AudioCutLane extends LinearLayout {
     p.setColor(row==track?0xff1a3033:0xff162329);c.drawRect(left,top,right,top+audioHeight,p);
     p.setColor(GRID);c.drawLine(left,top,right,top,p);
     List<Span> audio=musicRows.get(row);
-    if(audio.isEmpty())empty(c,left,top,audioHeight,row==0?"Добавь музыку во вкладке «Звук»":"Пустая дорожка");
+    if(audio.isEmpty())empty(c,left,top,audioHeight,row==0?"Нажми, чтобы добавить музыку":"Нажми, чтобы добавить звук");
     for(int i=0;i<audio.size();i++)drawSpan(c,audio.get(i),i,top,audioHeight,row,left,right);
    }
    if(extras){
@@ -429,9 +471,10 @@ final class AudioCutLane extends LinearLayout {
    if(y<audioTop()||y>=titleTop())return -1;
    return (int)(y-audioTop())/audioHeight;
   }
-  private int hit(List<Span> spans,float x){
-   long at=time(x);
-   for(int n=0;n<spans.size();n++){Span s=spans.get(n);if(at>=s.fromMs()&&at<s.toMs())return n;}
+  private int hit(List<Span> spans,float positionX){
+   for(int n=0;n<spans.size();n++){
+    Span s=spans.get(n);if(positionX>=x(s.fromMs())&&positionX<x(s.toMs()))return n;
+   }
    return -1;
   }
   private void seekTouch(float x,boolean commit){
@@ -482,8 +525,12 @@ final class AudioCutLane extends LinearLayout {
      if(from>=0){if(editable&&to>=0&&from!=to)actions.move(movingRow,from,to);return true;}
      if(wasRuler){seekTouch(px,true);return true;}
      if(!wasMoved){
+      int videoIndex=py>=rulerHeight&&py<audioTop()?hit(video,px):-1;
+      boolean blankAudio=row>=0&&row<musicRows.size()&&musicRows.get(row).isEmpty();
       if(row>=0)select(row,which);
       seekTouch(px,true);performClick();
+      if(videoIndex>=0)actions.openVideo(videoIndex);
+      if(blankAudio&&editable)actions.addAudio(row);
       if(extras&&py>=titleTop()){
        if(py<effectTop())actions.openTitles(hit(titles,px));
        else actions.openEffects(hit(soundEffects,px));
