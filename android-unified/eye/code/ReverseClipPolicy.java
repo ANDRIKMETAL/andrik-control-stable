@@ -3,9 +3,10 @@ package com.andrikmetal.eyelocal;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Bounded, constant-frame-rate raster remap of a selected source interval. */
+/** Constant-frame-rate raster remap of the complete selected source interval. */
 final class ReverseClipPolicy {
- static final long MAX_MS=30_000;
+ static final long MIN_MS=350;
+ static final long FREE_FLOOR=128L*1024*1024;
  static final int FPS=30, MAX_LONG=1280, MAX_SHORT=720;
  record Size(int width,int height){}
  static Size size(int w,int h){
@@ -14,16 +15,26 @@ final class ReverseClipPolicy {
   return new Size(Math.max(2,((int)(w*scale))&~1),Math.max(2,((int)(h*scale))&~1));
  }
  static int count(long from,long to){
-  if(from<0||to<=from||to>Long.MAX_VALUE/1000||to-from<350||to-from>MAX_MS)
-   throw new IllegalArgumentException("Для обратного хода выдели от 0,35 до 30 секунд.");
-  return (int)(((to-from)*FPS+999)/1000);
+  if(from<0||to<=from||to>Long.MAX_VALUE/1000||to-from<MIN_MS)
+   throw new IllegalArgumentException("Для обратного хода выдели не меньше 0,35 секунды.");
+  long duration=to-from;
+  long frames=(duration*FPS+999)/1000;
+  if(frames>Integer.MAX_VALUE)throw new IllegalArgumentException("Не удалось рассчитать кадры клипа.");
+  return (int)frames;
+ }
+ static int bitRate(Size s){return Math.max(500_000,Math.min(8_000_000,s.width*s.height*6));}
+ static long requiredFreeBytes(Size size,long from,long to){
+  count(from,to);
+  long estimated=((to-from)*bitRate(size)+7999)/8000;
+  return FREE_FLOOR+estimated+estimated/8+1_048_576;
  }
  static long outputUs(int i){return (long)i*1_000_000/FPS;}
  static long sourceUs(long from,long to,int i){
   int frames=count(from,to);
   if(i<0||i>=frames)throw new IllegalArgumentException("Неверный номер кадра.");
-  // Probe at the center of each equal source interval, from right to left.
-  return to*1000-(2L*i+1)*(to-from)*1000/(2L*frames);
+  // Divide before multiplying so long intervals cannot overflow the timestamp product.
+  double interval=(to-from)*1000.0/frames;
+  return to*1000-(long)((i+.5)*interval);
  }
  static List<ReframePolicy.Key> shiftKeys(List<ReframePolicy.Key> source,long from,long to){
   // Effects, including zoom, keep their timeline direction; only the underlying video reverses.

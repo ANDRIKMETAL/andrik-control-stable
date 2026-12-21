@@ -42,6 +42,31 @@ public final class Montage141ReverseTest {
    assertFalse(StudioPhotoProvider.reverseRoot(home).exists());
   }
  }
+ @Test public void reverseAcceptsExistingMontageClipsLongerThanThirtySeconds()throws Exception{
+  try(var controller=Robolectric.buildActivity(Home.class).setup()){
+   var home=controller.get();home.showPanel("montage");
+   File root=StudioPhotoProvider.importRoot(home);assertTrue(root.isDirectory()||root.mkdirs());
+   File original=new File(root,"deafbeefdeadbeefdeadbeefdeadbeef.mp4");
+   Files.write(original.toPath(),new byte[]{1,2,3});
+   String uri=StudioPhotoProvider.importUri(home,original.getName()).toString();
+   for(String[] span:new String[][]{{"64","100","36"},{"0","120","120"},{"0","600","600"}}){
+    var draft=new Bundle();draft.putInt("count",1);draft.putInt("selected",0);
+    var clip=new Bundle();clip.putString("uri",uri);clip.putLong("duration",610_000L);
+    clip.putString("from",span[0]);clip.putString("to",span[1]);
+    clip.putInt("width",1920);clip.putInt("height",1080);draft.putBundle("clip.0",clip);
+    home.montage.restore(draft);
+    var dock=home.montage.dock();
+    assertTrue(button(dock,"Клип").performClick());
+    var reverse=button(dock,"Реверс");assertNotNull(reverse);assertTrue(reverse.isEnabled());assertTrue(reverse.performClick());
+    AlertDialog dialog=ShadowAlertDialog.getLatestAlertDialog();
+    assertNotNull(dialog);assertTrue(dialog.isShowing());
+    assertEquals("Развернуть",dialog.getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+    assertTrue(org.robolectric.Shadows.shadowOf(dialog).getMessage().toString().contains(span[2]+" с"));
+    assertTrue(dialog.getButton(DialogInterface.BUTTON_NEGATIVE).performClick());
+    assertEquals(span[1],home.montage.save().getBundle("clip.0").getString("to"));
+   }
+  }
+ }
  private static android.widget.Button button(android.view.View view,String text){
   if(view instanceof android.widget.Button b&&text.contentEquals(b.getText()))return b;
   if(view instanceof android.view.ViewGroup g)for(int i=0;i<g.getChildCount();i++){

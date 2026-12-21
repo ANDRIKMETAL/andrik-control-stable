@@ -22,7 +22,6 @@ import java.util.function.IntConsumer;
 
 /** Generates a private silent AVC proxy, without editing the original or buffering the entire clip. */
 final class ReverseClip {
- private static final long FREE_FLOOR=128L*1024*1024, MAX_STORAGE=512L*1024*1024;
  record Copy(File file,Uri uri,Film.Meta meta){}
  static synchronized Copy render(Context context,Uri input,long from,long to,
    BooleanSupplier cancel,IntConsumer progress)throws Exception{
@@ -32,16 +31,13 @@ final class ReverseClip {
   if(!root.isDirectory()&&!root.mkdirs())throw new IOException("Недоступна папка обратных клипов.");
   File[] files=root.listFiles();
   if(files==null)throw new IOException("Недоступна папка обратных клипов.");
-  long used=0;for(File f:files){
-   if(f.getName().endsWith(".partial")){f.delete();continue;}
-   used+=f.length();
-  }
-  long expected=((to-from)*8_000_000L/8000)+1_048_576;
-  if(used+expected>MAX_STORAGE||root.getUsableSpace()<FREE_FLOOR+expected)
-   throw new IOException("Не хватает места для обратной копии.");
+  for(File f:files)if(f.getName().endsWith(".partial"))f.delete();
   var original=new Film.Meta(context,input);
   if(to>original.ms)throw new IOException("Конец отрезка выходит за пределы видео.");
   var size=ReverseClipPolicy.size(original.w,original.h);
+  long required=ReverseClipPolicy.requiredFreeBytes(size,from,to);
+  if(root.getUsableSpace()<required)
+   throw new IOException("Не хватает места для обратной копии. Нужно примерно "+((required+999_999)/1_000_000)+" МБ свободного места.");
   var temp=File.createTempFile("reverse-", ".partial",root);
   File result=null;
   boolean published=false;
@@ -71,7 +67,7 @@ final class ReverseClip {
   try{
    var format=MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC,size.width(),size.height());
    format.setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-   format.setInteger(MediaFormat.KEY_BIT_RATE,Math.max(500_000,Math.min(8_000_000,size.width()*size.height()*6)));
+   format.setInteger(MediaFormat.KEY_BIT_RATE,ReverseClipPolicy.bitRate(size));
    format.setInteger(MediaFormat.KEY_FRAME_RATE,ReverseClipPolicy.FPS);
    format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1);
    format.setInteger(MediaFormat.KEY_MAX_B_FRAMES,0);
@@ -82,13 +78,17 @@ final class ReverseClip {
    muxer=new MediaMuxer(output.getAbsolutePath(),MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
    var drain=new Drain(encoder,muxer);
    try(var gl=new FrameSurface(surface,size)){
+    int lastPercent=-1;
     for(int i=0;i<frames;i++){
      check(cancel);
+     if(i%ReverseClipPolicy.FPS==0&&output.getUsableSpace()<ReverseClipPolicy.FREE_FLOOR)
+      throw new IOException("Во время обратной обработки закончилось место. Исходник не изменён.");
      Bitmap frame=r.getScaledFrameAtTime(ReverseClipPolicy.sourceUs(from,to,i),MediaMetadataRetriever.OPTION_CLOSEST,size.width(),size.height());
      if(frame==null)throw new IOException("Телефон не смог прочитать один из кадров отрезка.");
      try{gl.draw(frame,ReverseClipPolicy.outputUs(i));}finally{frame.recycle();}
      drain.read(false,cancel);
-     if(i%5==0)progress.accept(i*100/frames);
+     int percent=(int)(i*100L/frames);
+     if(percent!=lastPercent){lastPercent=percent;progress.accept(percent);}
     }
     encoder.signalEndOfInputStream();
     drain.read(true,cancel);

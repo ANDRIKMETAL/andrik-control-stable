@@ -2066,9 +2066,9 @@ final class MontageProject extends LinearLayout {
   }
   long from,to;
   try{from=before.begin();to=before.end();ReverseClipPolicy.count(from,to);}
-  catch(IllegalArgumentException ex){message("Для обратного хода выдели от 0,35 до 30 секунд.");return;}
+  catch(IllegalArgumentException ex){message("Проверь границы: для обратного хода нужно не меньше 0,35 секунды.");return;}
   new AlertDialog.Builder(home).setTitle("Обратный ход")
-   .setMessage("Выбранный отрезок пойдёт задом наперёд. Копия до 720p, без исходного звука. Отдельная музыка останется на месте. Исходный файл не изменится.")
+   .setMessage("Отрезок "+MontagePolicy.seconds(to-from)+" с пойдёт задом наперёд целиком. Копия до 720p без звука клипа; отдельная музыка останется на месте. Исходник не изменится. Длинный отрезок может обрабатываться долго.")
    .setNegativeButton("Отмена",null).setPositiveButton("Развернуть",(d,w)->{
     if(canEditReframe(before)&&available(before))startReverse(before,from,to);
    }).show();
@@ -2086,6 +2086,7 @@ final class MontageProject extends LinearLayout {
   var dialog=new AlertDialog.Builder(home).setTitle("Готовлю обратный ход…").setView(holder)
    .setNegativeButton("Отменить",(d,w)->cancelled.set(true)).create();
   dialog.setCanceledOnTouchOutside(false);dialog.setOnCancelListener(d->cancelled.set(true));dialog.show();
+  if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
   new Thread(()->{
    ReverseClip.Copy result=null;String problem=null;
    try{
