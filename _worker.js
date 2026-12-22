@@ -18546,8 +18546,79 @@ const direct=parseInt(m.track||'',10);if(Number.isFinite(direct)&&direct>=1&&dir
 return 0;
 }
 function trikaTrackTitleR517(object){const n=trikaTrackNumberR517(object);return n?TRIKA_TRACKS_R517[n]:''}
+// Static mastering release. Only this named ZIP can be read; original/radio keys are unchanged.
+const VNE_MASTER_ALIAS = 'vne-imen-lufs15';
+const VNE_MASTER_ZIP = 'ANDRIK-VNE-IMEN-15-LUFS-MP3.zip';
+const VNE_MASTER_KEY = 'web-masters/vne-imen-lufs15-v1/'+VNE_MASTER_ZIP;
+const VNE_MASTER_FILES = Object.freeze(['01-bezdna-eto-ty','02-ne-sotvori-sebe-kumira','03-poka-ne-prishla-mysl','04-bezmolvnyy-svet','05-tishina-vnutri','06-shakti-plamya-i-sut','07-zhivi-seychas','08-zdes-i-seychas','09-ne-derzhi-nebo','10-om-ya-okean','11-nothing-to-become'].map(x=>x+'.mp3'));
+let vneMasterIndexCache = null;
+async function vneMasterIndex(bucket) {
+  const head=await bucket.head(VNE_MASTER_KEY);
+  if(!head) return null;
+  const tag=String(head.etag||head.httpEtag||''), size=Number(head.size);
+  if(vneMasterIndexCache && tag && tag===vneMasterIndexCache.tag) return vneMasterIndexCache;
+  if(size<22 || size>200*1024*1024) throw Error('master ZIP size');
+  const len=Math.min(size,65557), tailAt=size-len, tail=await r2BytesR1176(bucket,VNE_MASTER_KEY,tailAt,len);
+  if(tail.length!==len)throw Error('short ZIP read');
+  let end=-1;
+  for(let p=len-22;p>=0;p--)if(zipU32R1176(tail,p)===0x06054b50 && p+22+zipU16R1176(tail,p+20)===len){end=p;break}
+  if(end<0 || zipU16R1176(tail,end+4)||zipU16R1176(tail,end+6))throw Error('invalid ZIP end');
+  const count=zipU16R1176(tail,end+10), bytes=zipU32R1176(tail,end+12), start=zipU32R1176(tail,end+16);
+  if(count<11||count>20||zipU16R1176(tail,end+8)!==count||bytes>32768||start+bytes!==tailAt+end)throw Error('invalid directory');
+  const dir=start>=tailAt?tail.subarray(start-tailAt,start-tailAt+bytes):await r2BytesR1176(bucket,VNE_MASTER_KEY,start,bytes);
+  const tracks={}, seen=new Set(), records=[];
+  let p=0;
+  for(let i=0;i<count;i++){
+    if(p+46>dir.length||zipU32R1176(dir,p)!==0x02014b50)throw Error('invalid entry');
+    const flags=zipU16R1176(dir,p+8),method=zipU16R1176(dir,p+10),packed=zipU32R1176(dir,p+20),n=zipU32R1176(dir,p+24),nameLen=zipU16R1176(dir,p+28),offset=zipU32R1176(dir,p+42);
+    const next=p+46+nameLen+zipU16R1176(dir,p+30)+zipU16R1176(dir,p+32);
+    if(next>dir.length||!nameLen||nameLen>256||offset+30+nameLen+packed>start)throw Error('bounds');
+    const name=zipDecodeNameR1176(dir.subarray(p+46,p+46+nameLen),flags);
+    if(seen.has(name)||/[\\\/]/.test(name))throw Error('invalid filename');seen.add(name);
+    const record={name,n,offset,nameLen,flags,method,packed}; records.push(record);
+    if(/\.mp3$/i.test(name)){
+      const no=VNE_MASTER_FILES.indexOf(name)+1;
+      if(!no || (flags & ~0x800) || method!==0 || !n || packed!==n || n>40*1024*1024)throw Error('invalid master track');
+      tracks[no]=record;
+    }
+    p=next;
+  }
+  if(p!==dir.length || Object.keys(tracks).length!==11)throw Error('incomplete master');
+  records.sort((a,b)=>a.offset-b.offset).forEach((r,i)=>{r.limit=records[i+1]?.offset??start;if(r.offset+30+r.nameLen+r.packed>r.limit)throw Error('overlapping entries')});
+  return vneMasterIndexCache={tag,tracks,size,uploaded:head.uploaded||null};
+}
+async function handleVneMasterTrack(request,env){
+  const u=new URL(request.url), n=u.searchParams.get('track')||'';
+  if(!/^(?:[1-9]|10|11)$/.test(n))return new Response('Track must be 1..11',{status:400});
+  const bucket=getMusicBucketR314(env); if(!bucket)return new Response('Music storage unavailable',{status:503});
+  try {
+    const index=await vneMasterIndex(bucket);if(!index)return new Response('Master not staged',{status:404});
+    const r=index.tracks[n];
+    if(r.dataOffset===undefined){
+      const local=await r2BytesR1176(bucket,VNE_MASTER_KEY,r.offset,30+r.nameLen);
+      if(local.length!==30+r.nameLen || zipU32R1176(local,0)!==0x04034b50 || zipU16R1176(local,6)!==r.flags||zipU16R1176(local,8)!==0||zipU32R1176(local,18)!==r.n||zipU32R1176(local,22)!==r.n||zipU16R1176(local,26)!==r.nameLen || zipDecodeNameR1176(local.subarray(30),r.flags)!==r.name)throw Error('local header mismatch');
+      const pos=r.offset+30+r.nameLen+zipU16R1176(local,28);
+      if(pos+r.n>r.limit)throw Error('unsafe slice');r.dataOffset=pos;
+    }
+    const headers=new Headers({'content-type':'audio/mpeg','accept-ranges':'bytes','x-content-type-options':'nosniff','cache-control':'public, max-age=3600','content-disposition':(u.searchParams.get('download')==='1'?'attachment':'inline')+'; filename="'+r.name+'"','etag':'"vne15-'+index.tag.replace(/[^a-zA-Z0-9-]/g,'')+'-'+n+'"'});
+    const range=request.headers.get('range'), ifRange=request.headers.get('if-range');
+    const slice=(!ifRange||ifRange===headers.get('etag'))&&range?parseVideoRangeR559(range,r.n,r.n):null;
+    if(slice?.invalid){headers.set('content-range','bytes */'+r.n);return new Response(null,{status:416,headers})}
+    const size=slice?slice.length:r.n; headers.set('content-length',String(size));
+    if(slice)headers.set('content-range','bytes '+slice.offset+'-'+slice.end+'/'+r.n);
+    let stream=null;
+    if(request.method!=='HEAD'){
+      const obj=await bucket.get(VNE_MASTER_KEY,{range:{offset:r.dataOffset+(slice?slice.offset:0),length:size},onlyIf:{etagMatches:index.tag}});
+      if(!obj||!obj.body)throw Error('unavailable master');
+      stream=obj.body;
+    }
+    return new Response(stream,{status:slice?206:200,headers});
+  }catch(_){return new Response('Master temporarily unavailable',{status:503,headers:{'cache-control':'no-store'}})}
+}
+
 function musicAlbumDefR446(value){
 const slug=String(value||'').trim().toLowerCase();
+if(slug===VNE_MASTER_ALIAS)return {...MUSIC_ALBUMS_R446['vne-imen'],slug,zipKey:VNE_MASTER_KEY,zipName:VNE_MASTER_ZIP};
 return MUSIC_ALBUMS_R446[slug]||null;
 }
 function musicAlbumTrackSortR446(a,b){
@@ -18678,6 +18749,7 @@ async function handleMusicAlbumMultipartStartR446(request,env){
 if(!adminAuthorized(request,env))return json({ok:false,error:'unauthorized'},401);
 const bucket=getMusicBucketR314(env); if(!bucket)return json({ok:false,error:'music-bucket-not-configured'},503);
 const def=musicAlbumDefR446(new URL(request.url).searchParams.get('album')); if(!def)return json({ok:false,error:'invalid-album'},400);
+if(def.slug===VNE_MASTER_ALIAS&&await bucket.head(def.zipKey))return json({ok:false,error:'immutable-web-master-exists'},409);
 const status=await musicAlbumStatusOneR446(bucket,def,true);
 const directArchive=new URL(request.url).searchParams.get('direct')==='1';
 if(!status.trackCount&&!directArchive)return json({ok:false,error:'album-empty',message:`В R2 не найдено MP3 для ${def.label}.`},409);
@@ -18711,6 +18783,7 @@ const normalized=parts.map(p=>({partNumber:parseInt(p?.partNumber,10),etag:Strin
 if(!normalized.length||normalized.length!==parts.length)return json({ok:false,error:'invalid-multipart-parts'},400);
 try{
 const upload=bucket.resumeMultipartUpload(def.zipKey,uploadId);
+if(def.slug===VNE_MASTER_ALIAS&&await bucket.head(def.zipKey))return json({ok:false,error:'immutable-web-master-exists'},409);
 const object=await upload.complete(normalized);
 const status=await musicAlbumStatusOneR446(bucket,def,true);
 return json({ok:true,album:status,etag:object?.httpEtag||'',message:`${def.label}: ZIP сохранён в R2 ✅`});
@@ -23036,6 +23109,7 @@ if (path === '/api/music/covers-archive-track' && (request.method === 'GET' || r
 if (path === '/api/music/covers-full-zip' && (request.method === 'GET' || request.method === 'HEAD')) return await handleCoversFullZipR1209(request, env);
 if (path === '/api/music/albums/status' && request.method === 'GET') return await handleMusicAlbumsPublicStatusR446(request, env);
 if (path === '/api/music/album-download' && (request.method === 'GET' || request.method === 'HEAD')) return await handleMusicAlbumDownloadR446(request, env);
+if (path === '/api/music/vne-imen-master' && (request.method === 'GET' || request.method === 'HEAD')) return await handleVneMasterTrack(request, env);
 if (path === '/api/music/silent-archive-track' && (request.method === 'GET' || request.method === 'HEAD')) return await handleSilentArchiveTrackR1199(request, env);
 if (path === '/api/control/music/single/publish-latest' && request.method === 'POST') return await handleMusicSinglePublishR616(request, env);
 if (path === '/api/control/music/singles/dedupe-titles' && ['GET','POST'].includes(request.method)) return await handleMusicSingleTitleDedupeR1028(request, env);
