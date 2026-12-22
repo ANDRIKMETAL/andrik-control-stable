@@ -1,7 +1,7 @@
 /* Run with Node and Playwright's Chromium (CHROMIUM_PATH may override). No external API requests. */
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
-const pagePath='/radio-youtube-admin.html', asset='/assets/radio-remote-control-r926.js';
+const pagePath='/radio-youtube-admin.html', asset='/assets/radio-remote-control-r1704.js';
 const action='loudness-new-r1098';
 let browser;
 test.before(async()=>{browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,headless:true})});
