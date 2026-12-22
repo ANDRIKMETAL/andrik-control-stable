@@ -18725,6 +18725,21 @@ const albums=[];
 for(const def of defs)albums.push(await musicAlbumStatusOneR446(bucket,def,true));
 return json({ok:true,albums,checkedAt:new Date().toISOString(),builder:'browser-multipart-r446'});
 }
+// This presentation adapter is deliberately separate from radio and storage inventory.
+async function useVneWebMaster(album,bucket){
+  if(album.slug!=='vne-imen')return;
+  const ix=await vneMasterIndex(bucket);
+  if(!ix)return;
+  for(const t of album.tracks){
+    const no=VNE_MASTER_FILES.indexOf(t.key.slice('albums/vne-imen/'.length))+1, e=ix.tracks[no];
+    if(!e)continue;
+    t.url='/api/music/vne-imen-master?track='+no;
+    t.downloadUrl=t.url+'&download=1';t.size=e.n;t.uploaded=ix.uploaded;
+  }
+  album.totalBytes=album.tracks.reduce((sum,t)=>sum+Number(t.size||0),0);
+  album.zip={exists:true,key:VNE_MASTER_KEY,name:VNE_MASTER_ZIP,size:ix.size,uploaded:ix.uploaded,downloadUrl:'/api/music/album-download?album='+VNE_MASTER_ALIAS};
+  album.loudnessLufs=-15;
+}
 async function handleMusicAlbumsPublicStatusR446(request,env){
 const bucket=getMusicBucketR314(env); if(!bucket)return json({ok:false,error:'music-bucket-not-configured'},503);
 const {removed}=await readCategoryRemovals(bucket);
@@ -18737,9 +18752,10 @@ for(const def of Object.values(MUSIC_ALBUMS_R446)){
     album.trackCount=album.tracks.length;
     album.totalBytes=album.tracks.reduce((bytes,t)=>bytes+t.size,0);
   }
+  if(def.slug==='vne-imen')await useVneWebMaster(album,bucket).catch(()=>{});
   albums.push(album);
 }
-return json({ok:true,albums,checkedAt:new Date().toISOString(),version:'R1210-SILENT-ZIP-NATIVE'},200,JSON_HEADERS);
+return json({ok:true,albums,checkedAt:new Date().toISOString(),version:'VNE-IMEN-WEB-MASTER-LUFS15-1'},200,JSON_HEADERS);
 }
 function musicAlbumUploadIdR446(request){
 const value=String(new URL(request.url).searchParams.get('uploadId')||'').trim();
@@ -18821,7 +18837,12 @@ return new Response(object.body,{status:200,headers:h});
 async function handleMusicAlbumDownloadR446(request,env){
 const bucket=getMusicBucketR314(env); if(!bucket)return json({ok:false,error:'music-bucket-not-configured'},503);
 const def=musicAlbumDefR446(new URL(request.url).searchParams.get('album')); if(!def)return json({ok:false,error:'invalid-album'},400);
-const object=await bucket.get(def.zipKey);
+// Keep the familiar public ZIP address. Authenticated assembly and physical originals stay unchanged.
+if(def.slug==='vne-imen'&&await bucket.head(VNE_MASTER_KEY)){
+  const alias=new URL(request.url);alias.searchParams.set('album',VNE_MASTER_ALIAS);
+  return new Response(null,{status:307,headers:{location:alias.toString(),'cache-control':'no-store'}});
+}
+const object=request.method==='HEAD'?await bucket.head(def.zipKey):await bucket.get(def.zipKey);
 if(!object)return json({ok:false,error:'zip-not-built',message:'Архив альбома ещё не собран.'},404);
 const h=new Headers();h.set('content-type','application/zip');h.set('content-disposition',`attachment; filename=\"${def.zipName}\"`);h.set('cache-control','public, max-age=3600');h.set('x-content-type-options','nosniff');
 if(object.size)h.set('content-length',String(object.size));
