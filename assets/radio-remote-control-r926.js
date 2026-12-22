@@ -67,6 +67,28 @@ setText('youtubeRadioTracksR565',num(inventoryCatalogR1219.officialFallback));
 setText('youtubeRadioSinglesR805',`${num(inventoryCatalogR1219.singlesFallback)} / ${num(inventoryCatalogR1219.extended)}`);
 }
 }
+const loudAction='loudness-new-r1098';
+let loudReceipt=null,loudPending=false;
+function loudNotice(text,kind=''){
+ const el=document.getElementById('loudnessNotice');if(!el)return;
+ if(el.textContent!==text)el.textContent=text;
+ el.dataset.kind=kind;
+}
+function loudAccess(e){
+ if(e.status===401||e.status===403)return 'Нужен вход владельца. Войди в контрольку и повтори.';
+ if(e.data?.error==='command-busy')return 'Сервер уже выполняет другую команду. Дождись её завершения.';
+ return 'Нет подтверждения от сервера: '+String(e.message||e);
+}
+function loudContext(data,blocked){
+ if(loudPending)return;
+ if(blocked){loudNotice(blocked,'bad');return}
+ if(loudReceipt){loudNotice(loudReceipt.text,loudReceipt.kind);return}
+ const state=data.agent?.status?.loudnessR1137?.state;
+ loudNotice(state==='COMPLETE'?'Все треки радио уже проанализированы.':
+ state==='RUNNING'?'Анализ идёт на VPS. Страница может быть закрыта.':
+ state==='PAUSED'?'Анализ приостановлен для защиты эфира.':
+ 'Кнопка запускает анализ недостающих MP3 для эфира. Исходные файлы не меняются.');
+}
 function renderLoudnessR1137(s){
 const l=s?.loudnessR1137||{};
 const card=document.getElementById('loudnessStatusR1137');if(!card)return;
@@ -123,6 +145,11 @@ const needsR867=r867Only.has(action),needsR926=r926Only.has(action),needsR1098=r
 b.disabled=busy||active||!online||(needsR867&&!hasR867Agent(data))||(needsR926&&!hasR926Agent(data))||(needsR1098&&!hasR1098Agent(data))||(needsR1264&&!hasR1264Agent(data))||(needsR1265&&!hasR1265Agent(data));
 b.title=!online?'OVH Agent offline':needsR1265&&!hasR1265Agent(data)?'Нужен OVH Agent R1265+ для R2 Compact GOLD':needsR1264&&!hasR1264Agent(data)?'Нужен OVH Agent R1264+':needsR1098&&!hasR1098Agent(data)?'Нужен OVH Agent R1098+ (R1138 рекомендуется)':needsR926&&!hasR926Agent(data)?'Нужен OVH Agent R926+':needsR867&&!hasR867Agent(data)?'Нужен OVH Agent R867+':' ';
 });
+if(document.getElementById('loudnessNotice')){
+ const blocked=!online?'Радиосервер недоступен.':!hasR1098Agent(data)?'Агент радиосервера не поддерживает анализ громкости.':
+ active?'Сервер выполняет команду: '+cmd.action+'.':busy?'Дождись завершения текущей команды.':'';
+ loudContext(data,blocked);
+}
 document.querySelectorAll('[data-radio-command-state]').forEach(el=>{
 el.textContent=stale?`⚠ ${cmd.action||'команда'} зависла — управление разблокировано`:active?`OVH: ${cmd.action} · ${cmd.state==='queued'?'в очереди':'выполняется…'}`:res?.finishedAt?`${res.ok?'✅':'❌'} ${res.action||''} · ${fmt(res.finishedAt)}`:'Готов к команде';
 });
@@ -135,24 +162,24 @@ const ticker=tickerTextFrom(data);lastServerTicker=ticker;
 document.querySelectorAll('[data-radio-ticker-input]').forEach(el=>{if(document.activeElement!==el&&el.value!==ticker)el.value=ticker});
 document.querySelectorAll('[data-radio-ticker-live]').forEach(el=>el.textContent=ticker||'—');
 }
-async function refresh(){
+async function refresh(strict=false){
 try{const d=await (window.AndrikRadioStatusR1633?window.AndrikRadioStatusR1633(busy):api('/api/control/radio-remote-r627/status'));render(d);return d}
-catch(e){setMsg(e.status===401?'Нужен вход владельца.':`OVH статус: ${e.message}`,'bad');return null}
+catch(e){setMsg(e.status===401?'Нужен вход владельца.':`OVH статус: ${e.message}`,'bad');if(!loudPending)loudNotice(loudAccess(e),'bad');if(strict===true)throw e;return null}
 }
-async function waitAgent(action,createdAt,id){
+async function waitAgent(action,createdAt,id,onState){
 const createdMs=Date.parse(createdAt||'')||Date.now();
 const timeoutMs=action==='gold-restore'?720000:105000;
 const until=Date.now()+timeoutMs;
 while(Date.now()<until){
 await sleep(1700);
-const d=await refresh();if(!d)continue;
+const d=await refresh(action===loudAction);if(!d)continue;
 const r=d.result||{},c=d.command||{};
 const doneAt=Date.parse(r.finishedAt||'')||0;
-if(r.action===action&&doneAt>=createdMs-1500){
+if(r.action===action&&(action===loudAction?r.id===id:doneAt>=createdMs-1500)){
 if(!r.ok)throw new Error(String(r.output||`${action} failed`).trim());
 return d;
 }
-if(c.id===id&&['queued','running'].includes(String(c.state||'')))continue;
+if(c.id===id&&['queued','running'].includes(String(c.state||''))){onState?.(c.state);continue}
 }
 throw new Error(`OVH не завершил ${action} за ${Math.round(timeoutMs/1000)} сек.`);
 }
@@ -431,19 +458,26 @@ finally{busy=false;await refresh()}
 }
 async function loudnessNewR1098(){
 if(busy)return;
-busy=true;render(lastRemote||{});
+busy=true;loudPending=true;loudReceipt=null;
+const report=(text,kind)=>{loudNotice(text,kind);setMsg(text,kind)};
 try{
-setMsg('🎚️ R1137 SAFE: считаю недостающие MP3 и запускаю один безопасный анализ…','work');
-const d=await agentAction('loudness-new-r1098');
-const out=String(d?.result?.output||'R1137 SAFE LOUDNESS STARTED ✅');
-setResult(out);
-if(/MISSING\s*=\s*0|нет новых|nothing to do/i.test(out))setMsg('✅ Все MP3 уже имеют точный R747-анализ.','ok');
-else if(/ALREADY RUNNING/i.test(out))setMsg('🎚️ R1137 уже работает в фоне.','ok');
-else setMsg('🎚️ R1137 SAFE запущен · MP3 не переписываются · эфир не перезапускается.','ok');
+render(lastRemote||{});
+report('Передаю команду анализа на радиосервер…','work');
+const ack=await api('/api/control/radio-remote-r627/command',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:loudAction})});
+const c=ack.command;
+if(!ack.ok||!c?.id||c.action!==loudAction)throw new Error('Сервер не подтвердил постановку в очередь.');
+const progress=state=>report(state==='running'?'VPS получил команду. Проверяю запуск анализатора…':'Команда в очереди. Жду ответа VPS…','work');
+progress(c.state);
+const d=await waitAgent(loudAction,c.createdAt,c.id,progress);
+const out=String(d.result.output||'');setResult(out);
+const text=/MISSING\s*=\s*0\b|нет новых|nothing to do/i.test(out)?'Все MP3 радио уже проанализированы.':
+ /ALREADY RUNNING/i.test(out)?'Анализ уже идёт на VPS. Дубликат не запущен.':
+ /(?:^|\n)STARTED\s|R1137_SAFE_LOUDNESS[^\n]*STARTED/i.test(out)?'VPS подтвердил запуск. Счётчик обновится после обработки трека.':
+ 'VPS ответил, но запуск анализатора не подтверждён.';
+loudReceipt={text,kind:/не подтверждён/.test(text)?'bad':'ok'};report(text,loudReceipt.kind);
 }catch(e){
-setMsg(`Нормализация новых треков: ${e.message||e}`,'bad');
-setResult(`R1137 SAFE LOUDNESS ERROR\n${e.message||e}`);
-}finally{busy=false;await refresh()}
+const text=loudAccess(e);loudReceipt={text,kind:'bad'};report(text,'bad');setResult(text);
+}finally{busy=false;loudPending=false;await refresh()}
 }
 async function saveTicker(text){
 if(tickerSaving)return;
