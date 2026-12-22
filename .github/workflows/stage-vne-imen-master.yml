@@ -1,0 +1,36 @@
+name: Stage Vne Imen web master
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/stage-vne-imen-master.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vne-imen-lufs15-stage-v1
+  cancel-in-progress: false
+
+jobs:
+  stage:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    container: debian:13-slim
+    timeout-minutes: 20
+    steps:
+      - name: Install audio tools
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends ca-certificates ffmpeg python3
+      - name: Check out authorized production revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build and verify each track
+        run: python3 scripts/stage-vne-imen-master.py render --work "$RUNNER_TEMP/vne-imen-master"
+      - name: Transfer versioned ZIP and independently check all readbacks
+        env:
+          ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
+        run: python3 scripts/stage-vne-imen-master.py upload --work "$RUNNER_TEMP/vne-imen-master"

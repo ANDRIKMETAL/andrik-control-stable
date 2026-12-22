@@ -1,0 +1,90 @@
+[
+  {
+    "title": "Бездна это ты",
+    "file": "01-bezdna-eto-ty.mp3",
+    "bytes": 11909856,
+    "sha256": "4965bf54f9c6f320ade1377ca7d32288ea639243c1c33de64ba1f776993c0ef3",
+    "i": -12.11,
+    "tp": -0.8
+  },
+  {
+    "title": "Не сотвори себе кумира",
+    "file": "02-ne-sotvori-sebe-kumira.mp3",
+    "bytes": 8156771,
+    "sha256": "9673058ce553eeeb863653e649729e61dc8308ccf178e720f5b3228c6923e640",
+    "i": -15.35,
+    "tp": -3.1
+  },
+  {
+    "title": "Пока не пришла мысль",
+    "file": "03-poka-ne-prishla-mysl.mp3",
+    "bytes": 8407065,
+    "sha256": "ce36f7e9f796dabd6f5b6c3561f5467a3fa3a2dea4bb7bb3dfa5374b9e448f25",
+    "i": -15.38,
+    "tp": -3.25
+  },
+  {
+    "title": "Безмолвный свет",
+    "file": "04-bezmolvnyy-svet.mp3",
+    "bytes": 13574444,
+    "sha256": "2cbeeebeb8897768f9364bd19125f10b0569ad6f15e0f3ba9e1bf3270e9f1745",
+    "i": -10.93,
+    "tp": 0.37
+  },
+  {
+    "title": "Тишина внутри",
+    "file": "05-tishina-vnutri.mp3",
+    "bytes": 7542766,
+    "sha256": "fa046eba1d9c23baa100bb8f29b51fb9d87a94a1ce19b9737165661f250d6cfe",
+    "i": -15.01,
+    "tp": -3.62
+  },
+  {
+    "title": "Шакти — Пламя и суть",
+    "file": "06-shakti-plamya-i-sut.mp3",
+    "bytes": 6750155,
+    "sha256": "7dd74b7412309db536992799e315bd782bd49f97e805fb8a44ef92dd0e2a88e3",
+    "i": -15.39,
+    "tp": -3.9
+  },
+  {
+    "title": "Живи сейчас",
+    "file": "07-zhivi-seychas.mp3",
+    "bytes": 14287963,
+    "sha256": "39ee1b924a651d5382193a291882802272243dcf4c0aa1f09867ecec6ac03a8c",
+    "i": -12.91,
+    "tp": -0.89
+  },
+  {
+    "title": "Здесь и сейчас",
+    "file": "08-zdes-i-seychas.mp3",
+    "bytes": 8243022,
+    "sha256": "8ca0306ee0a1ee522e31c452339a6d45e325638190e4be41c34c76e2fd49a585",
+    "i": -14.63,
+    "tp": -3.32
+  },
+  {
+    "title": "Не держи небо",
+    "file": "09-ne-derzhi-nebo.mp3",
+    "bytes": 13985324,
+    "sha256": "8d38bacf387d57a8da630f5d804d3db53c65c31d39f1374e591cc38d5e08bde3",
+    "i": -15.21,
+    "tp": -4.15
+  },
+  {
+    "title": "ОМ (Я — ОКЕАН)",
+    "file": "10-om-ya-okean.mp3",
+    "bytes": 7966187,
+    "sha256": "fb63f36034a8c18f7d919dbfc576da2b5412db64c10c81021b22ba34ff2f96e9",
+    "i": -16.2,
+    "tp": -4.89
+  },
+  {
+    "title": "Nothing To Become",
+    "file": "11-nothing-to-become.mp3",
+    "bytes": 6325657,
+    "sha256": "7d9ae4749e2b10c686660541b6c4e3e51e17356000299154fdea1a430deb126d",
+    "i": -16.33,
+    "tp": -4.71
+  }
+]
