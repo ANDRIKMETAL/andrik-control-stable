@@ -1,77 +1,132 @@
 package com.andrikmetal.eyelocal;
 
-import java.util.Locale;
-
 final class MasterPresets {
  static final String[] NAMES={"ANDRIK Signature","Suno Mastering","Heavy Metal","Power Metal","Melodic Metal",
   "Symphonic Metal","Atmospheric Metal","Industrial Metal","Acoustic","Live Sound","Streaming","Radio","Custom"};
- // target, EQ frequency, EQ dB, low shelf, high shelf, compression ratio, de-ess depth, stereo width, saturation
+ // Target, bell Hz/dB, bass, treble, ratio, de-ess, width, saturation, presence at 2.4 kHz.
+ // These are starting points. Auto adapts from the selected profile, never from a previous render.
  private static final double[][] MAP={
-  {-12,320,-.8,-.4,.15,1.22,.55,1.02,.08},{-14,340,-.55,-.25,-.2,1.12,.8,1,.04},
-  {-12,280,-1,-.35,.2,1.24,.55,1,.06},{-10,340,-.7,-.15,.45,1.27,.45,1.025,.07},
-  {-12,280,-.65,-.3,.22,1.19,.45,1.025,.05},{-13,320,-.35,-.3,.2,1.14,.42,1.04,.04},
-  {-14,420,-.25,-.35,.04,1.07,.22,1.045,.025},{-10,220,-.85,.08,-.2,1.36,.65,1,.14},
-  {-16,250,-.35,-.35,.14,1.05,.35,1,0},{-14,315,-.62,-.48,-.1,1.22,.50,.96,.04},
-  {-14,1000,0,0,0,1,0,1,0},{-12,315,-.4,-.25,-.2,1.30,.65,.95,.05},
-  {-14,1000,0,0,0,1,0,1,0}
+  {-12,320,-1.55, .25, 1.10,1.24,1.15,1.075,.08,1.45},
+  {-14,380,-1.35, .50,-1.15,1.10,2.25,1.025,.04, .65},
+  {-12,270,-1.85,1.15,  .30,1.30,1.05,1.045,.11,1.80},
+  {-10,350,-1.10, .45, 1.40,1.28,1.20,1.085,.08,1.05},
+  {-12,290, -.85, .60,  .70,1.18, .90,1.090,.05,1.30},
+  {-13,320, -.65, .05,  .95,1.12, .70,1.110,.03, .55},
+  {-14,420, -.40, .30, 1.25,1.06, .55,1.130,.02,-.35},
+  {-10,220,-1.45,1.45, -.60,1.38,1.40,1.025,.18,1.10},
+  {-16,250, -.55,-.30,  .55,1.05, .45,1.015,  0, .45},
+  {-14,315,-1.30,-.70, -.25,1.20,1.00, .965,.04, .85},
+  {-14,310, -.35,   0,  .15,1.06, .50,1.000,  0, .35},
+  {-12,315, -.90,-.55, -.45,1.34,1.50, .940,.07,1.45},
+  {-14,1000,   0,   0,    0,   1,   0,1.000,  0,   0}
  };
  static MasterBackend.Options preset(int n){
   double[] p=MAP[Math.max(0,Math.min(MAP.length-1,n))];
   return new MasterBackend.Options(new MasterDsp.Settings(p[1],1,p[2],p[3],p[4],-16,p[5],
-    3500,-21,0,7200,-22,p[6],p[7],0,0,p[8]),p[0],n==9?-1.5:-1,true,true,false,
+    3500,-21,0,7200,-22,p[6],p[7],0,0,p[8],p[9]),p[0],n==9?-1.5:-1,true,true,false,
     MasterBackend.Format.WAV24,0,320);
  }
  static MasterBackend.Options auto(MasterBackend.Options base,MasterAnalysis.Result x,int intensity,MasterAnalysis.Result ref){
-  if(x==null)return base;
-  double strength=switch(intensity){case 0->.50;case 2->1.35;default->.85;};
-  double[] b=x.bandDb(),reference=ref==null?null:ref.bandDb();
-  double low=relative(b,0,1,b,2,4),mud=relative(b,2,4,b,4,7),edge=relative(b,6,8,b,3,6),air=relative(b,8,10,b,5,8);
-  double lowRef=reference==null?-2:relative(reference,0,1,reference,2,4);
-  double mudRef=reference==null?3:relative(reference,2,4,reference,4,7);
-  double edgeRef=reference==null?-1:relative(reference,6,8,reference,3,6);
-  double airRef=reference==null?-6:relative(reference,8,10,reference,5,8);
-  double bass=-reduction(low-lowRef,3,2.4,strength);
-  double eq=-reduction(mud-mudRef,2.5,2.1,strength);
-  double dyn=reduction(edge-edgeRef,2.0,2.8,strength);
-  double de=reduction(air-airRef,2.1,2.5,strength);
-  double crest=x.crestDb(),lra=x.lra(),shortGap=x.lufsSMax()-x.lufsI();
-  double r0=ref==null?14:ref.crestDb();
-  double ratio=1;
-  if(Double.isFinite(crest)&&crest>Math.max(11,r0+2)&&
-     ((Double.isFinite(lra)&&lra>7.5)||(Double.isFinite(shortGap)&&shortGap>4.5))&&x.clippedSamples()==0){
-   ratio+=Math.min(.55,(crest-Math.max(11,r0+2))*.045*strength);
+  return auto(base,x,intensity,ref,MasterContent.Hints.NONE);
+ }
+ static MasterBackend.Options auto(MasterBackend.Options base,MasterAnalysis.Result x,int intensity,
+                                   MasterAnalysis.Result ref,MasterContent.Hints hints){
+  if(x==null||!Double.isFinite(x.lufsI())||!Double.isFinite(x.rmsDbfs()))return base;
+  MasterDsp.Settings p=base.dsp();
+  double strength=switch(intensity){case 0->.48;case 2->1.60;default->1;};
+  double[] b=x.bandDb(),reference=ref!=null&&Double.isFinite(ref.lufsI())?ref.bandDb():null;
+  // Compare energy to the 500 Hz–2 kHz band, independent of input gain. Never copy a reference wholesale.
+  double low=relative(b,0,2),body=relative(b,2,4),edge=relative(b,6,7),air=relative(b,8,10);
+  double bass=p.bassDb()+correction(low,reference,0,2,.25)-.35*hints.electronic();
+  double bell=p.eqDb();
+  if(p.eqHz()>=150&&p.eqHz()<=550)bell+=correction(body,reference,2,4,-1.8);
+  double presence=p.presenceDb()+correction(edge,reference,6,7,-5.1)+.40*hints.rock()+.35*hints.vocals();
+  double treble=p.trebleDb()+correction(air,reference,8,10,-10.5);
+  // Don't boost empty bands, excessive sub-bass, or an already hard/bright mix.
+  if(low>2.5||power(b,0,1)>power(b,1,2)+3||power(b,0,2)<-32)bass=Math.min(0,bass);
+  if(body< -5&&p.eqHz()<=550)bell=Math.max(-.35,bell);
+  if(edge> -3||power(b,6,7)<-32)presence=Math.min(0,presence);
+  if(air> -7||power(b,8,10)<-36)treble=Math.min(0,treble);
+  if(x.rate()<24000)treble=0;
+
+  // Anchor the detectors to measured band levels so quiet prints and hot masters behave similarly.
+  double rms=x.rmsDbfs();
+  double harsh=excess(edge,-4)*.50+.55*hints.rock();
+  double sib=excess(relative(b,7,9),-5)*.55+.45*hints.vocals();
+  double dynDepth=amount(p.dynamicDepthDb()+harsh,strength,0,3.2);
+  double deDepth=x.rate()<20000?0:amount(p.deEssDepthDb()+sib,strength,0,3.6);
+  double dynThreshold=level(rms+power(b,6,7)+3+p.dynamicThresholdDb()+21);
+  double deThreshold=level(rms+power(b,7,9)+3+p.deEssThresholdDb()+22);
+
+  double crest=x.crestDb();
+  boolean dense=x.clippedSamples()>0||!(crest>7);
+  double extra=0;
+  if(Double.isFinite(x.lra())&&x.lra()>7&&crest>12){
+   double refCrest=reference!=null&&Double.isFinite(ref.crestDb())?ref.crestDb():14;
+   extra=clamp((crest-refCrest)*.04,0,.24);
   }
-  double corr=x.phaseCorrelation(),width=Double.isFinite(corr)&&corr<.10?1-Math.min(.25,(.1-corr)*.40*strength):1;
-  if(Math.abs(bass)<.07)bass=0;if(Math.abs(eq)<.07)eq=0;if(dyn<.07)dyn=0;if(de<.07)de=0;
-  MasterDsp.Settings settings=new MasterDsp.Settings(310,.93,eq,bass,0,Math.max(-24,Math.min(-12,x.rmsDbfs()+5)),ratio,
-    3600,-22,dyn,7100,-24,de,width,0,0,0);
-  return new MasterBackend.Options(settings,base.target(),base.ceiling(),base.normalize(),base.limit(),
-    base.dither(),base.format(),base.rate(),base.bitrate());
+  double dynamics=strength*(1-.45*hints.acoustic())*clamp((crest-7)/5,0,1);
+  double ratio=dense?1:1+amount(p.compRatio()-1+extra,dynamics,0,.65);
+  double saturation=dense?0:amount(p.saturation(),dynamics,0,.24);
+  double threshold=level(rms-3+p.compThresholdDb()+16);
+  double corr=x.phaseCorrelation();
+  boolean stereo=x.channels()==2&&Double.isFinite(corr)&&x.stereoWidth()>.01;
+  boolean safe=stereo&&corr>=.3&&x.stereoWidth()<.60;
+  double width=stereo?1+amount(p.width()-1,strength,-.18,.16):1;
+  if(!safe)width=Math.min(1,width);
+  if(stereo&&corr<.10)width=Math.min(width,1-Math.min(.25,(.1-corr)*.40*strength));
+  double mid=stereo?amount(p.midDb(),strength,-2,2):0;
+  double side=stereo?amount(p.sideDb(),strength,-2,2):0;
+  if(!safe)side=Math.min(side,mid);
+
+  var settings=new MasterDsp.Settings(p.eqHz(),p.eqQ(),amount(bell,strength,-3.5,2.5),
+    amount(bass,strength,-3.5,2.5),amount(treble,strength,-3,2.75),threshold,ratio,
+    p.dynamicHz(),dynThreshold,dynDepth,p.deEssHz(),deThreshold,deDepth,round(width),mid,side,saturation,
+    amount(presence,strength,-2.5,2.8));
+  return base.withDsp(settings);
  }
- private static double reduction(double imbalance,double skip,double max,double strength){
-  return Math.min(max,Math.max(0,imbalance-skip)*.38*strength);
+ private static double correction(double actual,double[] ref,int from,int to,double target){
+  if(!Double.isFinite(actual))return 0;
+  double goal=ref==null?Double.NaN:relative(ref,from,to);
+  boolean matched=Double.isFinite(goal);
+  double delta=(matched?goal:target)-actual;
+  double beyond=Math.max(0,Math.abs(delta)-(matched?.35:.7));
+  return Math.copySign(Math.min(matched?2.1:1.55,beyond*(matched?.55:.48)),delta);
  }
- private static double relative(double[] a,int i,int j,double[] b,int k,int l){return power(a,i,j)-power(b,k,l);}
- private static double power(double[] a,int first,int end){
-  double sum=0;for(int i=first;i<Math.min(a.length,end);i++)if(Double.isFinite(a[i]))sum+=Math.pow(10,a[i]/10);
+ private static double relative(double[] bands,int from,int to){
+  double mid=power(bands,4,6),region=power(bands,from,to);
+  return mid< -36||region< -42?Double.NaN:region-mid;
+ }
+ private static double power(double[] bands,int from,int to){
+  double sum=0;
+  for(int i=from;i<to;i++)if(Double.isFinite(bands[i]))sum+=Math.pow(10,bands[i]/10);
   return 10*Math.log10(Math.max(1e-12,sum));
  }
+ private static double excess(double x,double threshold){return Double.isFinite(x)?Math.max(0,x-threshold):0;}
+ private static double clamp(double x,double min,double max){return Math.max(min,Math.min(max,x));}
+ private static double round(double x){return Math.round(x*1000)/1000d;}
+ private static double level(double db){return round(clamp(db,-56,-8));}
+ private static double amount(double x,double strength,double min,double max){return round(clamp(x*strength,min,max));}
+
  static String encode(MasterBackend.Options o){
   MasterDsp.Settings s=o.dsp();
-  StringBuilder b=new StringBuilder("1|").append(o.format()).append('|').append(o.rate()).append('|').append(o.bitrate())
+  StringBuilder b=new StringBuilder("2|").append(o.format()).append('|').append(o.rate()).append('|').append(o.bitrate())
     .append('|').append(o.normalize()).append('|').append(o.limit()).append('|').append(o.dither());
   for(double x:new double[]{o.target(),o.ceiling(),s.eqHz(),s.eqQ(),s.eqDb(),s.bassDb(),s.trebleDb(),
       s.compThresholdDb(),s.compRatio(),s.dynamicHz(),s.dynamicThresholdDb(),s.dynamicDepthDb(),s.deEssHz(),
-      s.deEssThresholdDb(),s.deEssDepthDb(),s.width(),s.midDb(),s.sideDb(),s.saturation()}) b.append('|').append(x);
+      s.deEssThresholdDb(),s.deEssDepthDb(),s.width(),s.midDb(),s.sideDb(),s.saturation(),s.presenceDb()}) b.append('|').append(x);
   return b.toString();
  }
  static MasterBackend.Options decode(String saved,MasterBackend.Options fallback){
   if(saved==null)return fallback;
   try{
-   String[] p=saved.split("\\|");if(p.length!=26||!"1".equals(p[0]))return fallback;
-   double[] d=new double[19];for(int i=0;i<19;i++){d[i]=Double.parseDouble(p[i+7]);if(!Double.isFinite(d[i]))return fallback;}
+   String[] p=saved.split("\\|");
+   boolean legacy=p.length==26&&"1".equals(p[0]);
+   if(!legacy&&!(p.length==27&&"2".equals(p[0])))return fallback;
+   double[] d=new double[20];
+   for(int i=0;i<p.length-7;i++){d[i]=Double.parseDouble(p[i+7]);if(!Double.isFinite(d[i]))return fallback;}
    return new MasterBackend.Options(new MasterDsp.Settings(d[2],d[3],d[4],d[5],d[6],d[7],d[8],d[9],
-     d[10],d[11],d[12],d[13],d[14],d[15],d[16],d[17],d[18]),d[0],d[1],Boolean.parseBoolean(p[4]),
+     d[10],d[11],d[12],d[13],d[14],d[15],d[16],d[17],d[18],d[19]),d[0],d[1],Boolean.parseBoolean(p[4]),
      Boolean.parseBoolean(p[5]),Boolean.parseBoolean(p[6]),MasterBackend.Format.valueOf(p[1]),
      Integer.parseInt(p[2]),Integer.parseInt(p[3]));
   }catch(RuntimeException malformed){return fallback;}

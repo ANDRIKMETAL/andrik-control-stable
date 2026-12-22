@@ -61,6 +61,17 @@ final class MasterAnalysisTest {
   close(s.truePeakDbtp(),20*Math.log10(.25),.025,"true peak");
   close(s.lufsI(),s.lufsSMax(),.01,"constant source");
   close(s.lra(),0,.02,"constant LRA");
+  close(s.clipLevels().integrated(0,4000),s.lufsI(),.001,"whole clip level matches integrated meter");
+  yes(!Double.isFinite(s.clipLevels().integrated(0,399)),"less than one full loudness block");
+  yes(!Double.isFinite(s.clipLevels().integrated(4000,8000)),"never reuse stale blocks past the end");
+  MasterAnalysis jumps=new MasterAnalysis(rate,1);
+  for(int f=0;f<rate*16;f++)jumps.add(tone(f,rate,997,f<8*rate?.05:.50),0);
+  var cue=jumps.finish().clipLevels();
+  close(cue.integrated(8000,16000)-cue.integrated(0,8000),20,.01,"independent A/B excerpt gating");
+  int phrase=cue.firstPassage(8000,16000,jumps.finish().lufsI());
+  yes(phrase>=7700&&phrase<=8000,"prefer music over a quiet intro");
+  yes(cue.firstPassage(8000,4600,-12)==0,"whole short clip");
+  yes(cue.firstPassage(8000,16000,-36)==0,"an already audible opening stays at zero");
   yes(sine.finish()==s,"finish idempotence");
   yes(s.waveform().length==40,"waveform hop");
   double[] copy=s.waveform();copy[0]=0;
@@ -82,6 +93,8 @@ final class MasterAnalysisTest {
   yes(q.lufsI()==Double.NEGATIVE_INFINITY&&Double.isNaN(q.lra()),"silence gate");
   yes(q.waveform().length<=512,"bounded envelope");
   yes(q.clippedSamples()==0,"silence no clipping");
+  yes(!Double.isFinite(q.clipLevels().integrated(2500,10500)),"no invented level for silent excerpts");
+  yes(q.clipLevels().firstPassage(8000,110000,q.lufsI())==0,"no suggested seek in silence");
   MasterAnalysis clips=new MasterAnalysis(rate,2);
   clips.add(1,-1);clips.add(.999f,.998f);
   yes(clips.finish().clippedSamples()==2,"full scale samples");

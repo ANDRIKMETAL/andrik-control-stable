@@ -6,15 +6,15 @@ final class MasterDsp {
                  double compThresholdDb,double compRatio,
                  double dynamicHz,double dynamicThresholdDb,double dynamicDepthDb,
                  double deEssHz,double deEssThresholdDb,double deEssDepthDb,
-                 double width,double midDb,double sideDb,double saturation) {
+                 double width,double midDb,double sideDb,double saturation,double presenceDb) {
   static Settings neutral(){
-   return new Settings(1000,1,0,0,0,-18,1,3500,-20,0,7200,-22,0,1,0,0,0);
+   return new Settings(1000,1,0,0,0,-18,1,3500,-20,0,7200,-22,0,1,0,0,0,0);
   }
  }
 
  private final int channels;
  private final boolean stereoAdjust, bypass;
- private final Filter[] bass,eq,treble;
+ private final Filter[] bass,eq,treble,presence;
  private final Multiband comp;
  private final BandCut dynamic,deEss;
  private final double mg,sg,drive,mix;
@@ -23,9 +23,10 @@ final class MasterDsp {
   if(rate<8000 || rate>192000 || (channels!=1 && channels!=2))throw new IllegalArgumentException("Mono/stereo PCM at 8–192 kHz");
   if(settings==null)throw new NullPointerException("settings");
   this.channels=channels;
-  EqShape shape=new EqShape(rate,settings.eqHz,settings.eqQ,settings.eqDb,settings.bassDb,settings.trebleDb);
+  EqShape shape=new EqShape(rate,settings.eqHz,settings.eqQ,settings.eqDb,settings.bassDb,settings.trebleDb,settings.presenceDb);
   bass=shape.bass==null?null:setup(channels,shape.bass);
   eq=shape.bell==null?null:setup(channels,shape.bell);
+  presence=shape.presence==null?null:setup(channels,shape.presence);
   treble=shape.treble==null?null:setup(channels,shape.treble);
   double ratio=bound(settings.compRatio,1,1,12);
   comp=ratio==1?null:new Multiband(rate,channels,bound(settings.compThresholdDb,-18,-60,0),ratio);
@@ -40,7 +41,7 @@ final class MasterDsp {
   sg=wd*amp(bound(settings.sideDb,0,-18,9));
   stereoAdjust=mg!=1 || (channels==2&&sg!=1);
   mix=bound(settings.saturation,0,0,1);drive=1+1.5*mix;
-  bypass=bass==null&&eq==null&&treble==null&&comp==null&&dynamic==null&&deEss==null&&!stereoAdjust&&mix==0;
+  bypass=bass==null&&eq==null&&presence==null&&treble==null&&comp==null&&dynamic==null&&deEss==null&&!stereoAdjust&&mix==0;
  }
 
  /** Interleaved float PCM, sample-for-sample in place. Allows sample peaks above 0 dBFS for later limiting. */
@@ -73,23 +74,25 @@ final class MasterDsp {
  static final class EqShape {
   final int rate;
   final double centerHz;
-  private final Filter bass,bell,treble;
-  EqShape(int rate,double centerHz,double q,double bellDb,double bassDb,double trebleDb){
+  private final Filter bass,bell,treble,presence;
+  EqShape(int rate,double centerHz,double q,double bellDb,double bassDb,double trebleDb,double presenceDb){
    this.rate=rate;
    this.centerHz=hz(rate,centerHz,1000);
    double db=bound(bassDb,0,-12,12);
    bass=db==0?null:Filter.shelf(rate,120,db,false);
    db=bound(bellDb,0,-12,12);
    bell=db==0?null:Filter.peak(rate,this.centerHz,bound(q,1,.25,12),db);
+   db=bound(presenceDb,0,-6,6);
+   presence=db==0?null:Filter.peak(rate,2400,.85,db);
    db=bound(trebleDb,0,-12,12);
    treble=db==0?null:Filter.shelf(rate,Math.min(8500,rate*.4),db,true);
   }
-  double shelfDbAt(double frequency){
+  double fixedDbAt(double frequency){
    double w=angle(frequency);
-   return (bass==null?0:bass.dbAt(w))+(treble==null?0:treble.dbAt(w));
+   return (bass==null?0:bass.dbAt(w))+(treble==null?0:treble.dbAt(w))+(presence==null?0:presence.dbAt(w));
   }
   double dbAt(double frequency){
-   return shelfDbAt(frequency)+(bell==null?0:bell.dbAt(angle(frequency)));
+   return fixedDbAt(frequency)+(bell==null?0:bell.dbAt(angle(frequency)));
   }
   private double angle(double frequency){
    return 2*Math.PI*bound(frequency,0,0,rate*.5)/rate;
@@ -99,6 +102,7 @@ final class MasterDsp {
  private double equalize(double x,int channel){
   if(bass!=null)x=bass[channel].apply(x);
   if(eq!=null)x=eq[channel].apply(x);
+  if(presence!=null)x=presence[channel].apply(x);
   if(treble!=null)x=treble[channel].apply(x);
   return x;
  }

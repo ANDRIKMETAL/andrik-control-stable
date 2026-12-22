@@ -30,6 +30,9 @@ final class YamnetClassifier implements AutoCloseable {
     private static final int[] GUITAR = {135, 136, 137, 138, 139, 140, 141};
     private static final int[] VOCALS = {24, 25, 26, 27, 28, 29, 30, 31, 32};
     private static final int[] SPEECH = {0, 1, 2, 3, 4, 5, 12};
+    private static final int[] ROCK = {214, 215, 216, 217, 218, 219, 220};
+    private static final int[] ELECTRONIC = {234, 235, 236, 237, 238, 239, 240, 242};
+    private static final int[] ACOUSTIC = {138, 148, 179, 184, 185, 186, 232};
 
     private static final int[] HARSH_HUMAN = {6, 7, 9, 11, 22, 33, 34};
     private static final int[] GROWLING = {74};
@@ -69,6 +72,19 @@ final class YamnetClassifier implements AutoCloseable {
     }
 
     Scores classify(float[] window) throws IOException {
+        infer(window);
+        return new Scores(maxScore(output, DRUMS), maxScore(output, GUITAR),
+                maxScore(output, VOCALS), maxScore(output, SPEECH),
+                new AudioMarkerGrowl.Labels(maxScore(output,HARSH_HUMAN),maxScore(output,GROWLING),maxScore(output,ANIMAL_CONTEXT)));
+    }
+
+    MasterContent.Scores music(float[] window) throws IOException {
+        infer(window);
+        return new MasterContent.Scores(output.getFloat(132 * Float.BYTES), maxScore(output, ROCK),
+                maxScore(output, ELECTRONIC), maxScore(output, VOCALS), maxScore(output, ACOUSTIC));
+    }
+
+    private void infer(float[] window) throws IOException {
         if (closed) throw new IOException("Локальная модель закрыта.");
         if (window == null || window.length != WINDOW_SAMPLES)
             throw new IOException("YAMNet ожидает 15 600 отсчётов 16 кГц.");
@@ -80,9 +96,6 @@ final class YamnetClassifier implements AutoCloseable {
         catch (RuntimeException | LinkageError failure) {
             throw new IOException("Локальная модель не смогла классифицировать звук.", failure);
         }
-        return new Scores(maxScore(output, DRUMS), maxScore(output, GUITAR),
-                maxScore(output, VOCALS), maxScore(output, SPEECH),
-                new AudioMarkerGrowl.Labels(maxScore(output,HARSH_HUMAN),maxScore(output,GROWLING),maxScore(output,ANIMAL_CONTEXT)));
     }
 
     @Override public void close() {

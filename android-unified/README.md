@@ -1,8 +1,10 @@
 # ANDRIK MOBILE для Honor 90
 
-Исходники локального Android-приложения. Ветка редизайна `android-unified-montage-123` от `android-unified-clean-ui`, выпуск 127 с прямым SFTP, пакет `com.andrikmetal.eyelocal.v8.preview`. Здесь нет APK, ключей подписи или паролей. Код контрольки и радио в эту папку не входит. См. [аудит и план ANDRIK MOBILE 5.0](docs/112-AUDIT-5-RU.md).
+Исходники локального Android-приложения. Выпуск 146 на основе `android-unified-montage-123`, пакет `com.andrikmetal.eyelocal.v8.preview`. Здесь нет APK, ключей подписи или паролей. Код контрольки и радио в эту папку не входит. См. [аудит и план ANDRIK MOBILE 5.0](docs/112-AUDIT-5-RU.md).
 
 ## Что входит в текущую сборку
+
+В 146 обновлена [студия мастеринга](docs/146-AI-MASTERING-RU.md). Профиль, измерения и локальная модель YAMNet влияют на обработку. Кнопка «Сравнить A → B» воспроизводит один и тот же отрывок до и после. Сохранены [возможности 145](docs/145-WORKFLOW-RU.md).
 
 - 113–114: [скорость отдельных клипов](docs/113-CLIP-RATE-RU.md), [титры по таймкодам](docs/114-TITLES-RU.md).
 - 115–117: [FPS, битрейт и размер экспорта](docs/115-EXPORT-RU.md), [ключевые кадры кропа и зума](docs/116-REFRAME-RU.md), [быстрая обрезка совместимого MP4](docs/117-FAST-TRIM-RU.md).
@@ -26,11 +28,11 @@
 
 ## Сборка
 
-Нужны JDK 21, Gradle 8.10.2, Android SDK Platform 35 и Build-Tools 35.0.0. Укажи `ANDROID_HOME`, затем из этой папки:
+Для полной сборки нужны JDK 21, Gradle 8.10.2, Android SDK Platform 35, Build-Tools 35.0.0 и NDK r28c. Задай `ANDROID_HOME` и `ANDROID_NDK_HOME`. В этой папке выполни команды
 
 ```bash
 export ORG_GRADLE_PROJECT_eyeExistingAppId=com.andrikmetal.eyelocal.v8.preview
-export ORG_GRADLE_PROJECT_eyeNextVersionCode=125
+export ORG_GRADLE_PROJECT_eyeNextVersionCode=146
 bash eye/build.sh
 ```
 

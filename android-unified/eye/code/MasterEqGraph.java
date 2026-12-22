@@ -17,7 +17,7 @@ final class MasterEqGraph extends View {
  private final RectF plot=new RectF();
  private final Path line=new Path(), fill=new Path();
  private final Adjust adjust;
- private MasterDsp.EqShape shape=new MasterDsp.EqShape(48000,1000,1,0,0,0);
+ private MasterDsp.EqShape shape=new MasterDsp.EqShape(48000,1000,1,0,0,0,0);
  private boolean bellEnabled,dragging;
  private double maxHz=20000,rangeDb=12;
  private float handleX,handleY;
@@ -29,16 +29,13 @@ final class MasterEqGraph extends View {
   setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
   setContentDescription("График эквалайзера: частота по горизонтали, усиление или ослабление по вертикали. Точные значения в полях ниже.");
  }
- void update(int rate,double hz,double q,double gain,double low,double high,boolean enabled){
-  shape=new MasterDsp.EqShape(rate,hz,q,enabled?gain:0,low,high);
+ void update(int rate,double hz,double q,double gain,double low,double high,double presence,boolean enabled){
+  shape=new MasterDsp.EqShape(rate,hz,q,enabled?gain:0,low,high,presence);
   maxHz=Math.min(20000,rate*.5);
   // Keep the scale fixed during a gesture so the handle tracks the finger.
-  if(!dragging)rangeDb=scale(low,high);
+  if(!dragging)rangeDb=low==0&&high==0&&presence==0?12:24;
   bellEnabled=enabled;
   invalidate();
- }
- private static double scale(double low,double high){
-  return Math.max(Math.abs(low),Math.abs(high))>0?24:12;
  }
  @Override protected void onDraw(Canvas c){
   super.onDraw(c);
@@ -106,7 +103,7 @@ final class MasterEqGraph extends View {
  private void apply(float x,float y){
   double center=Math.round(Math.min(hz(x),shape.rate*.44));
   double total=rangeDb*(1-2*unit((y-plot.top)/plot.height()));
-  double gain=Math.round(10*Math.max(-12,Math.min(12,total-shape.shelfDbAt(center))))/10d;
+  double gain=Math.round(10*Math.max(-12,Math.min(12,total-shape.fixedDbAt(center))))/10d;
   adjust.change(center,gain);
  }
  private void grid(Canvas canvas,float x,float y,float endX,float endY,int color){

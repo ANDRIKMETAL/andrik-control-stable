@@ -21,5 +21,9 @@ secrets.properties
 /assets/
 /eye/assets/*.traineddata
 /eye/assets/test.mp4
+/eye/assets/yamnet.tflite
+/eye/assets/licenses/YAMNet-Apache-2.0.txt
+/eye/assets/licenses/YAMNet-NOTICE.txt
+/eye/assets/licenses/LAME-LGPL-2.0.txt
 
 /eye/jni-libs/

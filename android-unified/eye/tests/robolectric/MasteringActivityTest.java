@@ -17,6 +17,38 @@ import static org.robolectric.Shadows.shadowOf;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=34,qualifiers="w393dp-h760dp-port")
 public final class MasteringActivityTest {
+ @Test public void autoIsReadyOnFirstVisitAndCanPickTrackDirectly(){
+  var prefs=RuntimeEnvironment.getApplication().getSharedPreferences("andrik_mastering",Context.MODE_PRIVATE);
+  prefs.edit().clear().apply();
+  try(var page=Robolectric.buildActivity(MasteringActivity.class).setup()){
+   var screen=page.get();var root=screen.getWindow().getDecorView();
+   button(root,"Авто").performClick();
+   assertEquals("ANDRIK Signature",find(root,android.widget.Spinner.class,"Профиль").getSelectedItem());
+   assertEquals("Сбалансированный",find(root,android.widget.Spinner.class,"Интенсивность").getSelectedItem());
+   button(root,"Сделать мастер").performClick();
+   var request=shadowOf(screen).getNextStartedActivityForResult();
+   assertEquals(Intent.ACTION_OPEN_DOCUMENT,request.intent.getAction());
+   assertEquals("audio/*",request.intent.getType());
+  }finally{prefs.edit().clear().apply();}
+ }
+ @Test public void existingProfileAndBypassMaskSurvivePresenceUpgrade(){
+  var prefs=RuntimeEnvironment.getApplication().getSharedPreferences("andrik_mastering",Context.MODE_PRIVATE);
+  prefs.edit().clear().putInt("slot",0).putInt("tools.0",1<<8)
+   .putString("profile.0","1|WAV24|0|320|true|true|false|-12|-1|320|1|-0.8|-0.4|0.15|-16|1.22|3500|-21|0|7200|-22|0.55|1.02|0|0|0.08").apply();
+  try(var page=Robolectric.buildActivity(MasteringActivity.class).setup()){
+   var root=page.get().getWindow().getDecorView();
+   button(root,"Профи").performClick();
+   assertFalse(find(root,android.widget.CheckBox.class,"Вокал и гитары · 2,4 кГц").isChecked());
+   assertTrue(find(root,android.widget.CheckBox.class,"Мягкая сатурация").isChecked());
+   assertFalse(find(root,android.widget.CheckBox.class,"Параметрический эквалайзер").isChecked());
+   find(root,android.widget.CheckBox.class,"Вокал и гитары · 2,4 кГц").setChecked(true);
+   find(root,android.widget.EditText.class,"Присутствие, дБ").setText("1,7");
+   button(root,"+  Сохранение профиля").performClick();button(root,"Сохранить настройки профиля").performClick();
+   var saved=MasterPresets.decode(prefs.getString("profile.0",null),null);
+   assertEquals(1.7,saved.dsp().presenceDb(),.0001);
+   assertEquals((1<<9)|(1<<8),prefs.getInt("tools.0",-1));
+  }finally{prefs.edit().clear().apply();}
+ }
  @Test public void opensFromSoundAndUsesSeparateDocumentAndTreePickers(){
   RuntimeEnvironment.setFontScale(1.7f);
   try(var home=Robolectric.buildActivity(Home.class).setup()){
@@ -148,6 +180,13 @@ public final class MasteringActivityTest {
    waitFor(()->hasText(root,"Обработанная версия готова к сравнению."),root);
    assertTrue(button(root,"Плеер").isSelected());
    assertTrue(hasText(root,"True Peak:"));
+   assertTrue(hasText(root,"Настройка по измерениям без ИИ"));
+   assertTrue(hasText(root,"2,4 кГц"));
+   var presence=find(root,android.widget.EditText.class,"Присутствие, дБ");
+   String first=presence.getText().toString();
+   button(root,"Авто").performClick();button(root,"Сделать мастер").performClick();
+   waitFor(()->hasText(root,"Обработанная версия готова к сравнению."),root);
+   assertEquals("Repeated auto must not process the last result",first,presence.getText().toString());
    assertArrayEquals(original,java.nio.file.Files.readAllBytes(wav.toPath()));
   }finally{wav.delete();}
  }

@@ -22,7 +22,8 @@ final class MasterAnalysis {
  record Result(int rate,int channels,long frames,double durationSeconds,double lufsI,double lufsSMax,
                double lra,double truePeakDbtp,double rmsDbfs,double crestDb,
                double phaseCorrelation,double stereoWidth,long clippedSamples,
-               double[] bandDb,double[] waveform,double[] lufsSTimeline,SpectrumTimeline spectrumTimeline,List<String> recommendations){
+               double[] bandDb,double[] waveform,double[] lufsSTimeline,SpectrumTimeline spectrumTimeline,
+               ClipLevels clipLevels,List<String> recommendations){
   Result {
    bandDb=bandDb.clone();waveform=waveform.clone();lufsSTimeline=lufsSTimeline.clone();
    recommendations=List.copyOf(recommendations);
@@ -37,6 +38,7 @@ final class MasterAnalysis {
  private final Filter[] shelf,highPass;
  private final double[] recent=new double[30];
  private final Histogram integrated=new Histogram(),shortTerm=new Histogram();
+ private final ClipLevels clipLevels=new ClipLevels();
  private final Envelope wave=new Envelope(),shortTimeline=new Envelope();
  private final Spectrum spectrum;
  private final float[][] history;
@@ -91,7 +93,7 @@ final class MasterAnalysis {
   hops++;
   if(hops>=4){
    double e=(recent[i]+recent[(i+29)%30]+recent[(i+28)%30]+recent[(i+27)%30])/(4*hop);
-   integrated.add(e);
+   integrated.add(e);clipLevels.add(e);
   }
   double s=NEG;
   if(hops>=30){
@@ -133,7 +135,7 @@ final class MasterAnalysis {
   double crest=samplePeak>0&&Double.isFinite(rms)?amplitudeDb(samplePeak)-rms:Double.NaN;
   double[] bands=spectrum.finish();
   result=new Result(rate,channels,frames,(double)frames/rate,overall,sMax,range,tp,rms,crest,phase,width,clipped,
-    bands,wave.series(),shortTimeline.series(),spectrum.timeline(),
+    bands,wave.series(),shortTimeline.series(),spectrum.timeline(),clipLevels,
     advice(overall,range,tp,crest,phase,width,clipped,bands));
   return result;
  }
@@ -180,6 +182,45 @@ final class MasterAnalysis {
    for(int i=0;i<TAPS;i++)k[phase][i]/=sum;
   }
   return k;
+ }
+
+ /** Keep the same 400 ms K-weighted blocks used for LUFS-I, at most 256 KiB per track.
+  * A/B can gate just the chosen excerpt even if the song has a much louder chorus. */
+ static final class ClipLevels {
+  private static final int CAP=65536;
+  private float[] blocks=new float[128];
+  private int size;
+  private void add(double energy){
+   if(size==CAP)return;
+   if(size==blocks.length)blocks=Arrays.copyOf(blocks,size*2);
+   blocks[size++]=(float)energy;
+  }
+  double integrated(int fromMs,int toMs){
+   int first=Math.max(0,(int)Math.ceil(fromMs/100.0));
+   int last=(int)Math.floor(toMs/100.0)-4;
+   if(first>last||last>=size)return Double.NaN;
+   Histogram clip=new Histogram();
+   for(int i=first;i<=last;i++)clip.add(blocks[i]);
+   return clip.gated(-10);
+  }
+
+  // Avoid comparing a silent intro with itself on the first tap. Require a sustained
+  // passage, not a single loud transient. Once the listener seeks, their cursor wins.
+  int firstPassage(int lengthMs,int durationMs,double trackLufs){
+   int span=lengthMs/100-3,available=Math.min(size,durationMs/100-3);
+   if(span<=0||available<=span||!Double.isFinite(trackLufs))return 0;
+   double gate=Math.pow(10,(Math.max(-70,trackLufs-8)+.691)/10);
+   int active=0,best=0,from=0;
+   for(int end=0;end<available;end++){
+    if(blocks[end]>=gate)active++;
+    if(end>=span&&blocks[end-span]>=gate)active--;
+    int start=end-span+1;
+    if(start<0||blocks[start]<gate||active<=best)continue;
+    best=active;from=start*100;
+    if(active*5>=span*4)break;
+   }
+   return from;
+  }
  }
 
  private static final class Histogram {

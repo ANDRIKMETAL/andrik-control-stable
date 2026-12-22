@@ -11,7 +11,7 @@ ffmpeg -nostdin -loglevel error -i "$T/source-b.wav" -f f32be "$T/b.pcm"
 cc -shared -fPIC -O2 -Wall -Wextra -Werror -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" -I"$LAME_INCLUDE" \
  native/andrik_mp3_jni.c "$LAME_HOST_LIBRARY" -o "$T/libandrik_mp3.so"
 j="$ANDROID_HOME/platforms/android-35/android.jar"
-"$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$j" -d "$T" code/{MasterWav,MasterSignal,MasterBackend,MasterPresets,MasterAnalysis,MasterDsp,MasterFormats,TrackLoudness,TrackMp3,TrackLevelBatch,TrackLevelDecoder}.java tests/MasteringRealTest.java
+"$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$j" -d "$T" code/{MasterWav,MasterSignal,MasterBackend,MasterPresets,MasterAnalysis,MasterDsp,MasterFormats,MasterContent,AudioMarkerResampler,TrackLoudness,TrackMp3,TrackLevelBatch,TrackLevelDecoder}.java tests/MasteringRealTest.java
 "$JAVA_HOME/bin/java" -Djava.library.path="$T" -cp "$T:$j" com.andrikmetal.eyelocal.MasteringRealTest "$T"
 metrics(){
  local f=$1

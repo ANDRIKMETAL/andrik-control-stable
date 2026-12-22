@@ -26,10 +26,18 @@ final class MasterBackend {
   boolean mp3(){return this==MP3;}
  }
  record Options(MasterDsp.Settings dsp,double target,double ceiling,boolean normalize,boolean limit,
-                boolean dither,Format format,int rate,int bitrate){}
+                boolean dither,Format format,int rate,int bitrate){
+  Options withDsp(MasterDsp.Settings settings){
+   return new Options(settings,target,ceiling,normalize,limit,dither,format,rate,bitrate);
+  }
+ }
  record Source(Uri uri,String name){}
  record Scan(Source source,MasterAnalysis.Result stats,String properties){}
- record Render(File file,Scan before,MasterAnalysis.Result after,Uri saved){}
+ record Render(File file,Scan before,MasterAnalysis.Result after,Uri saved,Options applied,MasterContent.Hints hints){}
+ @FunctionalInterface interface Detector {
+  MasterContent.Hints detect(File pcm,MasterAnalysis.Result input,BooleanSupplier canceled)throws IOException;
+ }
+ record Auto(int intensity,MasterAnalysis.Result reference,Detector detector){}
  @FunctionalInterface interface Progress {void at(String stage,double fraction);}
  private record Meta(String title,String artist,String album,String depth,String bitrate,long millis,MasterFormats.Tags tags){}
  private static final String DEST=Environment.DIRECTORY_MUSIC+"/ANDRIK/MASTERING/";
@@ -67,11 +75,14 @@ final class MasterBackend {
   }finally{JOBS.release();}
  }
  Render render(Source src,Options opts,boolean save,BooleanSupplier canceled,Progress progress)throws Exception{
-  return run(src,opts,Double.NaN,save,canceled,progress);
+  return run(src,opts,null,Double.NaN,save,canceled,progress);
  }
  Render renderAlbum(Source src,Options opts,double commonShift,boolean save,BooleanSupplier canceled,Progress progress)throws Exception{
   if(!Double.isFinite(commonShift))throw new IOException("Не рассчитано усиление альбома.");
-  return run(src,opts,commonShift,save,canceled,progress);
+  return run(src,opts,null,commonShift,save,canceled,progress);
+ }
+ Render renderAuto(Source src,Options profile,Auto auto,boolean save,BooleanSupplier canceled,Progress progress)throws Exception{
+  return run(src,profile,Objects.requireNonNull(auto),Double.NaN,save,canceled,progress);
  }
  static double albumShift(List<Scan> scans,Options o){
   if(!o.normalize()||scans.isEmpty())return 0;
@@ -89,7 +100,7 @@ final class MasterBackend {
   }
   return gain;
  }
- private Render run(Source src,Options cfg,double albumGain,boolean save,BooleanSupplier canceled,Progress progress)throws Exception{
+ private Render run(Source src,Options cfg,Auto auto,double albumGain,boolean save,BooleanSupplier canceled,Progress progress)throws Exception{
   validate(cfg);canceled=thermal(canceled,progress);lock(canceled,progress);
   File raw=null,fx=null,lev=null,encoded=null,mp3wave=null,tagged=null;
   boolean keep=false;
@@ -106,8 +117,21 @@ final class MasterBackend {
    MasterFormats.Format PCM=cfg.format().mp3()?MasterFormats.Format.WAV24:MasterFormats.Format.valueOf(cfg.format().name());
    checkSpace(raw.length()*2+MasterFormats.estimateBytes(frames,nativeRate,rate,channels,PCM)+FREE);
    if(!Double.isFinite(b.lufsI()))throw new IOException("В файле нет измеримой громкости.");
+   MasterContent.Hints hints=MasterContent.Hints.NONE;
+   if(auto!=null){
+    // Both the classifier and the DSP use the very same PCM. No second decoder or stale analysis.
+    progress.at("ИИ · анализ музыки на телефоне",.26);
+    TrackLoudness.check(canceled);
+    try{hints=auto.detector().detect(raw,b,canceled);}
+    catch(java.util.concurrent.CancellationException stopped){throw stopped;}
+    catch(IOException|RuntimeException|LinkageError unavailable){
+     progress.at("Модель недоступна · настройка по измерениям",.27);
+    }
+    TrackLoudness.check(canceled);
+    cfg=MasterPresets.auto(cfg,b,auto.intensity(),auto.reference(),hints);
+   }
    TrackLoudness.Meter processed=new TrackLoudness.Meter(nativeRate,channels);
-   dsp(raw,fx,frames,channels,new MasterDsp(nativeRate,channels,cfg.dsp()),processed,canceled,scale(progress,.26,.48));
+   dsp(raw,fx,frames,channels,new MasterDsp(nativeRate,channels,cfg.dsp()),processed,canceled,scale(progress,auto==null?.26:.28,.48));
    raw.delete();raw=null;
    double ceiling=cfg.ceiling()-(cfg.format().mp3()?.65:rate!=nativeRate?.35:.12);
    double want=cfg.target(),correction=0;
@@ -132,7 +156,7 @@ final class MasterBackend {
                   scale(progress,.76,.9),"Контроль готового файла").stats();
     verify(after,b,rate,cfg.format());
     double peak=after.truePeakDbtp();
-    if(peak>finalLimit+.05||after.clippedSamples()>0){
+    if(peak>finalLimit||after.clippedSamples()>0){
      if(!limited)throw new IOException("Пики выше 0 dBTP. Уменьши уровень или включи лимитер.");
      ceiling-=Math.max(.25,peak-finalLimit+.2);
      if(album||!cfg.normalize())correction-=Math.max(0,peak-finalLimit+.15);
@@ -161,7 +185,7 @@ final class MasterBackend {
    }
    keep=true;
    progress.at("Готово",1);
-   return new Render(encoded,before,after,saved);
+   return new Render(encoded,before,after,saved,cfg,hints);
   }catch(Exception e){if(save)journal(src,null,cfg.format(),e);throw e;}
   finally{
    erase(raw,fx,lev,mp3wave,tagged);

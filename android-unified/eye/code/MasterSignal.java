@@ -22,7 +22,7 @@ final class MasterSignal {
      stats.add(l,r);
      d.writeFloat(l);if(channels==2)d.writeFloat(r);
     }
-    done+=n;if((done&32767)==0||done==frames)p.at("Ручная цепочка DSP",done/(double)frames);
+    done+=n;if((done&32767)==0||done==frames)p.at("Тембр и динамика",done/(double)frames);
    }
   }
   stats.finish();

@@ -4,7 +4,11 @@ set -euo pipefail
 [[ $# -eq 2 ]] || { echo "Использование: $0 ПРЕДЫДУЩИЙ.apk НОВЫЙ.apk" >&2; exit 2; }
 bt="$ANDROID_HOME/build-tools/35.0.0"
 metadata() { "$bt/aapt" dump badging "$1" | sed -n "s/^package: name='\([^']*\)' versionCode='\([^']*\)'.*/\1 \2/p"; }
-fingerprints() { "$bt/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #[0-9][0-9]* certificate SHA-256 digest: //p' | sort; }
+fingerprints() {
+  "$bt/apksigner" verify --print-certs "$1" |
+    sed -nE 's/^(V[0-9]+([.][0-9]+)? )?Signer( #[0-9]+)?:? certificate SHA-256 digest: ([[:xdigit:]]{64})[[:space:]]*$/\4/p' |
+    tr 'A-F' 'a-f' | LC_ALL=C sort -u
+}
 read -r oldpkg oldver <<< "$(metadata "$1")"
 read -r newpkg newver <<< "$(metadata "$2")"
 oldsign="$(fingerprints "$1")"; newsign="$(fingerprints "$2")"

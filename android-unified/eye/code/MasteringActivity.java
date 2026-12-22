@@ -46,7 +46,7 @@ import java.util.function.Consumer;
 
 /** Phone UI for offline ANDRIK mastering; decoding, DSP and export live in MasterBackend. */
 public final class MasteringActivity extends Activity {
- private static final int PICK_AUDIO=101, PICK_ALBUM=102, PICK_REFERENCE=103;
+ private static final int PICK_AUDIO=101, PICK_ALBUM=102, PICK_REFERENCE=103, PICK_AND_MASTER=104;
  private static final int[] RATES={0,44100,48000,96000};
  private static final int[] BITRATES={128,192,256,320};
  private static final double[] TARGETS={-9,-10,-12,-14,-16};
@@ -64,9 +64,11 @@ public final class MasteringActivity extends Activity {
  private ProgressBar progress;
  private Button stop;
  private Spinner preset, intensity, mode, tracks, format, rate, bitrate, target;
- private CheckBox normalize, limit, dither;
+ private CheckBox normalize, limit, dither, folderAuto;
  private NumberField customTarget, ceiling;
- private Group eq,bass,high,compression,dynamic,deEss,width,ms,saturation;
+ private Group eq,bass,high,compression,dynamic,deEss,width,ms,saturation,presence;
+ private MasterDsp.Settings profileDsp;
+ private int loadedSlot=-1;
  private MasterBackend backend;
  private MasterCompare compare;
  private ShortTermChart shortTerm;
@@ -79,7 +81,7 @@ public final class MasteringActivity extends Activity {
  private File compareFile;
  private AtomicBoolean active;
  private long started, lastProgress;
- private boolean spinnerChanging, presetChanging, destroyed;
+ private boolean spinnerChanging, destroyed;
  private SharedPreferences prefs;
 
  @Override protected void onCreate(Bundle state){
@@ -143,8 +145,8 @@ public final class MasteringActivity extends Activity {
   compare=new MasterCompare(this);
   load.addView(compare,new LinearLayout.LayoutParams(-1,-2));compare.setVisibility(View.GONE);
   resultText=text(load,"",15,Home.SUBTLE);resultText.setVisibility(View.GONE);
-  button(load,"Настроить автомастеринг",Home.MAIN_ACTION,()->showPage(1),true);
-  button(load,"Выбрать трек",Home.CARD,()->pick(PICK_AUDIO),true);
+  button(load,"Выбрать трек",Home.MAIN_ACTION,()->pick(PICK_AUDIO),true);
+  button(load,"Настроить автомастеринг",Home.CARD,()->showPage(1),true);
   button(load,"Выбрать папку с треками",Home.CARD,()->pick(PICK_ALBUM),true);
   sourceLabel=text(load,"Трек не выбран.",15,Home.SUBTLE);
   tracks=spinner(load,null,new String[0]);tracks.setVisibility(View.GONE);
@@ -166,11 +168,13 @@ public final class MasteringActivity extends Activity {
 
   LinearLayout automatic=pages[1];
   text(automatic,"Автомастеринг",22,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
-  text(automatic,"Студия измеряет трек и подбирает обработку. Сравни результат с оригиналом на одинаковой громкости.",15,Home.SUBTLE);
+  text(automatic,"Студия измеряет трек и уточняет настройки профиля с помощью ИИ на телефоне. Сравни один отрывок до и после в плеере.",15,Home.SUBTLE);
   preset=spinner(automatic,"Профиль",MasterPresets.NAMES);
   intensity=spinner(automatic,"Интенсивность",new String[]{"Мягкий","Сбалансированный","Интенсивный"});
-  intensity.setSelection(1);
+  intensity.setSelection(Math.max(0,Math.min(2,prefs.getInt("intensity",1))));
+  intensity.setOnItemSelectedListener(selected(i->prefs.edit().putInt("intensity",i).apply()));
   button(automatic,"Сделать мастер",Home.MAIN_ACTION,this::auto,true);
+  text(automatic,"Для заметной разницы попробуй ANDRIK Signature и режим «Интенсивный». Каждый расчёт начинается с выбранного профиля.",14,Home.SUBTLE);
   button(automatic,"Выбрать эталонный трек",Home.CARD,()->pick(PICK_REFERENCE),true);
   button(automatic,"Убрать эталон",Home.CARD,()->{reference=null;showReference();},true);
   referenceLabel=text(automatic,"Эталон не выбран. При выборе автомастеринг сможет сравнить баланс и динамику.",15,Home.SUBTLE);
@@ -202,6 +206,7 @@ public final class MasteringActivity extends Activity {
   NumberField gain=number(bell,n("Усиление, дБ",-18,18),wide);
   eq=new Group(eqOn,bell,new NumberField[]{frequency,range,gain});
   bass=group(tone,"Низкие частоты · 120 Гц",n("Низкая полка, дБ",-12,12));
+  presence=group(tone,"Вокал и гитары · 2,4 кГц",n("Присутствие, дБ",-6,6));
   high=group(tone,"Высокие частоты · верхняя полка",n("Высокая полка, дБ",-12,12));
   watchEq();
 
@@ -241,14 +246,17 @@ public final class MasteringActivity extends Activity {
   dither=check(exporting,"TPDF-дизеринг для целочисленного PCM",true);
   text(exporting,"Копии: Music / ANDRIK / MASTERING. Повышение частоты или битности не восстанавливает детали оригинала.",14,Home.SUBTLE);
   button(exporting,"Экспортировать выбранный трек",Home.MAIN_ACTION,()->render(true),true);
+  folderAuto=check(exporting,"Подобрать «Авто» для каждого трека папки",false);
+  folderAuto.setVisibility(View.GONE);
   button(exporting,"Экспортировать всю папку",Home.CARD,this::exportAlbum,true);
   text(exporting,"Журнал текущей сессии",16,Home.ACCENT);
   log=text(exporting,prefs.getString("lastLog","Пока нет обработанных файлов."),14,Home.SUBTLE);
 
-  int index=Math.max(0,Math.min(MasterPresets.NAMES.length-1,prefs.getInt("slot",MasterPresets.NAMES.length-1)));
-  presetChanging=true;preset.setSelection(index);loadPreset(index);
-  presetChanging=false;
-  preset.setOnItemSelectedListener(selected(i->{if(!presetChanging){prefs.edit().putInt("slot",i).apply();loadPreset(i);}}));
+  int index=Math.max(0,Math.min(MasterPresets.NAMES.length-1,prefs.getInt("slot",0)));
+  preset.setSelection(index);loadPreset(index);
+  preset.setOnItemSelectedListener(selected(i->{
+   if(i!=loadedSlot){prefs.edit().putInt("slot",i).apply();loadPreset(i);}
+  }));
   showPage(0);
  }
  private TextView readout(LinearLayout row,String unit){
@@ -270,6 +278,7 @@ public final class MasteringActivity extends Activity {
    if(on)bg.setStroke(Home.px(this,2),Home.ACCENT);b.setBackground(bg);
   }
   exportNav.setVisibility(page==4?View.GONE:View.VISIBLE);
+  if(page==4)folderAuto.setVisibility(!album.isEmpty()&&position(mode)==0?View.VISIBLE:View.GONE);
   scroll.scrollTo(0,0);
   // Marshal the scroll after layout as hidden pages may have had a different height.
   scroll.post(()->{if(pageIndex==page)scroll.scrollTo(0,0);});
@@ -305,7 +314,7 @@ public final class MasteringActivity extends Activity {
   if(title!=null)text(in,title,14,Home.SUBTLE);
   Spinner s=new Spinner(this,Spinner.MODE_DROPDOWN);
   s.setMinimumHeight(Home.px(this,48));s.setContentDescription(title==null?"Трек в папке":title);
-  s.setBackgroundTintList(ColorStateList.valueOf(Home.ACCENT));s.setPopupBackgroundResource(android.R.color.background_dark);
+  s.setBackgroundTintList(ColorStateList.valueOf(Home.ACCENT));s.setPopupBackgroundDrawable(Home.bg(this,Home.PAGE));
   spinnerItems(s,names);in.addView(s,new LinearLayout.LayoutParams(-1,-2));controls.add(s);return s;
  }
  private void spinnerItems(Spinner s,String[] names){
@@ -315,7 +324,13 @@ public final class MasteringActivity extends Activity {
     return v;
    }
    @Override public View getDropDownView(int i,View old,android.view.ViewGroup g){
-    View v=super.getDropDownView(i,old,g);if(v instanceof TextView t)t.setTextColor(Color.WHITE);return v;
+    View v=super.getDropDownView(i,old,g);
+    if(v instanceof TextView t){
+     boolean current=i==s.getSelectedItemPosition();
+     t.setBackgroundColor(current?Home.MAIN_ACTION:Home.PAGE);
+     t.setTextColor(current?Home.ACCENT:Color.WHITE);
+    }
+    return v;
    }
   };
   a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);s.setAdapter(a);
@@ -369,7 +384,7 @@ public final class MasteringActivity extends Activity {
   on.setOnCheckedChangeListener((b,v)->body.setVisibility(v?View.VISIBLE:View.GONE));return new Group(on,body,fields);
  }
  private void watchEq(){
-  for(Group group:new Group[]{eq,bass,high}){
+  for(Group group:new Group[]{eq,bass,high,presence}){
    group.enabled.setOnCheckedChangeListener((b,on)->{
     group.body.setVisibility(on?View.VISIBLE:View.GONE);updateEqGraph();
    });
@@ -391,7 +406,8 @@ public final class MasteringActivity extends Activity {
   int nativeRate=analysis==null?48000:analysis.stats().rate();
   eqGraph.update(nativeRate,graphValue(eq.fields[0],1000),graphValue(eq.fields[1],1),graphValue(eq.fields[2],0),
    bass.enabled.isChecked()?graphValue(bass.fields[0],0):0,
-   high.enabled.isChecked()?graphValue(high.fields[0],0):0,eq.enabled.isChecked());
+   high.enabled.isChecked()?graphValue(high.fields[0],0):0,
+   presence.enabled.isChecked()?graphValue(presence.fields[0],0):0,eq.enabled.isChecked());
  }
  private static String numberText(double value){
   if(value==(long)value)return Long.toString((long)value);
@@ -399,14 +415,17 @@ public final class MasteringActivity extends Activity {
  }
  private static int match(int[] array,int val,int fallback){for(int i=0;i<array.length;i++)if(array[i]==val)return i;return fallback;}
  private static int position(Spinner s){return Math.max(0,s.getSelectedItemPosition());}
- private MasterBackend.Options options(boolean all){
+ private MasterDsp.Settings readDsp(boolean all){
   MasterDsp.Settings neutral=MasterDsp.Settings.neutral();
-  MasterDsp.Settings settings=new MasterDsp.Settings(
+  return new MasterDsp.Settings(
    eq.get(0,neutral.eqHz(),all),eq.get(1,neutral.eqQ(),all),eq.get(2,0,all),bass.get(0,0,all),high.get(0,0,all),
    compression.get(0,neutral.compThresholdDb(),all),compression.get(1,1,all),
    dynamic.get(0,neutral.dynamicHz(),all),dynamic.get(1,neutral.dynamicThresholdDb(),all),dynamic.get(2,0,all),
    deEss.get(0,neutral.deEssHz(),all),deEss.get(1,neutral.deEssThresholdDb(),all),deEss.get(2,0,all),
-   width.get(0,1,all),ms.get(0,0,all),ms.get(1,0,all),saturation.get(0,0,all));
+   width.get(0,1,all),ms.get(0,0,all),ms.get(1,0,all),saturation.get(0,0,all),presence.get(0,0,all));
+ }
+ private MasterBackend.Options options(boolean all){
+  MasterDsp.Settings settings=readDsp(all);
   int ti=position(target),fi=position(format),ri=position(rate);
   double goal=ti<TARGETS.length?TARGETS[ti]:customTarget.read();
   MasterBackend.Format selected=MasterBackend.Format.values()[fi];
@@ -421,6 +440,7 @@ public final class MasteringActivity extends Activity {
   MasterDsp.Settings d=o.dsp();
   eq.put(d.eqDb()!=0,d.eqHz(),d.eqQ(),d.eqDb());
   bass.put(d.bassDb()!=0,d.bassDb());high.put(d.trebleDb()!=0,d.trebleDb());
+  presence.put(d.presenceDb()!=0,d.presenceDb());
   compression.put(d.compRatio()!=1,d.compThresholdDb(),d.compRatio());
   dynamic.put(d.dynamicDepthDb()!=0,d.dynamicHz(),d.dynamicThresholdDb(),d.dynamicDepthDb());
   deEss.put(d.deEssDepthDb()!=0,d.deEssHz(),d.deEssThresholdDb(),d.deEssDepthDb());
@@ -438,14 +458,18 @@ public final class MasteringActivity extends Activity {
   MasterBackend.Options fallback=MasterPresets.preset(slot);
   return MasterPresets.decode(prefs.getString("profile."+slot,""),fallback);
  }
- private Group[] tools(){return new Group[]{eq,bass,high,compression,dynamic,deEss,width,ms,saturation};}
+ // New controls are appended so existing saved bypass masks keep their meaning.
+ private Group[] tools(){return new Group[]{eq,bass,high,compression,dynamic,deEss,width,ms,saturation,presence};}
  private int mask(){
   int bits=0;Group[] groups=tools();
   for(int i=0;i<groups.length;i++)if(groups[i].enabled().isChecked())bits|=1<<i;
   return bits;
  }
  private void loadPreset(int slot){
-  applyOptions(readPreset(slot));
+  loadedSlot=slot;
+  var profile=readPreset(slot);
+  profileDsp=profile.dsp();
+  applyOptions(profile);
   int bits=prefs.getInt("tools."+slot,-1);
   if(bits<0)return;
   Group[] groups=tools();
@@ -454,12 +478,15 @@ public final class MasteringActivity extends Activity {
    groups[i].enabled().setChecked(on);
    groups[i].body().setVisibility(on?View.VISIBLE:View.GONE);
   }
+  try{profileDsp=readDsp(false);}
+  catch(IllegalArgumentException invalid){profileDsp=MasterPresets.preset(slot).dsp();}
  }
  private void savePreset(){
   MasterBackend.Options o;
   try{o=options(true);}catch(IllegalArgumentException ex){alert("Проверь настройки профиля",reason(ex));return;}
   int i=position(preset);
   prefs.edit().putString("profile."+i,MasterPresets.encode(o)).putInt("tools."+i,mask()).putInt("slot",i).apply();
+  profileDsp=readDsp(false);
   status.setText("Сохранён профиль: "+MasterPresets.NAMES[i]);
  }
  private void resetPreset(){
@@ -468,7 +495,7 @@ public final class MasteringActivity extends Activity {
   new AlertDialog.Builder(this).setTitle("Сбросить "+MasterPresets.NAMES[i]+"?")
    .setMessage("Сохранённые настройки этого профиля заменятся заводскими.")
    .setPositiveButton("Сбросить",(d,n)->{
-    prefs.edit().remove("profile."+i).remove("tools."+i).apply();applyOptions(MasterPresets.preset(i));
+    prefs.edit().remove("profile."+i).remove("tools."+i).apply();loadPreset(i);
     status.setText("Профиль восстановлен.");
    }).setNegativeButton("Отмена",null).show();
  }
@@ -488,8 +515,9 @@ public final class MasteringActivity extends Activity {
   super.onActivityResult(request,result,data);
   if(result!=RESULT_OK||data==null||data.getData()==null||active!=null)return;
   Uri uri=data.getData();
-  if(request==PICK_AUDIO)work("Открываю трек",(ct,p)->backend.source(uri),s->{
-   album=List.of();albumUri=null;tracks.setVisibility(View.GONE);select(s);analyze();
+  if(request==PICK_AUDIO||request==PICK_AND_MASTER)work("Открываю трек",(ct,p)->backend.source(uri),s->{
+   album=List.of();albumUri=null;tracks.setVisibility(View.GONE);select(s);
+   if(request==PICK_AND_MASTER)auto();else analyze();
   });
   if(request==PICK_ALBUM)work("Читаю папку",(ct,p)->backend.folder(uri,ct::get),items->{
    if(items.isEmpty()){alert("Нет треков","В этой папке не найдено поддерживаемых аудиофайлов.");return;}
@@ -614,41 +642,65 @@ public final class MasteringActivity extends Activity {
   }
  }
 
- private record AutoResult(MasterBackend.Options settings,MasterBackend.Render render){}
+ private MasterBackend.Auto autoPlan(){
+  var app=getApplicationContext();
+  return new MasterBackend.Auto(position(intensity),reference==null?null:reference.stats(),(raw,stats,cancel)->{
+   if(stats.durationSeconds()<3)return MasterContent.Hints.NONE;
+   try(var model=YamnetClassifier.open(app)){
+    return MasterContent.analyze(raw,stats,model::music,cancel);
+   }
+  });
+ }
  private void auto(){
-  if(!requireSource()||active!=null)return;
+  if(active!=null)return;
+  if(source==null){pick(PICK_AND_MASTER);return;}
   MasterBackend.Options o=readOptions();if(o==null)return;
   MasterBackend.Source selected=source;
-  MasterBackend.Scan cached=analysis, ref=reference;
-  int level=position(intensity);
-  work("Рассчитываю автомастеринг",(ct,p)->{
-   MasterBackend.Scan s=cached!=null?cached:backend.analyze(selected,ct::get,(stage,f)->p.at(stage,f<0?-1:f*.30));
-   MasterBackend.Options chosen=MasterPresets.auto(o,s.stats(),level,ref==null?null:ref.stats());
-   MasterBackend.Render r=backend.render(selected,chosen,false,ct::get,(stage,f)->p.at(stage,f<0?-1:.3+f*.7));
-   return new AutoResult(chosen,r);
-  },v->{
-   applyOptions(v.settings());present(v.render(),false,"Автомастеринг");
+  MasterBackend.Options profile=o.withDsp(profileDsp);
+  MasterBackend.Auto plan=autoPlan();
+  String label=MasterPresets.NAMES[loadedSlot]+" · "+intensity.getSelectedItem();
+  work("Рассчитываю автомастеринг",(ct,p)->backend.renderAuto(selected,profile,plan,false,ct::get,p),r->{
+   applyOptions(r.applied());
+   folderAuto.setChecked(!album.isEmpty()&&position(mode)==0);
+   present(r,false,label+"\n"+modelNote(r.hints()));
   });
+ }
+ private static String modelNote(MasterContent.Hints hints){
+  if(hints.windows()==0)return "Настройка по измерениям без ИИ";
+  if(!hints.used())return "YAMNet не распознал устойчивый стиль. Настройка по измерениям";
+  List<String> cues=new ArrayList<>();
+  if(hints.rock()>0)cues.add("рок");
+  if(hints.electronic()>0)cues.add("электроника");
+  if(hints.vocals()>0)cues.add("вокал");
+  if(hints.acoustic()>0)cues.add("акустика");
+  return "ИИ · YAMNet учёл признаки ("+String.join(", ",cues)+")";
  }
  private void render(boolean save){
   if(!requireSource()||active!=null)return;
   MasterBackend.Options o=readOptions();if(o==null)return;
   MasterBackend.Source selected=source;
   work(save?"Экспортирую "+selected.name():"Готовлю сравнение",(ct,p)->
-   backend.render(selected,o,save,ct::get,p),r->present(r,save,save?"Экспорт":"Предпросмотр"));
+   backend.render(selected,o,save,ct::get,p),r->{
+    if(!save)folderAuto.setChecked(false);
+    present(r,save,save?"Экспорт":"Предпросмотр");
+   });
  }
  private void present(MasterBackend.Render r,boolean saved,String label){
   clearCompare();analysis=r.before();showMeasurements();
   compareFile=r.file();
   MasterAnalysis.Result a=r.before().stats(),b=r.after();
   if(compareFile!=null&&compareFile.isFile())compare.bind(r.before().source().uri(),compareFile,a.lufsI(),b.lufsI(),a,b);
-  String delta=label+": "+r.before().source().name()+
+  String delta=label+"\n"+r.before().source().name()+
+   "\n"+toneSummary(r.applied().dsp())+
    "\nГромкость: "+metric(a.lufsI(),"")+" → "+metric(b.lufsI()," LUFS-I")+
    "\nTrue Peak: "+metric(a.truePeakDbtp(),"")+" → "+metric(b.truePeakDbtp()," dBTP")+
    "\nLRA: "+metric(a.lra(),"")+" → "+metric(b.lra()," LU");
   if(saved&&r.saved()!=null)delta+="\nСохранена отдельная копия.";
   resultText.setText(delta);resultText.setVisibility(View.VISIBLE);if(!saved){showPage(0);scroll.scrollTo(0,0);}status.setText(saved?"Файл экспортирован.":"Обработанная версия готова к сравнению.");
   appendLog(delta);
+ }
+ private static String toneSummary(MasterDsp.Settings d){
+  return String.format(Locale.ROOT,"Низ %+.1f дБ · 2,4 кГц %+.1f дБ · верх %+.1f дБ",d.bassDb(),d.presenceDb(),d.trebleDb());
  }
  private record AlbumResult(int saved,int failed,int total){}
  private void exportAlbum(){
@@ -657,6 +709,8 @@ public final class MasteringActivity extends Activity {
   MasterBackend.Options settings=readOptions();if(settings==null)return;
   List<MasterBackend.Source> items=List.copyOf(album);
   boolean linked=position(mode)==1;
+  MasterBackend.Auto plan=!linked&&folderAuto.isChecked()?autoPlan():null;
+  MasterBackend.Options profile=settings.withDsp(profileDsp);
   work("Готовлю очередь из "+items.size()+" треков",(ct,p)->{
    final int total=items.size();int ok=0,bad=0;
    List<MasterBackend.Scan> baseline=new ArrayList<>();
@@ -686,7 +740,9 @@ public final class MasteringActivity extends Activity {
     p.at("Альбом · "+(i+1)+"/"+size+" · "+s.name(),base+i*(1-base)/Math.max(1,size));
     MasterBackend.Render result=null;
     try{
-     result=linked?backend.renderAlbum(s,settings,shift,true,ct::get,sub):backend.render(s,settings,true,ct::get,sub);
+     if(linked)result=backend.renderAlbum(s,settings,shift,true,ct::get,sub);
+     else if(plan!=null)result=backend.renderAuto(s,profile,plan,true,ct::get,sub);
+     else result=backend.render(s,settings,true,ct::get,sub);
      if(result.saved()==null)throw new IllegalStateException("Нет сохранённого файла.");
      ok++;
      String entry=s.name()+"\n"+metric(result.before().stats().lufsI(),"")+" → "+metric(result.after().lufsI()," LUFS-I")+
@@ -720,7 +776,6 @@ public final class MasteringActivity extends Activity {
  private static void deleteTemp(MasterBackend.Render r){if(r!=null&&r.file()!=null)r.file().delete();}
  private static void cleanUndelivered(Object o){
   if(o instanceof MasterBackend.Render r)deleteTemp(r);
-  if(o instanceof AutoResult a)deleteTemp(a.render());
  }
 
  @FunctionalInterface private interface Job<T>{T run(AtomicBoolean cancel,MasterBackend.Progress progress)throws Exception;}

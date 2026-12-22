@@ -26,6 +26,23 @@ public final class MasterCompareLevelsTest {
   yes(!MasterCompare.Levels.drift(1000,1110,110),"at threshold no correction");
   yes(MasterCompare.Levels.drift(Integer.MAX_VALUE,Integer.MIN_VALUE,110),"signed arithmetic cannot overflow");
   yes(MasterCompare.Levels.clamp(-4,7000)==0&&MasterCompare.Levels.clamp(8900,7000)==7000,"seek bounded by common duration");
+  var nearEnd=MasterCompare.Excerpt.at(29900,30000,null,null,-15,-12);
+  yes(nearEnd.from()==22000&&nearEnd.to()==30000,"back up to fit the same last eight seconds");
+  var shortTrack=MasterCompare.Excerpt.at(900,2100,null,null,-12,-14);
+  yes(shortTrack.from()==0&&shortTrack.to()==2100,"short songs are played in full");
+  MasterAnalysis a=new MasterAnalysis(8000,1),b=new MasterAnalysis(8000,1);
+  for(int i=0;i<8000*18;i++){
+   float value=(float)(.08*Math.sin(2*Math.PI*880*i/8000));
+   a.add(value,0);b.add(i<8000*9?value*2:value/2,0);
+  }
+  var blocksA=a.finish().clipLevels();var blocksB=b.finish().clipLevels();
+  var phrase=MasterCompare.Excerpt.at(9500,18000,blocksA,blocksB,-12,-12);
+  yes(phrase.from()==9500&&phrase.to()==17500,"8 s at cursor");
+  near(.5,MasterCompare.Levels.multiplier(true,phrase.a(),phrase.b(),0),"local balance beats global LUFS");
+  near(1,MasterCompare.Levels.multiplier(true,phrase.a(),phrase.b(),1),"quiet B isn't boosted");
+  var missing=MasterCompare.Excerpt.at(13000,40000,blocksA,blocksB,-12,-14);
+  near(-12,missing.a(),"fallback uses both full-song levels if either excerpt is missing");
+  near(-14,missing.b(),"fallback B");
   System.out.println("MasterCompare levels, drift and seek policies: PASS.");
  }
 }

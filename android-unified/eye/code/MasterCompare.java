@@ -31,7 +31,7 @@ final class MasterCompare extends LinearLayout {
  private final HandlerThread workerThread=new HandlerThread("andrik-master-playback",android.os.Process.THREAD_PRIORITY_AUDIO);
  private final Handler worker;
  private final PlayerPair pair;
- private final Button a,b,play;
+ private final Button a,b,play,listen;
  private final TextView status,clock,summary;
  private final Switch match;
  private final SeekBar seek;
@@ -62,6 +62,9 @@ final class MasterCompare extends LinearLayout {
   addView(switches,new LayoutParams(-1,-2));
   play=Home.button(context,"Воспроизвести",Home.MAIN_ACTION,()->send(PlayerPair::toggle));
   addView(play,new LayoutParams(-1,-2));
+  listen=Home.button(context,"Сравнить A → B · по 8 с",Home.MAIN_ACTION,()->send(PlayerPair::audition));
+  LayoutParams lp=new LayoutParams(-1,-2);lp.topMargin=Home.px(context,6);
+  addView(listen,lp);
   match=new Switch(context);match.setText("Одинаковая громкость A/B");match.setTextColor(Color.WHITE);
   match.setMinHeight(Home.px(context,48));match.setChecked(true);
   addView(match,new LayoutParams(-1,-2));
@@ -96,7 +99,9 @@ final class MasterCompare extends LinearLayout {
   if(disposed)return;
   final int id=++generation;
   empty();
-  paired=processed!=null;shownSide=-1;
+  paired=processed!=null;shownSide=-1;showSide(paired?1:0);
+  listen.setVisibility(paired?VISIBLE:GONE);
+  play.setBackground(Home.tapBg(getContext(),paired?Home.CARD:Home.MAIN_ACTION));
   wave.replace(before==null?null:before.waveform(),after==null?null:after.waveform());
   spectrum.replace(before==null?null:before.spectrumTimeline(),after==null?null:after.spectrumTimeline());
   summary.setText("A  "+metrics(originalLv,before)+"\nB  "+metrics(processedLv,after));
@@ -109,7 +114,8 @@ final class MasterCompare extends LinearLayout {
    return;
   }
   status.setText("Готовлю оба плеера…");
-  worker.post(()->pair.bind(id,original,processed,originalLv,processedLv,adjusted));
+  worker.post(()->pair.bind(id,original,processed,originalLv,processedLv,adjusted,
+    before==null?null:before.clipLevels(),after==null?null:after.clipLevels()));
  }
  void bindOriginal(Uri original,MasterAnalysis.Result before){
   if(disposed||original==null||before==null)return;
@@ -119,7 +125,7 @@ final class MasterCompare extends LinearLayout {
   spectrum.replace(before.spectrumTimeline(),null);
   summary.setText("A  "+metrics(before.lufsI(),before));
   status.setText("Открываю оригинал…");
-  worker.post(()->pair.bind(id,original,null,before.lufsI(),Double.NaN,false));
+  worker.post(()->pair.bind(id,original,null,before.lufsI(),Double.NaN,false,null,null));
  }
  void pause(){send(PlayerPair::pause);}
  void clear(){
@@ -144,8 +150,10 @@ final class MasterCompare extends LinearLayout {
  }
  private void empty(){
   paired=false;spectrum.update(0,0,false);
+  play.setBackground(Home.tapBg(getContext(),Home.MAIN_ACTION));
   touchSeeking=false;updatingSeek=true;
   a.setEnabled(false);b.setEnabled(false);play.setEnabled(false);seek.setEnabled(false);match.setEnabled(false);
+  listen.setEnabled(false);listen.setVisibility(GONE);
   textIfChanged(play,"Воспроизвести");seek.setMax(1);seek.setProgress(0);updatingSeek=false;
   shownSide=-1;showSide(0);
   showTime(0,0);
@@ -159,6 +167,9 @@ final class MasterCompare extends LinearLayout {
   main.post(()->{
    if(disposed||generation!=s.id())return;
    a.setEnabled(s.ready());b.setEnabled(s.ready()&&paired);play.setEnabled(s.ready());seek.setEnabled(s.ready());
+   listen.setEnabled(s.ready()&&paired);
+   textIfChanged(listen,s.comparing()?"Остановить сравнение":
+    s.duration()<Excerpt.LENGTH?"Сравнить A → B · весь фрагмент":"Сравнить A → B · по 8 с");
    showSide(s.active());
    textIfChanged(play,s.playing()?"Пауза":"Воспроизвести");
    if(!touchSeeking){
@@ -167,6 +178,7 @@ final class MasterCompare extends LinearLayout {
    }
    // An internal A/B resync isn't a change of playback mode or selected version.
    String msg=s.message();
+   if(msg==null&&s.comparing())msg=s.active()==0?"1 из 2 · A · оригинал":"2 из 2 · B · мастер";
    if(msg==null)msg=!s.ready()?"Готовлю плеер…":
      (s.playing()?"Звучит ":"Выбрана версия ")+(s.active()==0?"A · оригинал":"B · мастер");
    textIfChanged(status,msg);
@@ -196,7 +208,20 @@ final class MasterCompare extends LinearLayout {
   return decimal(lv)+" LUFS-I   ·   "+decimal(peak)+" dBTP";
  }
  private static String decimal(double x){return Double.isFinite(x)?String.format(Locale.ROOT,"%.1f",x):"—";}
- private record State(int id,boolean ready,boolean playing,boolean seeking,int active,int position,int duration,String message){}
+ record State(int id,boolean ready,boolean playing,boolean seeking,int active,int position,int duration,String message,boolean comparing){}
+
+ record Excerpt(int from,int to,double a,double b){
+  static final int LENGTH=8000;
+  static Excerpt at(int position,int duration,MasterAnalysis.ClipLevels a,MasterAnalysis.ClipLevels b,double fullA,double fullB){
+   int length=Math.min(duration,LENGTH);
+   int from=Levels.clamp(position,duration-length),to=from+length;
+   if(a!=null&&b!=null){
+    double localA=a.integrated(from,to),localB=b.integrated(from,to);
+    if(Levels.comparable(localA,localB))return new Excerpt(from,to,localA,localB);
+   }
+   return new Excerpt(from,to,fullA,fullB);
+  }
+ }
 
  /** Pure calculations kept separate so the audio policy can be tested on a JVM. */
  static final class Levels {
@@ -212,7 +237,7 @@ final class MasterCompare extends LinearLayout {
  }
 
  /** MediaPlayer creation/control is entirely on one looper; UI sees immutable snapshots. */
- private static final class PlayerPair {
+ static final class PlayerPair {
   private static final int SEEK_WATCHDOG_MS=9000, PREPARE_WATCHDOG_MS=20000;
   private final Context app;
   private final Handler worker;
@@ -228,15 +253,20 @@ final class MasterCompare extends LinearLayout {
   private final Runnable readyWatch=this::prepareTimedOut;
   private final Runnable seekWatch=this::seekTimedOut;
   private int id=-1,duration,position,selected,requested,queued=-1,correcting=-1;
-  private boolean ready,playing,wantPlay,seeking,atEnd,match,dual;
+  private boolean ready,playing,wantPlay,seeking,atEnd,match,dual,cursorChosen;
   private double lufsA,lufsB;
+  private MasterAnalysis.ClipLevels blocksA,blocksB;
+  private Excerpt excerpt;
   private long lastResync;
   PlayerPair(Context app,Handler worker,Consumer<State> sink){
    this.app=app;this.worker=worker;this.sink=sink;
    audio=app.getSystemService(AudioManager.class);
   }
-  void bind(int id,Uri original,File processed,double a,double b,boolean match){
+  void bind(int id,Uri original,File processed,double a,double b,boolean match,
+            MasterAnalysis.ClipLevels blocksA,MasterAnalysis.ClipLevels blocksB){
    release();this.id=id;this.match=match;lufsA=a;lufsB=b;dual=processed!=null;
+   this.blocksA=blocksA;this.blocksB=blocksB;
+   selected=requested=dual?1:0;
    try{
     if(dual&&(!processed.isFile()||processed.length()==0))throw new IllegalArgumentException("Файл мастера недоступен.");
     make(0,original);
@@ -249,7 +279,7 @@ final class MasterCompare extends LinearLayout {
    p.setAudioAttributes(attributes);
    p.setOnPreparedListener(q->{if(player[side]==q)prepared(side);});
    p.setOnSeekCompleteListener(q->{if(player[side]==q)seekComplete(side);});
-   p.setOnCompletionListener(q->{if(player[side]==q&&ready&&playing)finishPlayback();});
+   p.setOnCompletionListener(q->{if(player[side]==q&&ready&&playing&&side==selected)finishPlayback();});
    p.setOnErrorListener((q,what,extra)->{
     if(player[side]==q)fail(side==0?"Плеер не смог открыть оригинал.":"Плеер не смог открыть мастер.");
     return true;
@@ -277,16 +307,26 @@ final class MasterCompare extends LinearLayout {
    else report(null);
   }
   void pause(){
-   wantPlay=false;
+   wantPlay=false;excerpt=null;
    if(ready){
     if(playing)position=pos(selected);
     pausePair();abandonFocus();report(null);
    }
   }
+  void audition(){
+   if(!ready||!dual)return;
+   if(excerpt!=null){pause();return;}
+   int cursor=playing?pos(selected):position;
+   if(cursor==0&&!cursorChosen&&blocksA!=null)
+    cursor=blocksA.firstPassage(Excerpt.LENGTH,duration,lufsA);
+   excerpt=Excerpt.at(cursor,duration,blocksA,blocksB,lufsA,lufsB);
+   selected=requested=0;wantPlay=true;
+   move(excerpt.from());
+  }
   private void start(){
    if(!ready||!wantPlay||seeking||correcting>=0)return;
    if(!acquireFocus()){
-    wantPlay=false;report("Не удалось получить аудиофокус. Останови другой плеер и попробуй снова.");return;
+    wantPlay=false;excerpt=null;report("Не удалось получить аудиофокус. Останови другой плеер и попробуй снова.");return;
    }
    try{
     applyVolumes();
@@ -321,11 +361,13 @@ final class MasterCompare extends LinearLayout {
    if(!ready)return;
    // Mute the old side first, so A and B can't momentarily sum.
    if(dual)player[1-selected].setVolume(0,0);
-   float gain=Levels.multiplier(match,lufsA,lufsB,selected);
+   float gain=excerpt==null?Levels.multiplier(match,lufsA,lufsB,selected)
+     :Levels.multiplier(match,excerpt.a(),excerpt.b(),selected);
    player[selected].setVolume(gain,gain);
   }
   void select(int side){
    if(!ready||side<0||side>1||(!dual&&side==1))return;
+   excerpt=null;
    requested=side;
    if(correcting>=0)return;
    if(playing&&selected!=side&&Levels.drift(pos(side),pos(selected),80)){
@@ -335,6 +377,9 @@ final class MasterCompare extends LinearLayout {
   }
   void seek(int time){
    if(!ready)return;
+   cursorChosen=true;excerpt=null;move(time);
+  }
+  private void move(int time){
    time=Levels.clamp(time,duration);
    atEnd=false;queued=time;
    pausePair();
@@ -383,19 +428,27 @@ final class MasterCompare extends LinearLayout {
   private void tick(){
    if(!ready||!playing)return;
    position=pos(selected);
-   if(position>=duration){finishPlayback();return;}
-   if(dual&&correcting<0&&SystemClock.elapsedRealtime()-lastResync>1200&&Levels.drift(position,pos(1-selected),110))
+   int end=excerpt==null?duration:excerpt.to();
+   if(position>=end){finishPlayback();return;}
+   if(dual&&excerpt==null&&correcting<0&&SystemClock.elapsedRealtime()-lastResync>1200&&Levels.drift(position,pos(1-selected),110))
     correct(1-selected,position);
-   if(ready&&playing){report(null);worker.postDelayed(tick,100);}
+   if(ready&&playing){report(null);worker.postDelayed(tick,Math.min(100,Math.max(10,end-position)));}
   }
   private void finishPlayback(){
+   if(excerpt!=null){
+    // Both sides seek to the same point. Stop after B and leave the cursor ready for a replay.
+    int from=excerpt.from();
+    if(selected==0){selected=requested=1;}
+    else {excerpt=null;wantPlay=false;pausePair();abandonFocus();}
+    move(from);return;
+   }
    wantPlay=false;atEnd=true;position=duration;
    pausePair();abandonFocus();report(null);
   }
   private void prepareTimedOut(){if(!ready)fail("Долго не удаётся открыть один из файлов.");}
   private void seekTimedOut(){if(seeking||correcting>=0)fail("Дорожки не ответили на перемотку. Открой сравнение заново.");}
   private void report(String note){
-   sink.accept(new State(id,ready,playing||((seeking||correcting>=0)&&wantPlay),seeking||correcting>=0,selected,position,duration,note));
+   sink.accept(new State(id,ready,playing||((seeking||correcting>=0)&&wantPlay),seeking||correcting>=0,selected,position,duration,note,excerpt!=null));
   }
   private void fail(String note){int old=id;release();id=old;report(note);}
   void release(){
@@ -406,7 +459,8 @@ final class MasterCompare extends LinearLayout {
     prepared[i]=false;waiting[i]=false;
     if(p!=null){p.setOnPreparedListener(null);p.setOnSeekCompleteListener(null);p.setOnCompletionListener(null);p.setOnErrorListener(null);p.release();}
    }
-   ready=playing=wantPlay=seeking=atEnd=false;
+   ready=playing=wantPlay=seeking=atEnd=cursorChosen=false;
+   excerpt=null;blocksA=blocksB=null;
    id=queued=correcting=-1;duration=position=selected=requested=0;
   }
  }

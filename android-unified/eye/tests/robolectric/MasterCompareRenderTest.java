@@ -35,7 +35,7 @@ public final class MasterCompareRenderTest {
    });
    Class<?> state=Class.forName(MasterCompare.class.getName()+"$State");
    Constructor<?> ctor=state.getDeclaredConstructor(int.class,boolean.class,boolean.class,boolean.class,
-       int.class,int.class,int.class,String.class);
+       int.class,int.class,int.class,String.class,boolean.class);
    ctor.setAccessible(true);
    Method publish=MasterCompare.class.getDeclaredMethod("publish",state);publish.setAccessible(true);
    int generation=field(MasterCompare.class,"generation").getInt(view);
@@ -63,7 +63,7 @@ public final class MasterCompareRenderTest {
  }
  private static void render(MasterCompare view,Method publish,Constructor<?> ctor,int generation,
           boolean playing,boolean seeking,int side,int ms,String message)throws Exception{
-  publish.invoke(view,ctor.newInstance(generation,true,playing,seeking,side,ms,299000,message));
+  publish.invoke(view,ctor.newInstance(generation,true,playing,seeking,side,ms,299000,message,false));
   shadowOf(Looper.getMainLooper()).idle();
  }
 }
