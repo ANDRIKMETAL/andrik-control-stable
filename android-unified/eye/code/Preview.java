@@ -10,6 +10,8 @@ import android.widget.*;
 import java.io.*;
 public class Preview extends Home {
  Bitmap image;
+ private LinearLayout previewRoot;private ScrollView actions;private ImageView picture;
+ private boolean landscape;
  public void onCreate(Bundle b){
   super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
   image=Eye.picture;Eye.picture=null;if(image==null){finish();return;}
@@ -21,7 +23,31 @@ public class Preview extends Home {
    .setMessage("Проверь, что на снимке нет личных данных. Галерея может синхронизироваться с облаком.")
    .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(d,i)->save()).show());
   add("Закрыть без сохранения",0xff273b54,this::finish);
-  ImageView v=new ImageView(this);v.setAdjustViewBounds(true);v.setImageBitmap(image);list.addView(v);
+  picture=new ImageView(this);picture.setAdjustViewBounds(true);picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
+  picture.setContentDescription("Снимок в памяти");picture.setImageBitmap(image);list.addView(picture);
+  // Keep the original in memory; rebuilding the Activity would consume Eye.picture twice.
+  actions=(ScrollView)list.getParent();((ViewGroup)actions.getParent()).removeView(actions);
+  actions.setOnApplyWindowInsetsListener(null);actions.setPadding(0,0,0,0);
+  previewRoot=new LinearLayout(this);previewRoot.setBackgroundColor(Home.PAGE);
+  previewRoot.addView(actions,new LinearLayout.LayoutParams(-1,-1));setContentView(previewRoot);
+  previewRoot.setOnApplyWindowInsetsListener((v,insets)->{
+   Insets i=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+   v.setPadding(i.left,i.top,i.right,i.bottom);return insets;
+  });previewRoot.requestApplyInsets();arrange(getResources().getConfiguration());
+ }
+ @Override public void onConfigurationChanged(android.content.res.Configuration config){
+  super.onConfigurationChanged(config);arrange(config);
+ }
+ private void arrange(android.content.res.Configuration cfg){
+  boolean wide=cfg.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE&&cfg.screenWidthDp>=560;
+  if(previewRoot==null||wide==landscape)return;landscape=wide;
+  if(wide){
+   list.removeView(picture);actions.setLayoutParams(new LinearLayout.LayoutParams(0,-1,.86f));
+   previewRoot.addView(picture,new LinearLayout.LayoutParams(0,-1,1.14f));
+  }else{
+   previewRoot.removeView(picture);actions.setLayoutParams(new LinearLayout.LayoutParams(-1,-1));
+   list.addView(picture,new LinearLayout.LayoutParams(-1,-2));
+  }
  }
  void save(){
   ContentResolver cr=getContentResolver();Uri u=null;

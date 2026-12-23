@@ -24,7 +24,7 @@ final class InlineResultPlayer extends LinearLayout {
  private final FrameLayout frame;
  private final TextView label,clock,details,problem;
  private final SeekBar slider;
- private final Button offerVps,folder,work;
+ private final Button offerVps,folder,work,repeat;
  private final Button toggle,notes,share;
  private Uri source,exportToShare;
  private VideoView video;
@@ -84,6 +84,10 @@ final class InlineResultPlayer extends LinearLayout {
   closeParams.setMarginStart(Home.px(c,8));
   row.addView(close,closeParams);
   addView(row,new LayoutParams(-1,-2));
+  repeat=resultAction(c,"Повторить",()->{
+   if(exportToShare!=null&&getContext() instanceof Home h&&h.film.canRepeatShort(exportToShare)){pause();h.film.repeatShort(exportToShare);}
+  });
+  repeat.setContentDescription("Повторить Shorts: изменить настройки и собрать новую копию из исходника");
   share=Home.button(c,"Поделиться",0xff14364e,this::shareExport);
   share.setVisibility(GONE);
   LayoutParams shareSpace=new LayoutParams(-1,-2);
@@ -110,6 +114,10 @@ final class InlineResultPlayer extends LinearLayout {
   Button result=Home.button(c,label,Home.CARD,call);result.setVisibility(GONE);
   LayoutParams lp=new LayoutParams(-1,-2);lp.topMargin=Home.px(c,6);addView(result,lp);return result;
  }
+ void landscape(boolean wide){
+  int h=wide?Math.max(112,Math.min(235,getResources().getConfiguration().screenHeightDp-180)):235;
+  var lp=(LinearLayout.LayoutParams)frame.getLayoutParams();lp.height=Home.px(getContext(),h);frame.setLayoutParams(lp);
+ }
  void hidePreview(){collapse();}
  private static TextView text(Context c,int sp,int color){
   TextView t=new TextView(c);t.setTextColor(color);t.setTextSize(sp);
@@ -121,6 +129,7 @@ final class InlineResultPlayer extends LinearLayout {
   if(uri==null||!"content".equals(uri.getScheme()))return;
   exportToShare=isExport&&"media".equals(uri.getAuthority())?uri:null;
   for(Button b:new Button[]{share,offerVps,folder,work})b.setVisibility(exportToShare==null?GONE:VISIBLE);
+  refreshRepeat();
   boolean same=uri.equals(source);
   if(!same){
    releaseMedia(false);
@@ -131,6 +140,9 @@ final class InlineResultPlayer extends LinearLayout {
   if(sectionVisible)setVisibility(VISIBLE);
   label.setText(duration>0?"Готовый ролик · "+PlaybackClock.duration(duration):"Готовый ролик");
   showTime(position);
+ }
+ void refreshRepeat(){
+  repeat.setVisibility(getContext() instanceof Home h&&h.film.canRepeatShort(exportToShare)?VISIBLE:GONE);
  }
  private void shareExport(){
   Uri target=exportToShare;
@@ -220,7 +232,7 @@ final class InlineResultPlayer extends LinearLayout {
   releaseMedia(false);
   problem.setText("Не удалось воспроизвести здесь. Сохранённый файл остался в Movies/ANDRIK.");
   problem.setVisibility(VISIBLE);
-  toggle.setText("Повторить");
+  toggle.setText("Запустить снова");
  }
  void pause(){
   timer.removeCallbacks(tick);wantPlayback=false;

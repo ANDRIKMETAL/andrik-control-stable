@@ -30,10 +30,13 @@ final class MasterEqGraph extends View {
   setContentDescription("График эквалайзера: частота по горизонтали, усиление или ослабление по вертикали. Точные значения в полях ниже.");
  }
  void update(int rate,double hz,double q,double gain,double low,double high,double presence,boolean enabled){
-  shape=new MasterDsp.EqShape(rate,hz,q,enabled?gain:0,low,high,presence);
+  update(rate,hz,q,gain,low,high,presence,enabled,0);
+ }
+ void update(int rate,double hz,double q,double gain,double low,double high,double presence,boolean enabled,long studio){
+  shape=new MasterDsp.EqShape(rate,hz,q,enabled?gain:0,low,high,presence,studio);
   maxHz=Math.min(20000,rate*.5);
   // Keep the scale fixed during a gesture so the handle tracks the finger.
-  if(!dragging)rangeDb=low==0&&high==0&&presence==0?12:24;
+  if(!dragging)rangeDb=low==0&&high==0&&presence==0&&studio==0?12:24;
   bellEnabled=enabled;
   invalidate();
  }

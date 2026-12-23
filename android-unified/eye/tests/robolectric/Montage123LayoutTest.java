@@ -33,7 +33,7 @@ public class Montage123LayoutTest {
    Home home=controller.get();home.showPanel("montage");layout(home);
    var m=home.montage;
    assertTrue(m.isShown());assertEquals(View.GONE,home.bottomActions.getVisibility());
-   var dock=m.dock();assertTrue(dock.isShown());assertEquals(6,((LinearLayout)dock.getChildAt(0)).getChildCount());
+   var dock=m.dock();assertTrue(dock.isShown());assertEquals(7,((LinearLayout)dock.getChildAt(0)).getChildCount());
    assertTrue(dock.getMeasuredHeight()>=Home.px(home,48));assertTrue(dock.getMeasuredHeight()<Home.px(home,160));
    assertTrue(home.dashboard.getBottom()<=dock.getTop());
    LinearLayout tabs=(LinearLayout)dock.getChildAt(0);

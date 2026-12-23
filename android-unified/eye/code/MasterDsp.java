@@ -6,12 +6,58 @@ final class MasterDsp {
                  double compThresholdDb,double compRatio,
                  double dynamicHz,double dynamicThresholdDb,double dynamicDepthDb,
                  double deEssHz,double deEssThresholdDb,double deEssDepthDb,
-                 double width,double midDb,double sideDb,double saturation,double presenceDb) {
+                 double width,double midDb,double sideDb,double saturation,double presenceDb,long studio) {
+  Settings(double eqHz,double eqQ,double eqDb,double bassDb,double trebleDb,double compThresholdDb,double compRatio,
+    double dynamicHz,double dynamicThresholdDb,double dynamicDepthDb,double deEssHz,double deEssThresholdDb,
+    double deEssDepthDb,double width,double midDb,double sideDb,double saturation,double presenceDb){
+   this(eqHz,eqQ,eqDb,bassDb,trebleDb,compThresholdDb,compRatio,dynamicHz,dynamicThresholdDb,dynamicDepthDb,
+    deEssHz,deEssThresholdDb,deEssDepthDb,width,midDb,sideDb,saturation,presenceDb,0);
+  }
+  Settings withStudio(long bits){
+   return new Settings(eqHz,eqQ,eqDb,bassDb,trebleDb,compThresholdDb,compRatio,dynamicHz,dynamicThresholdDb,
+    dynamicDepthDb,deEssHz,deEssThresholdDb,deEssDepthDb,width,midDb,sideDb,saturation,presenceDb,bits);
+  }
   static Settings neutral(){
    return new Settings(1000,1,0,0,0,-18,1,3500,-20,0,7200,-22,0,1,0,0,0,0);
   }
  }
 
+ /** Immutable value carried through preview, export, album rendering and saved profiles. Signed half-dB ticks;
+  * zero is the neutral 146 state. Bypass affects only faders, leaving the three tone dials independent. */
+ static final class Graphic {
+  static final int COUNT=10,MID=10;
+  private static final double[] HZ={31.5,63,125,250,500,1000,2000,4000,8000,16000};
+  static final long BYPASS=1L<<56;
+  static double hz(int i){return i==MID?1000:HZ[i];}
+  static boolean supported(int rate,int i){return hz(i)<rate*.49;}
+  static double gain(long value,int i){
+   if(i<0||i>MID)throw new IllegalArgumentException("Invalid EQ band");
+   int bits=i==MID?6:5, shift=i*5, ticks=((int)(value>>>shift))&((1<<bits)-1);
+   return (ticks<<(32-bits)>>(32-bits))*.5;
+  }
+  static long set(long value,int i,double gain){
+   if(i<0||i>MID||!Double.isFinite(gain))throw new IllegalArgumentException("Invalid EQ setting");
+   int limit=i==MID?12:6,shift=i*5;long mask=i==MID?63L:31L;
+   long ticks=Math.round(2*Math.max(-limit,Math.min(limit,gain)));
+   return (value&~(mask<<shift))|((ticks&mask)<<shift);
+  }
+  static long validated(long v){
+   if((v>>>57)!=0)throw new IllegalArgumentException("Invalid EQ flags");
+   for(int i=0;i<=MID;i++)if(Math.abs(gain(v,i))>(i==MID?12:6))throw new IllegalArgumentException("Invalid EQ gain");
+   return v;
+  }
+  static Filter[] filters(int rate,long v){
+   if(v==0)return EMPTY;
+   Filter[] list=new Filter[COUNT+1];int n=0;
+   for(int i=0;i<=MID;i++){
+    double gain=gain(v,i);if(gain==0 || !supported(rate,i) || (i<MID&&(v&BYPASS)!=0))continue;
+    list[n++]=Filter.peak(rate,hz(i),i==MID?.70710678:1.41421356,gain);
+   }
+   return n==0?EMPTY:java.util.Arrays.copyOf(list,n);
+  }
+  private static final Filter[] EMPTY=new Filter[0];
+ }
+ private final Filter[][] graphic;
  private final int channels;
  private final boolean stereoAdjust, bypass;
  private final Filter[] bass,eq,treble,presence;
@@ -23,7 +69,8 @@ final class MasterDsp {
   if(rate<8000 || rate>192000 || (channels!=1 && channels!=2))throw new IllegalArgumentException("Mono/stereo PCM at 8–192 kHz");
   if(settings==null)throw new NullPointerException("settings");
   this.channels=channels;
-  EqShape shape=new EqShape(rate,settings.eqHz,settings.eqQ,settings.eqDb,settings.bassDb,settings.trebleDb,settings.presenceDb);
+  EqShape shape=new EqShape(rate,settings.eqHz,settings.eqQ,settings.eqDb,settings.bassDb,settings.trebleDb,settings.presenceDb,settings.studio);
+  graphic=new Filter[shape.extra.length][];for(int i=0;i<graphic.length;i++)graphic[i]=setup(channels,shape.extra[i]);
   bass=shape.bass==null?null:setup(channels,shape.bass);
   eq=shape.bell==null?null:setup(channels,shape.bell);
   presence=shape.presence==null?null:setup(channels,shape.presence);
@@ -41,7 +88,7 @@ final class MasterDsp {
   sg=wd*amp(bound(settings.sideDb,0,-18,9));
   stereoAdjust=mg!=1 || (channels==2&&sg!=1);
   mix=bound(settings.saturation,0,0,1);drive=1+1.5*mix;
-  bypass=bass==null&&eq==null&&presence==null&&treble==null&&comp==null&&dynamic==null&&deEss==null&&!stereoAdjust&&mix==0;
+  bypass=graphic.length==0&&bass==null&&eq==null&&presence==null&&treble==null&&comp==null&&dynamic==null&&deEss==null&&!stereoAdjust&&mix==0;
  }
 
  /** Interleaved float PCM, sample-for-sample in place. Allows sample peaks above 0 dBFS for later limiting. */
@@ -75,7 +122,12 @@ final class MasterDsp {
   final int rate;
   final double centerHz;
   private final Filter bass,bell,treble,presence;
+  final Filter[] extra;
   EqShape(int rate,double centerHz,double q,double bellDb,double bassDb,double trebleDb,double presenceDb){
+   this(rate,centerHz,q,bellDb,bassDb,trebleDb,presenceDb,0);
+  }
+  EqShape(int rate,double centerHz,double q,double bellDb,double bassDb,double trebleDb,double presenceDb,long studio){
+   extra=Graphic.filters(rate,studio);
    this.rate=rate;
    this.centerHz=hz(rate,centerHz,1000);
    double db=bound(bassDb,0,-12,12);
@@ -89,7 +141,8 @@ final class MasterDsp {
   }
   double fixedDbAt(double frequency){
    double w=angle(frequency);
-   return (bass==null?0:bass.dbAt(w))+(treble==null?0:treble.dbAt(w))+(presence==null?0:presence.dbAt(w));
+   double out=0;for(Filter f:extra)out+=f.dbAt(w);
+   return out+(bass==null?0:bass.dbAt(w))+(treble==null?0:treble.dbAt(w))+(presence==null?0:presence.dbAt(w));
   }
   double dbAt(double frequency){
    return fixedDbAt(frequency)+(bell==null?0:bell.dbAt(angle(frequency)));
@@ -104,6 +157,7 @@ final class MasterDsp {
   if(eq!=null)x=eq[channel].apply(x);
   if(presence!=null)x=presence[channel].apply(x);
   if(treble!=null)x=treble[channel].apply(x);
+  for(Filter[] f:graphic)x=f[channel].apply(x);
   return x;
  }
 

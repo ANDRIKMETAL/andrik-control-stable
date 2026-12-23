@@ -73,8 +73,121 @@ public class Home extends Activity {
  }
  ScrollView dashboard;
  LinearLayout body,hub,bottomActions;
- private LinearLayout productHeader,dashboardPage;
- private boolean dashboardIme;
+ private LinearLayout productHeader,dashboardPage,headerIdentity,wideMontageRow;
+ private ImageView headerMark;
+ private TextView headerBrand,headerPhone;
+ private Button voiceButton,stopButton;
+ private boolean dashboardIme,landscape,wideMontage;
+ private final Map<LinearLayout,List<OriginalView>> responsive=new LinkedHashMap<>();
+ private record OriginalView(View view,LinearLayout.LayoutParams params){}
+ private static boolean landscapeNow(Context c){return c.getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE;}
+ boolean wideMode(){return landscape;}
+ private void snapshot(LinearLayout panel){
+  List<OriginalView> children=new ArrayList<>();for(int i=0;i<panel.getChildCount();i++){View v=panel.getChildAt(i);
+   children.add(new OriginalView(v,new LinearLayout.LayoutParams((LinearLayout.LayoutParams)v.getLayoutParams())));}
+  responsive.put(panel,List.copyOf(children));
+ }
+ private static void detach(View v){if(v.getParent() instanceof ViewGroup p)p.removeView(v);}
+ private void restorePanel(LinearLayout panel,List<OriginalView> views){
+  for(var v:views)detach(v.view());panel.removeAllViews();panel.setOrientation(LinearLayout.VERTICAL);
+  for(var v:views)panel.addView(v.view(),new LinearLayout.LayoutParams(v.params()));
+ }
+ private LinearLayout splitRow(LinearLayout panel){LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.TOP);panel.addView(row,new LinearLayout.LayoutParams(-1,-2));return row;}
+ private void addHalf(LinearLayout row,View v,int index){var lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(index%2==0?0:px(this,4),px(this,3),index%2==0?px(this,4):0,px(this,3));row.addView(v,lp);}
+ // Native buttons keep their spans, drawables, focus and click handlers. Measure
+ // wrapped captions at the *final* column width; each tile then receives the
+ // tallest measured height. No fixed maximum height or font-size override.
+ private static final class HomeCardGrid extends ViewGroup {
+  final int gapX,gapY;int cellW,cellH;
+  HomeCardGrid(Context c){super(c);gapX=px(c,8);gapY=px(c,6);}
+  protected void onMeasure(int ws,int hs){
+   int width=MeasureSpec.getSize(ws),usable=Math.max(0,width-getPaddingLeft()-getPaddingRight());
+   cellW=Math.max(0,(usable-gapX)/2);cellH=0;int visible=0;
+   int exactWidth=MeasureSpec.makeMeasureSpec(cellW,MeasureSpec.EXACTLY);
+   for(int i=0;i<getChildCount();i++){View v=getChildAt(i);if(v.getVisibility()==GONE)continue;
+    v.measure(exactWidth,MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
+    cellH=Math.max(cellH,v.getMeasuredHeight());visible++;}
+   int exactHeight=MeasureSpec.makeMeasureSpec(cellH,MeasureSpec.EXACTLY);
+   for(int i=0;i<getChildCount();i++){View v=getChildAt(i);if(v.getVisibility()!=GONE)v.measure(exactWidth,exactHeight);}
+   int rows=(visible+1)/2;
+   setMeasuredDimension(resolveSize(width,ws),resolveSize(getPaddingTop()+rows*cellH+Math.max(0,rows-1)*gapY+getPaddingBottom(),hs));
+  }
+  protected void onLayout(boolean changed,int l,int t,int r,int b){
+   boolean rtl=getLayoutDirection()==View.LAYOUT_DIRECTION_RTL;int n=0;
+   for(int i=0;i<getChildCount();i++){View v=getChildAt(i);if(v.getVisibility()==GONE)continue;
+    boolean start=(n%2==0)!=rtl;int x=start?getPaddingLeft():getWidth()-getPaddingRight()-cellW;
+    int y=getPaddingTop()+(n/2)*(cellH+gapY);v.layout(x,y,x+cellW,y+cellH);n++;}
+  }
+ }
+ private void layoutHub(List<OriginalView> views,boolean wide){
+  restorePanel(hub,views);
+  for(int i=4;i<views.size();i++)if(views.get(i).view() instanceof Button card){
+   int x=px(this,wide?10:17);int y=px(this,10);card.setPadding(x,y,x,y);card.setCompoundDrawablePadding(px(this,wide?5:8));}
+  if(!wide||views.size()<5)return;
+  for(var v:views)detach(v.view());hub.removeAllViews();
+  LinearLayout columns=splitRow(hub);LinearLayout left=new LinearLayout(this);left.setOrientation(LinearLayout.VERTICAL);
+  HomeCardGrid right=new HomeCardGrid(this);right.setPadding(0,px(this,3),0,px(this,3));
+  var lp=new LinearLayout.LayoutParams(0,-2,.88f);lp.setMarginEnd(px(this,10));columns.addView(left,lp);columns.addView(right,new LinearLayout.LayoutParams(0,-2,1.12f));
+  for(int i=0;i<4;i++){var v=views.get(i);left.addView(v.view(),new LinearLayout.LayoutParams(v.params()));}
+  for(int i=4;i<views.size();i++)right.addView(views.get(i).view(),new ViewGroup.LayoutParams(-1,-2));
+ }
+ private static final String RESPONSIVE_PAIR="ANDRIK-landscape-pair";
+ private void layoutSimplePanel(LinearLayout panel,List<OriginalView> views,boolean wide){
+  // Move only buttons, never detach embedded players, file lists or running tasks.
+  for(var v:views)if(v.view() instanceof Button)detach(v.view());
+  for(int i=panel.getChildCount()-1;i>=0;i--)if(RESPONSIVE_PAIR.equals(panel.getChildAt(i).getTag()))panel.removeViewAt(i);
+  for(int i=0,pos=0;i<views.size();){var item=views.get(i);
+   if(!(item.view() instanceof Button)){int at=panel.indexOfChild(item.view());if(at>=0)pos=at+1;i++;continue;}
+   pos=Math.min(pos,panel.getChildCount());
+   if(wide&&i+1<views.size()&&views.get(i+1).view() instanceof Button){
+    LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.TOP);row.setTag(RESPONSIVE_PAIR);panel.addView(row,pos++,new LinearLayout.LayoutParams(-1,-2));
+    addHalf(row,item.view(),0);addHalf(row,views.get(i+1).view(),1);i+=2;
+   }else{panel.addView(item.view(),pos++,new LinearLayout.LayoutParams(item.params()));i++;}
+  }
+ }
+ private void captureResponsive(){
+  snapshot(hub);
+  for(String key:List.of("sound","phone","assistant","screen","shorts","files","settings","history","vps")){LinearLayout p=panels.get(key);if(p!=null)snapshot(p);}
+ }
+ private void applyResponsive(boolean wide){
+  if(productHeader==null||hub==null||dashboard==null)return;
+  boolean changed=landscape!=wide;landscape=wide;int oldY=dashboard.getScrollY();
+  int mark=px(this,wide?34:44);headerMark.setLayoutParams(new LinearLayout.LayoutParams(mark,mark));
+  productHeader.setPadding(px(this,14),px(this,wide?3:13),px(this,14),px(this,wide?3:10));
+  headerIdentity.setOrientation(wide?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);headerIdentity.setGravity(Gravity.CENTER_VERTICAL);
+  headerBrand.setTextSize(wide?10:11);headerPhone.setTextSize(wide?16:22);
+  headerBrand.setLayoutParams(new LinearLayout.LayoutParams(wide?-2:-1,-2));headerPhone.setLayoutParams(new LinearLayout.LayoutParams(wide?-2:-1,-2));
+  service.setLayoutParams(wide?new LinearLayout.LayoutParams(0,-2,1):new LinearLayout.LayoutParams(-1,-2));
+  service.setMaxLines(wide?1:Integer.MAX_VALUE);service.setEllipsize(wide?android.text.TextUtils.TruncateAt.END:null);
+  headerBrand.setPadding(0,0,wide?px(this,12):0,0);headerPhone.setPadding(0,0,wide?px(this,12):0,0);
+  service.setPadding(0,wide?0:px(this,2),0,0);
+  navigation.setMinimumHeight(px(this,wide?38:52));navigation.setMinHeight(px(this,wide?38:52));
+  // Keep the full Settings label on one line even with accessible font scaling.
+  int navW=Math.max(px(this,122), (int)Math.ceil(navigation.getPaint().measureText("Настройки"))+navigation.getCompoundPaddingLeft()+navigation.getCompoundPaddingRight()+px(this,2));
+  navigation.setLayoutParams(wide?new LinearLayout.LayoutParams(navW,-2):new LinearLayout.LayoutParams(0,-2,.64f));
+  bottomActions.setPadding(px(this,14),px(this,wide?2:6),px(this,14),px(this,wide?3:8));
+  for(Button b:new Button[]{voiceButton,stopButton}){b.setMinHeight(px(this,wide?38:52));b.setMinimumHeight(px(this,wide?38:52));b.setPadding(px(this,14),px(this,wide?3:8),px(this,14),px(this,wide?3:8));}
+  body.setPadding(px(this,14),px(this,4),px(this,14),px(this,wide?12:24));
+  if(changed)for(var entry:responsive.entrySet())if(entry.getKey()==hub)layoutHub(entry.getValue(),wide);else layoutSimplePanel(entry.getKey(),entry.getValue(),wide);
+  if(resultPlayer!=null)resultPlayer.landscape(wide);
+  updateMontageChrome();dashboard.post(()->{if(!isFinishing()&&!isDestroyed())dashboard.scrollTo(0,oldY);});
+ }
+ private void arrangeMontage(boolean wide){
+  if(montage==null||wideMontageRow==null||wideMontage==wide)return;
+  int oldY=dashboard.getScrollY();
+  // Keep the source/project player attached: a SurfaceView must not be reparented
+  // during rotation. Only resize the permanent montage host.
+  wideMontageRow.setOrientation(wide?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
+  montage.top().setLayoutParams(wide?new LinearLayout.LayoutParams(0,-1,.42f):new LinearLayout.LayoutParams(-1,-2));
+  dashboard.setLayoutParams(wide?new LinearLayout.LayoutParams(0,-1,.58f):new LinearLayout.LayoutParams(-1,0,1));
+  wideMontage=wide;montage.onLandscapeChanged(wide);
+  dashboard.post(()->{if(!isFinishing()&&!isDestroyed())dashboard.scrollTo(0,oldY);});
+ }
+ @Override public void onConfigurationChanged(android.content.res.Configuration config){
+  super.onConfigurationChanged(config);if(getClass()!=Home.class||dashboard==null)return;
+  boolean wide=config.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+  if(wide!=landscape)applyResponsive(wide);
+ }
  InlineResultPlayer resultPlayer;
  VideoMaster master;
  MediaLibrary mediaLibrary;
@@ -217,13 +330,13 @@ public class Home extends Activity {
     new int[]{0xff0e2634,PAGE});
   header.setBackground(headerFill);
   header.setPadding(gap,px(this,13),gap,px(this,10));
-  ImageView mark=new ImageView(this);mark.setImageResource(R.drawable.mark);
+  ImageView mark=new ImageView(this);headerMark=mark;mark.setImageResource(R.drawable.mark);
   header.addView(mark,new LinearLayout.LayoutParams(px(this,44),px(this,44)));
-  list=new LinearLayout(this);list.setOrientation(1);list.setPadding(px(this,10),0,0,0);
+  list=new LinearLayout(this);headerIdentity=list;list.setOrientation(1);list.setPadding(px(this,10),0,0,0);
   TextView brand=line("ANDRIK   /   MOBILE",11,0xff78dfff);
-  brand.setTypeface(Typeface.DEFAULT_BOLD);brand.setLetterSpacing(.10f);brand.setPadding(0,0,0,0);
+  headerBrand=brand;brand.setTypeface(Typeface.DEFAULT_BOLD);brand.setLetterSpacing(.10f);brand.setPadding(0,0,0,0);
   TextView phone=line("Honor 90",22,Color.WHITE);
-  phone.setTypeface(Typeface.DEFAULT_BOLD);phone.setAccessibilityHeading(true);phone.setPadding(0,0,0,0);
+  headerPhone=phone;phone.setTypeface(Typeface.DEFAULT_BOLD);phone.setAccessibilityHeading(true);phone.setPadding(0,0,0,0);
   service=line("",12,SUBTLE);service.setGravity(Gravity.START);
 
   service.setPadding(0,px(this,2),0,0);
@@ -243,7 +356,7 @@ public class Home extends Activity {
   footer.setBackgroundColor(0xff0a1c2a);
   footer.setPadding(gap,px(this,6),gap,px(this,8));
   Button speak=button(this,"Сказать команду",MAIN_ACTION,this::voice);
-  Button stop=button(this,"Стоп",0xff773149,this::stopAll);
+  Button stop=button(this,"Стоп",0xff773149,this::stopAll);voiceButton=speak;stopButton=stop;
   stop.setContentDescription("Стоп: остановить задание и управление");
   LinearLayout.LayoutParams speakSize=new LinearLayout.LayoutParams(0,-2,2);
   speakSize.setMarginEnd(px(this,8));
@@ -309,6 +422,7 @@ public class Home extends Activity {
  }
  private void updateMontageChrome(){
   boolean open="montage".equals(activePanel);
+  arrangeMontage(open&&landscape);
   if(productHeader!=null)productHeader.setVisibility(open?View.GONE:View.VISIBLE);
   if(body!=null)body.setBackgroundColor(open?MontageUi.WORKSPACE:Color.TRANSPARENT);
   if(bottomActions!=null)bottomActions.setVisibility(open||dashboardIme?View.GONE:View.VISIBLE);
@@ -496,7 +610,12 @@ public class Home extends Activity {
   list.getChildAt(0).setVisibility(View.GONE);
   montage=new MontageProject(this);
   list.addView(montage);
-  dashboardPage.addView(montage.top(),dashboardPage.indexOfChild(dashboard),new LinearLayout.LayoutParams(-1,-2));
+  int workspaceAt=dashboardPage.indexOfChild(dashboard);
+  dashboardPage.removeView(dashboard);
+  wideMontageRow=new LinearLayout(this);wideMontageRow.setOrientation(LinearLayout.VERTICAL);
+  dashboardPage.addView(wideMontageRow,workspaceAt,new LinearLayout.LayoutParams(-1,0,1));
+  wideMontageRow.addView(montage.top(),new LinearLayout.LayoutParams(-1,-2));
+  wideMontageRow.addView(dashboard,new LinearLayout.LayoutParams(-1,0,1));
   dashboardPage.addView(montage.dock(),new LinearLayout.LayoutParams(-1,-2));
   updateMontageChrome();
 
@@ -535,6 +654,7 @@ public class Home extends Activity {
   });
   add("VPS · параметры и SSH-ключ",CARD,()->showPanel("vps"));
   list=body;
+  captureResponsive();applyResponsive(landscapeNow(this));
   monitor.post(checkPower);
   if(b==null||!QuickMp4Import.isShare(getIntent()))incoming(getIntent());
   if(b!=null){
@@ -562,6 +682,7 @@ public class Home extends Activity {
  private static final int PICK_MONTAGE=25, PICK_MONTAGE_MUSIC=26, PICK_QUICK_MP4=27, PICK_TIMELINE_AUDIO=28, PICK_MONTAGE_GALLERY=29;
  MontageProject montage;
  private int montagePickerGeneration=-1;
+ private static final int PICK_PUNCH_MAIN=174,PICK_PUNCH_EXTRA=175;
  private int inventoryPickerGeneration=-1;
  private CancellationSignal inventoryCancel;
  private CancellationSignal latestCancel;
@@ -877,7 +998,7 @@ public class Home extends Activity {
      String length=String.format(Locale.ROOT,"%.1f",end/1000.);
      boolean brighten=FilmChecks.mildBrightening(repair,report.frames(),report.dimWithDetail());
      String summary=safeDisplay(clip.name())+" · "+when+"\n\n"+report.description()+
-       "\n\nКопия: первые "+length+" с, 9:16 с авто-кадрированием по лицам, H.264/AAC. "+
+       "\n\nКопия: первые "+length+" с, 9:16 с автоподгонкой по композиции, H.264/AAC. "+
        (brighten?"Слегка осветлил: все проверенные кадры были тёмными, но с деталями.":"Яркость не менял.")+
        " Липсинк, испорченные кадры и шум автоматически не исправлялись.";
      film.renderAutoShort(clip.uri(),meta,0,end,brighten?1:0,false,out->{
@@ -932,6 +1053,14 @@ public class Home extends Activity {
   else montage.addDownloaded(download,generation);
  }
  void clearMontagePicker(){montagePickerGeneration=-1;}
+ void pickPunchAudio(boolean extra){
+  if(montage==null||film.busy||reading||modelBusy()||montage.loading())return;
+  if(extra&&montage.extraAudioFull()){montage.message("Все звуковые дорожки заняты.");return;}
+  montage.releasePreview();montagePickerGeneration=generation;
+  Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*");
+  try{startActivityForResult(picker,extra?PICK_PUNCH_EXTRA:PICK_PUNCH_MAIN);}
+  catch(ActivityNotFoundException|SecurityException e){montagePickerGeneration=-1;montage.message("Нет приложения для выбора аудио.");}
+ }
  void pickTimelineAudio(int lane){
   if(montage==null)return;
   if(lane<=0){pickMontage(true);return;}
@@ -1073,6 +1202,15 @@ public class Home extends Activity {
   if(n==SmartShorts.PICK){if(smartShorts!=null)smartShorts.picked(result,data);return;}
   if(n==VideoMaster.PICK){if(master!=null&&result==RESULT_OK&&data!=null)master.open(data.getData());return;}
   if(n==VpsPanel.KEY||n==VpsPanel.SEND){if(vps!=null)vps.result(n,result,data);return;}
+  if(n==PICK_PUNCH_MAIN||n==PICK_PUNCH_EXTRA){
+   int token=montagePickerGeneration;montagePickerGeneration=-1;
+   if(token!=generation||result!=RESULT_OK||data==null||isFinishing()||isDestroyed()||montage==null)return;
+   Uri source=QuickMp4Import.source(data.getData());
+   if(source==null||(data.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION)==0){montage.message("Нет доступа к аудиофайлу.");return;}
+   showPanel("montage");
+   if(n==PICK_PUNCH_EXTRA)montage.addExtraAudio(source,true);else montage.addPunchAudio(source,token);
+   return;
+  }
   if(n==PICK_TIMELINE_AUDIO){
    int token=montagePickerGeneration;montagePickerGeneration=-1;
    if(token!=generation||result!=RESULT_OK||data==null||isFinishing()||isDestroyed()||montage==null)return;

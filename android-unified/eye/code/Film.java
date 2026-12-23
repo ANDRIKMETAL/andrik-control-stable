@@ -79,7 +79,7 @@ final class Film {
      ui.msg("Предложенный фрагмент · "+from+"–"+to+" с");
      new AlertDialog.Builder(ui).setTitle("Shorts по смене кадра")
       .setMessage((plan.transition()?"Нашёл заметную смену изображения около "+from+" с. Точку выбрал по редкой выборке, не по музыке или сюжету.":m.ms<=targetMs?"Исходник не длиннее выбранной длительности. Предлагаю весь клип.":"Уверенной смены нет. Предлагаю начать с нуля.")+
-       "\n\nФрагмент: "+from+"–"+to+" с. Автокадрирование 9:16 по найденным лицам. Если лица не найдены или стоят широко, кадр расширяется. Если в исходнике есть звук, он попадёт в копию. Исходник не меняется.")
+       "\n\nФрагмент: "+from+"–"+to+" с. Автокадрирование 9:16 по композиции: крупный, квадратный или общий план. Если в исходнике есть звук, он попадёт в копию. Исходник не меняется.")
       .setPositiveButton("Собрать копию",(d,i)->{
        if(requested==ui.generation&&uiAlive()&&ui.powerReady())renderAutoShort(uri,m,plan.from(),plan.to(),0,false,null);
       }).setNeutralButton("Выбрать вручную",(d,i)->{
@@ -162,7 +162,43 @@ final class Film {
   }
   return new Review(s.toString(),frames,dim);
  }
+ /** Immutable recipe tied to the input document, never to the rendered MP4. */
+ record ShortRecipe(Uri source,long start,long end,int framing,boolean fit,int color,boolean blur,boolean punch){}
+ private ShortRecipe lastShortRecipe;
+ private Uri lastShortOutput;
+ boolean canRepeatShort(Uri output){
+  return output!=null && output.equals(lastShortOutput) && lastShortRecipe!=null && output.equals(ui.last);
+ }
+ // Called only by the success callback after verifying and publishing a new result.
+ void rememberShort(Uri output,ShortRecipe recipe){
+  if(output==null||!output.equals(ui.last)||!"media".equals(output.getAuthority())
+     ||recipe.source()==null||!"content".equals(recipe.source().getScheme())||output.equals(recipe.source()))return;
+  lastShortOutput=output;lastShortRecipe=recipe;
+  if(ui.resultPlayer!=null)ui.resultPlayer.refreshRepeat();
+ }
+ void repeatShort(Uri output){
+  if(!canRepeatShort(output)||!uiAlive())return;
+  if(busy||ui.reading||ui.modelBusy()){ui.msg("Сначала заверши обработку.");return;}
+  final ShortRecipe recipe=lastShortRecipe;
+  final int requested=ui.generation;
+  busy=true;canceled=false;committed=false;
+  ui.msg("Открываю исходный клип с прежними настройками…");
+  new Thread(()->{
+   Meta m=null;
+   try{m=new Meta(ui.getApplicationContext(),recipe.source());}catch(Exception ignored){}
+   final Meta current=m;
+   ui.runOnUiThread(()->{
+    busy=false;
+    if(canceled||requested!=ui.generation||!uiAlive()||!canRepeatShort(output))return;
+    if(current==null){ui.msg("Исходник недоступен. Выбери его заново в Shorts. Готовый ролик сохранён.");return;}
+    editOptions(recipe.source(),current,0,true,recipe);
+   });
+  },"eye-short-reopen").start();
+ }
  void editOptions(Uri uri,Meta m,int len,boolean shorts){
+  editOptions(uri,m,len,shorts,null);
+ }
+ private void editOptions(Uri uri,Meta m,int len,boolean shorts,ShortRecipe previous){
   final int requested=ui.generation;
   LinearLayout l=new LinearLayout(ui);l.setOrientation(1);int pad=Home.px(ui,22);l.setPadding(pad,Home.px(ui,6),pad,Home.px(ui,8));
   l.setFocusableInTouchMode(true);
@@ -171,8 +207,8 @@ final class Film {
   if(shorts)formNote(l,summary);
   LinearLayout times=new LinearLayout(ui);
   if(shorts)l.addView(times);
-  EditText a=shorts?shortBoundary(times,"Начало","0"):null;
-  EditText b=shorts?shortBoundary(times,"Конец",MontagePolicy.seconds(ShortsRange.initialEnd(m.ms,len))):null;
+  EditText a=shorts?shortBoundary(times,"Начало",previous==null?"0":MontagePolicy.seconds(previous.start())):null;
+  EditText b=shorts?shortBoundary(times,"Конец",MontagePolicy.seconds(previous==null?ShortsRange.initialEnd(m.ms,len):previous.end())):null;
   TextView duration=shorts?formNote(l,""):null;
   Button review=shorts?Home.button(ui,"Проверить отрезок",Home.CARD,()->{
    if(requested!=ui.generation||!uiAlive())return;
@@ -191,9 +227,9 @@ final class Film {
    l.addView(review);
    formNote(l,"Проверка показывает исходник. Кадрирование, цвет и размытие применятся при экспорте.");
   }
-  Spinner alignment=shorts?choice(l,"Кадрирование",new String[]{"Авто · по лицам","По центру","Левая часть","Правая часть","Панорама ↔"}):null;
+  Spinner alignment=shorts?choice(l,"Кадрирование",new String[]{"Авто · по композиции","По центру","Левая часть","Правая часть","Панорама ↔"}):null;
   if(shorts){l.addView(fit);TextView help=new TextView(ui);l.addView(help);
-   final String autoHelp="Авто: ищет лица на телефоне. Когда они не видны или далеко друг от друга, сохраняет широкий план с полями. Маски и рисованные лица могут не распознаться.";
+   final String autoHelp="Авто выбирает крупный, квадратный или общий план по композиции сцены, даже если лиц не видно. Для постоянного широкого плана включи «Весь кадр с полями».";
    help.setText(autoHelp);
    alignment.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
     @Override public void onItemSelected(AdapterView<?> parent,android.view.View v,int pos,long id){
@@ -205,8 +241,19 @@ final class Film {
     @Override public void onNothingSelected(AdapterView<?> parent){}
    });
   }
+  CheckBox punch=new CheckBox(ui);
+  if(shorts){
+   punch.setText("Автоудар · зум на сильных акцентах");punch.setEnabled(m.audio);
+   l.addView(punch);
+   formNote(l,m.audio?"Кадр резко приближается на сильном музыкальном акценте и плавно возвращается.":"В клипе нет звуковой дорожки: автоудар недоступен.");
+   if(previous!=null){
+    alignment.setSelection(previous.framing());fit.setChecked(previous.fit());
+    punch.setChecked(previous.punch()&&m.audio);
+   }
+  }
   Spinner color=choice(l,"Цвет",new String[]{"Без изменений","Слегка светлее","Слегка контрастнее"});
   CheckBox blur=new CheckBox(ui);blur.setText("Размыть левый верхний угол (фиксированная зона)");l.addView(blur);
+  if(previous!=null){color.setSelection(previous.color());blur.setChecked(previous.blur());}
   String blurNote="Размытие использует область 19 × 12% исходного кадра; логотипы автоматически не ищет.";
   if(shorts)formNote(l,blurNote);
   ScrollView form=new ScrollView(ui);form.addView(l);
@@ -251,12 +298,11 @@ final class Film {
    if(!ui.powerReady())return;
    int position=shorts?alignment.getSelectedItemPosition():0;
    dialog.dismiss();
-   if(shorts&&position==0&&!fit.isChecked()){
-    renderAutoShort(uri,m,start,end,color.getSelectedItemPosition(),blur.isChecked(),null);
-   }else if(shorts&&position==4){
-    renderPanShort(uri,m,start,end,color.getSelectedItemPosition(),blur.isChecked());
+   if(shorts){
+    renderShort(new ShortRecipe(uri,start,end,position,position!=4&&fit.isChecked(),color.getSelectedItemPosition(),
+      blur.isChecked(),m.audio&&punch.isChecked()),m,null);
    }else{
-    render(uri,m,start,end,shorts,fit.isChecked(),position==2?0:position==3?2:1,color.getSelectedItemPosition(),blur.isChecked());
+    render(uri,m,start,end,false,false,1,color.getSelectedItemPosition(),blur.isChecked());
    }
   });
  }
@@ -268,10 +314,10 @@ final class Film {
   LinearLayout col=new LinearLayout(ui);col.setOrientation(LinearLayout.VERTICAL);
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);if(row.getChildCount()>0)lp.setMarginStart(Home.px(ui,10));
   row.addView(col,lp);
-  EditText field=num(col,label,val);
+  EditText field=num(col,label,"");
   field.setKeyListener(android.text.method.DigitsKeyListener.getInstance("0123456789:,."));
   field.setRawInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-  field.setSingleLine(true);field.setContentDescription(label+" (секунды или мин:сек)");field.setHint("64 или 1:04");
+  field.setText(val);field.setSingleLine(true);field.setContentDescription(label+" (секунды или мин:сек)");field.setHint("64 или 1:04");
   return field;
  }
  void openMontage(Uri uri){
@@ -359,54 +405,82 @@ final class Film {
   EditText e=new EditText(ui);e.setInputType(2);e.setText(val);l.addView(e);return e;
  }
  void run(Uri uri,Meta orig,long start,long end,boolean fit){
-  render(uri,orig,start,end,true,fit,1,0,false);
+  // The self-test deliberately exercises the fixed layout, not the content analyzer.
+  renderShort(new ShortRecipe(uri,start,end,fit?0:1,fit,0,false,false),orig,null);
  }
  void render(Uri uri,Meta orig,long start,long end,boolean shorts,boolean fit,int align,int color,boolean blur){
-  render(uri,orig,start,end,shorts,fit,align,color,blur,null);
- }
- void render(Uri uri,Meta orig,long start,long end,boolean shorts,boolean fit,int align,int color,boolean blur,java.util.function.Consumer<Uri> completion){
-  render(uri,orig,start,end,shorts,fit,align,color,blur,completion,null);
- }
- void renderPanShort(Uri uri,Meta orig,long start,long end,int color,boolean blur){
-  if(!ui.powerReady())return;
-  render(uri,orig,start,end,true,false,1,color,blur,null,null,new ShortsPanFrame(end-start));
+  render(uri,orig,start,end,shorts,fit,align,color,blur,null,null);
  }
  void renderAutoShort(Uri uri,Meta orig,long start,long end,int color,boolean blur,java.util.function.Consumer<Uri> completion){
-  if(busy||!ui.powerReady())return;
-  if(orig.w/(double)orig.h<=ShortsFraming.ASPECT){render(uri,orig,start,end,true,true,1,color,blur,completion);return;}
-  if(end-start<350||end-start>ShortsFraming.MAX_SECONDS*1000L)return;
+  renderShort(new ShortRecipe(uri,start,end,0,false,color,blur,false),orig,completion);
+ }
+ void renderShort(ShortRecipe recipe,Meta orig,java.util.function.Consumer<Uri> completion){
+  if(busy||!uiAlive()||!ui.powerReady())return;
+  long length=recipe.end()-recipe.start();
+  if(recipe.start()<0||recipe.end()>orig.ms||length<350||length>ShortsRange.MAX_MS){ui.msg("Проверь границы отрезка Shorts.");return;}
+  boolean auto=recipe.framing()==0&&!recipe.fit()&&ShortsFraming.canPan(orig.w,orig.h);
+  boolean punch=recipe.punch()&&orig.audio;
   final int requested=ui.generation;
+  java.util.function.Consumer<Uri> done=out->{
+   if(requested!=ui.generation||!uiAlive())return;
+   rememberShort(out,recipe);
+   if(completion!=null)completion.accept(out);
+  };
+  if(!auto&&!punch){renderPlannedShort(recipe,orig,null,null,done);return;}
   busy=true;canceled=false;committed=false;
-  ui.msg("Ищу лица в выбранном фрагменте…");progress("Поиск лиц");
+  String first=auto?"Анализ композиции":"Поиск музыкальных ударов";
+  ui.msg(first+"…");progress(first);
   ui.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
   new Thread(()->{
-   ShortsAutoFrame.Scan scan=null;
+   ShortsAutoFrame.Scan scan=null;Effect beat=null;String error=null;boolean stopped=false;
+   java.util.function.BooleanSupplier stop=()->canceled||tooHot();
    try{
-    scan=ShortsAutoFrame.analyze(ui.getApplicationContext(),uri,orig,start,end,()->canceled||tooHot(),percent->{
+    if(auto)scan=ShortsAutoFrame.analyze(ui.getApplicationContext(),recipe.source(),orig,recipe.start(),recipe.end(),stop,percent->{
      if(percent%5==0||percent==100)ui.runOnUiThread(()->{
       if(!canceled&&requested==ui.generation&&uiAlive()&&ui.exportProgress!=null)ui.exportProgress.value(percent);
      });
     });
-   }catch(java.util.concurrent.CancellationException|OutOfMemoryError ignored){}
-   final ShortsAutoFrame.Scan result=scan;
+    if(auto&&(scan==null||scan.found()==0)){
+     throw new IOException("Не удалось прочитать кадры для автоподгонки.");
+    }
+    if(punch){
+     ui.runOnUiThread(()->{if(!canceled&&requested==ui.generation&&uiAlive())progress("Поиск музыкальных ударов");});
+     var hits=ShortsPunchFrame.analyze(ui.getApplicationContext(),recipe.source(),recipe.start(),recipe.end(),stop);
+     if(!hits.isEmpty())beat=new ShortsPunchFrame(hits);
+    }
+    stopped=stop.getAsBoolean();
+   }catch(java.util.concurrent.CancellationException|android.os.OperationCanceledException ex){stopped=true;}
+   catch(OutOfMemoryError ex){error="Не хватило памяти для анализа фрагмента. Закрой другие приложения или выбери более короткий отрезок.";}
+   catch(Exception ex){error=auto&&(scan==null||scan.found()==0)?"Не удалось прочитать кадры для автоподгонки. Можно выбрать фиксированный кадр.":"Не удалось проанализировать дорожку для автоудара. Попробуй без него.";}
+   final String failure=error;final boolean wasStopped=stopped;
+   final ShortsAutoFrame.Scan result=scan;final Effect impact=beat;
    ui.runOnUiThread(()->{
-    busy=false;
-    ui.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-    if(canceled||requested!=ui.generation||!uiAlive()){if(ui.exportProgress!=null)ui.exportProgress.clear();return;}
-    if(!ui.powerReady()){if(ui.exportProgress!=null)ui.exportProgress.clear();return;}
-    var framing=result==null||result.found()==0?null:new ShortsAutoFrame(result);
-    java.util.function.Consumer<Uri> done=out->{
-     if(completion!=null)completion.accept(out);
-     if(framing==null&&uiAlive())android.widget.Toast.makeText(ui,"Лица не найдены уверенно: сохранён весь кадр с полями.",android.widget.Toast.LENGTH_LONG).show();
+    busy=false;ui.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    if(ui.exportProgress!=null)ui.exportProgress.clear();
+    if(canceled||requested!=ui.generation||!uiAlive())return;
+    if(wasStopped||!ui.powerReady()){if(wasStopped)ui.msg("Анализ остановлен. Проверь нагрев телефона.");return;}
+    if(failure!=null){ui.msg(failure);editOptions(recipe.source(),orig,0,true,recipe);return;}
+    // A masked player can be a strong subject even with zero face detections.
+    Effect framing=result==null?null:new ShortsAutoFrame(result);
+    java.util.function.Consumer<Uri> notify=out->{
+     done.accept(out);
+     if(punch&&impact==null&&uiAlive())Toast.makeText(ui,"Сильных акцентов в этом отрезке не найдено: зум не добавлен.",Toast.LENGTH_LONG).show();
     };
-    render(uri,orig,start,end,true,framing==null,1,color,blur,done,null,framing);
+    renderPlannedShort(recipe,orig,framing,impact,notify);
    });
-  },"eye-short-face-scan").start();
+  },"eye-short-analysis").start();
+ }
+ private void renderPlannedShort(ShortRecipe r,Meta m,Effect autoFrame,Effect beat,java.util.function.Consumer<Uri> completion){
+  int mode=r.framing();
+  Effect frame=mode==4?new ShortsPanFrame(r.end()-r.start()):autoFrame;
+  int align=mode==2?0:mode==3?2:1;
+  boolean fit=mode!=4&&(r.fit()||(mode==0&&frame==null));
+  render(r.source(),m,r.start(),r.end(),true,fit,align,r.color(),r.blur(),completion,null,frame,beat);
  }
  private void render(Uri uri,Meta orig,long start,long end,boolean shorts,boolean fit,int align,int color,boolean blur,java.util.function.Consumer<Uri> completion,MontagePolicy.Plan montage){
-  render(uri,orig,start,end,shorts,fit,align,color,blur,completion,montage,null);
+  render(uri,orig,start,end,shorts,fit,align,color,blur,completion,montage,null,null);
  }
- private void render(Uri uri,Meta orig,long start,long end,boolean shorts,boolean fit,int align,int color,boolean blur,java.util.function.Consumer<Uri> completion,MontagePolicy.Plan montage,Effect framing){
+ private void render(Uri uri,Meta orig,long start,long end,boolean shorts,boolean fit,int align,int color,boolean blur,java.util.function.Consumer<Uri> completion,MontagePolicy.Plan montage,Effect framing,Effect beat){
   if(busy)return;
   if(tooHot()){if(ui.exportProgress!=null)ui.exportProgress.clear();test=false;ui.msg("Телефон перегрет. Дай ему остыть перед экспортом.");return;}
   if(ui.getCacheDir().getUsableSpace()<400000000L){if(ui.exportProgress!=null)ui.exportProgress.clear();test=false;ui.msg("Освободи хотя бы 400 МБ.");return;}
@@ -427,6 +501,8 @@ final class Film {
     }
     filters.add(Presentation.createForWidthAndHeight(1080,1920,fit?Presentation.LAYOUT_SCALE_TO_FIT:Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP));
    }
+   // Apply in the portrait canvas after framing. Audio & its timestamps remain unchanged.
+   if(beat!=null)filters.add(beat);
    if(montage!=null){
     if(montage.turn()!=0)filters.add(new ScaleAndRotateTransformation.Builder().setRotationDegrees(-90f*montage.turn()).build());
     filters.add(Presentation.createForWidthAndHeight(montage.width(),montage.height(),montage.crop()?Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP:Presentation.LAYOUT_SCALE_TO_FIT));
@@ -478,6 +554,9 @@ final class Film {
   return exportTimeline(sequence,music,aspect,quality,crop,dipToBlack,musicGain,musicDelay,mixOriginal,originalGain,titles,bitrateLevel,fpsChoice,fast,studioAudio,brand,visualizer,musicCuts,additionalAudio,null);
  }
  boolean exportTimeline(List<Clip> sequence,Uri music,int aspect,int quality,boolean crop,boolean dipToBlack,int musicGain,long musicDelay,boolean mixOriginal,int originalGain,List<TitleTrackPolicy.Cue> titles,int bitrateLevel,int fpsChoice,boolean fast,StudioAudio.Settings studioAudio,BrandKit.Settings brand,StudioVisualizer.Settings visualizer,List<AudioCutTrack.Span> musicCuts,List<ExtraAudioTracks.Track> additionalAudio,MontageTransitions.Settings projectTransition){
+  return exportTimeline(sequence,music,aspect,quality,crop,dipToBlack,musicGain,musicDelay,mixOriginal,originalGain,titles,bitrateLevel,fpsChoice,fast,studioAudio,brand,visualizer,musicCuts,additionalAudio,projectTransition,MontagePunch.Plan.NONE);
+ }
+ boolean exportTimeline(List<Clip> sequence,Uri music,int aspect,int quality,boolean crop,boolean dipToBlack,int musicGain,long musicDelay,boolean mixOriginal,int originalGain,List<TitleTrackPolicy.Cue> titles,int bitrateLevel,int fpsChoice,boolean fast,StudioAudio.Settings studioAudio,BrandKit.Settings brand,StudioVisualizer.Settings visualizer,List<AudioCutTrack.Span> musicCuts,List<ExtraAudioTracks.Track> additionalAudio,MontageTransitions.Settings projectTransition,MontagePunch.Plan punch){
   List<AudioCutTrack.Span> cuts=List.copyOf(musicCuts);
   List<ExtraAudioTracks.Track> tracks=ExtraAudioTracks.validate(additionalAudio);
   if(busy){ui.msg("Дождись завершения текущего задания или нажми «Стоп».");return false;}
@@ -533,7 +612,7 @@ final class Film {
      Clip c=clips.get(0);Meta m=metas.get(0);
      if(!FastTrimPolicy.plain(aspect==MontagePolicy.FIT_SOURCE,plan.width()==m.w&&plan.height()==m.h,
       c.rate(),c.turn(),c.color(),c.mute(),c.gain(),originalGain,
-      hasMusic||c.mask().active()||c.videoFx()!=0||c.edgeMotion().active()||!tracks.isEmpty()||effect!=null||brand.enabled()||visualizer.rendering()||!captions.isEmpty()||!c.reframes().isEmpty(),videoBps!=0||targetFps!=0))
+      hasMusic||!punch.hits().isEmpty()||c.mask().active()||c.videoFx()!=0||c.edgeMotion().active()||!tracks.isEmpty()||effect!=null||brand.enabled()||visualizer.rendering()||!captions.isEmpty()||!c.reframes().isEmpty(),videoBps!=0||targetFps!=0))
       throw new IOException("Без перекодирования можно только обрезать один MP4 без смены формата, качества, звука, титров и эффектов. Иначе выбери обычный экспорт.");
      try{fastCut=FastTrim.inspect(ui,c.uri(),m,c.startMs(),c.endMs());}
      catch(IOException|IllegalArgumentException ex){throw ex;}
@@ -555,7 +634,7 @@ final class Film {
     if(hasMusic&&!cuts.isEmpty())AudioCutTrack.validate(cuts,sourceMusicUs/1000);
     else if(hasMusic&&(delay>0||studioAudio.fades()))TimelineDragPolicy.musicPieces(plan.durationMs(),delay,musicUs);
     Effects visuals=validatedCut==null?MontageDecor.withTransitions(BrandOverlay.append(ui.getApplicationContext(),
-     StudioVisualizer.withEffects(ReframeEffect.withTitles(clips,captions,schedule),visualizer,plan.durationMs()),brand,plan.durationMs()),clips,projectTransition,schedule):null;
+     StudioVisualizer.withEffects(ReframeEffect.withTitles(clips,captions,schedule,punch),visualizer,plan.durationMs()),brand,plan.durationMs()),clips,projectTransition,schedule):null;
     ui.runOnUiThread(()->{
      if(canceled||requested!=ui.generation||!uiAlive()){finish("Монтаж остановлен");return;}
      if(!ui.powerReady()){finish("Экспорт отложен: проверь заряд и температуру телефона.");return;}

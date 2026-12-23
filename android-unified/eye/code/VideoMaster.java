@@ -33,6 +33,7 @@ final class VideoMaster extends LinearLayout {
  CancellationSignal checking;
  Button scanButton;
  final LinearLayout scanBox;
+ private VideoWidePair toolPair;
  TextView scanStatus;
  ProgressBar scanProgress;
  private record Cue(QcGuidance.Kind kind,long first,long last) {}
@@ -69,7 +70,8 @@ final class VideoMaster extends LinearLayout {
  }
  Button button(String t,int c,Runnable run,boolean needsInput){
   Button b=Home.button(home,t,c,run);
-  LayoutParams lp=new LayoutParams(-1,-2);lp.bottomMargin=px(8);addView(b,lp);
+  if(toolPair==null||toolPair.getChildCount()==2){toolPair=new VideoWidePair(home);addView(toolPair,new LayoutParams(-1,-2));}
+  LayoutParams lp=new LayoutParams(-1,-2);lp.bottomMargin=px(8);toolPair.addView(b,lp);
   if(needsInput)tools.add(b);return b;
  }
  void refresh(){
@@ -216,10 +218,13 @@ final class VideoMaster extends LinearLayout {
  private void play(String title,Uri before,Uri after,long from,long until,long rawOffset,long initial,boolean absolute){
   releasePreview();
   LinearLayout box=fields();VideoView player=new VideoView(home);
-  box.addView(player,new LayoutParams(-1,px(260)));
-  TextView status=new TextView(home);box.addView(status);
-  SeekBar bar=new SeekBar(home);bar.setContentDescription("Позиция видео");box.addView(bar);
-  Button toggle=Home.button(home,"Пауза / Продолжить",Home.CARD,()->{if(player.isPlaying())player.pause();else player.start();});box.addView(toggle);
+  VideoWidePair pair=new VideoWidePair(home,true);box.addView(pair,new LayoutParams(-1,-2));
+  FrameLayout screen=new FrameLayout(home);screen.setBackgroundColor(0xff080b10);pair.cell(screen);
+  screen.addView(player,new FrameLayout.LayoutParams(-1,-1,android.view.Gravity.CENTER));
+  LinearLayout controls=MontageUi.column(home);pair.cell(controls);
+  TextView status=new TextView(home);controls.addView(status);
+  SeekBar bar=new SeekBar(home);bar.setContentDescription("Позиция видео");controls.addView(bar);
+  Button toggle=Home.button(home,"Пауза / Продолжить",Home.CARD,()->{if(player.isPlaying())player.pause();else player.start();});controls.addView(toggle);
   final long[] bounds={from,until};
   final boolean[] comparison={false};
   final long[] desired={initial};
@@ -268,9 +273,10 @@ final class VideoMaster extends LinearLayout {
     }
     player.setVideoURI(comparison[0]?after:before);
     swap.setText(comparison[0]?"Сейчас: После · показать До":"Сейчас: До · показать После");
-   });box.addView(swap);
+   });controls.addView(swap);
   }
-  AlertDialog d=new AlertDialog.Builder(home).setTitle(title).setView(box).setNegativeButton("Закрыть",null).create();
+  ScrollView viewport=new ScrollView(home);viewport.addView(box);
+  AlertDialog d=new AlertDialog.Builder(home).setTitle(title).setView(viewport).setNegativeButton("Закрыть",null).create();
   d.setOnDismissListener(dialog->{h.removeCallbacks(update);prepared[0]=null;player.stopPlayback();if(playback==d){playback=null;resumeQcThumbs();}});
   playback=d;d.show();player.setVideoURI(before);h.post(update);
  }

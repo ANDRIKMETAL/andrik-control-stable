@@ -12,7 +12,7 @@ import java.util.function.IntConsumer;
 final class MontageUi {
  static final int PAGE=0xff0c1521, CARD=0xff172637, INK=0xfff3f8fc, SUB=0xffa9bbcc, TEAL=0xff83e5dc, RED=0xff065854, EDGE=0xff32495c;
  static final int WORKSPACE=0xff121317,TOOLBAR=0xff202126;
- enum Icon{BACK,UNDO,REDO,MEDIA,CLIP,SOUND,TEXT,EXPORT,MENU,SPLIT,VOLUME,MOTION,EFFECT,COPY,CROP,MASK,DELETE,UNLINK,KEY,MUTE,ROTATE,REVERSE,COLOR,CAPTIONS}
+ enum Icon{BACK,UNDO,REDO,MEDIA,CLIP,SOUND,TEXT,EXPORT,MENU,SPLIT,VOLUME,MOTION,EFFECT,COPY,CROP,MASK,DELETE,UNLINK,KEY,MUTE,ROTATE,REVERSE,COLOR,CAPTIONS,PUNCH}
  static int dp(Context c,int dp){return Home.px(c,dp);}
  static GradientDrawable bg(Context c,int color){
   GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(c,10));d.setStroke(dp(c,1),color==RED?0xff448e8d:EDGE);return d;
@@ -68,7 +68,7 @@ final class MontageUi {
  }
  /** A pinned navigation area; it reflows instead of hiding tabs offscreen. */
  static final class Dock extends FrameLayout {
-  private final Button[] buttons=new Button[6];
+  private final Button[] buttons=new Button[7];
   private final TabRow row;
   private View tools;
   private Action[] current=new Action[0];
@@ -128,13 +128,13 @@ final class MontageUi {
    default->name;
   };}
   void normal(){row.setVisibility(VISIBLE);if(tools!=null)tools.setVisibility(GONE);}
-  Dock(Context c,IntConsumer select,Runnable captions){
+  Dock(Context c,IntConsumer select,Runnable captions,Runnable punch){
    super(c);setBackgroundColor(TOOLBAR);
    row=new TabRow(c);addView(row,new FrameLayout.LayoutParams(-1,-2));
-   String[] names={"Медиа","Клип","Звук","Текст","Экспорт","Субтитры"};
-   Icon[] signs={Icon.MEDIA,Icon.CLIP,Icon.SOUND,Icon.TEXT,Icon.EXPORT,Icon.CAPTIONS};
+   String[] names={"Медиа","Клип","Звук","Текст","Экспорт","Субтитры","Автоудар"};
+   Icon[] signs={Icon.MEDIA,Icon.CLIP,Icon.SOUND,Icon.TEXT,Icon.EXPORT,Icon.CAPTIONS,Icon.PUNCH};
    for(int i=0;i<names.length;i++){
-    final int t=i;Button b=button(c,names[i],false,t==5?captions:()->select.accept(t));buttons[i]=b;
+    final int t=i;Button b=button(c,names[i],false,t==5?captions:t==6?punch:()->select.accept(t));buttons[i]=b;
     styleTab(b,false);icon(b,signs[i],true);
     row.addView(b,new LinearLayout.LayoutParams(-1,-2));
    }
@@ -213,6 +213,7 @@ final class MontageUi {
   @Override public void draw(Canvas c){Rect r=getBounds();c.save();c.translate(r.left,r.top);c.scale(r.width()/24f,r.height()/24f);
    switch(kind){
     case SPLIT->{path(c,10,5,6,5,6,19,10,19);path(c,14,5,18,5,18,19,14,19);path(c,12,8,12,16);}
+    case PUNCH->{path(c,2,12,6,12,9,5,12,19,15,8,18,12,22,12);}
     case CAPTIONS->{c.drawRect(3,5,21,19,p);path(c,6,11,11,11);path(c,14,11,18,11);path(c,6,15,9,15);path(c,12,15,18,15);}
     case COLOR->{c.drawCircle(9,10,5,p);c.drawCircle(15,10,5,p);c.drawCircle(12,15,5,p);}
     case ROTATE->{c.drawArc(4,4,20,20,-90,270,false,p);path(c,4,5,4,12,10,12);}

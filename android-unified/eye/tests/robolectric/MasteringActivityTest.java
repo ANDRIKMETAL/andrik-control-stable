@@ -95,6 +95,7 @@ public final class MasteringActivityTest {
   try(var page=Robolectric.buildActivity(MasteringActivity.class).setup()){
    var screen=page.get();var root=screen.getWindow().getDecorView();
    button(root,"Профи").performClick();
+   button(root,"+  Параметрический EQ · точно").performClick();
    var graph=find(root,MasterEqGraph.class,null);
    assertNotNull(graph);assertTrue(graph.isShown());
    var toggle=find(root,android.widget.CheckBox.class,"Параметрический эквалайзер");

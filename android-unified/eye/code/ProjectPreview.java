@@ -72,6 +72,7 @@ final class ProjectPreview {
  private void status(String value){if(embedded)embeddedLabel.setText(value);else label.setText(value);}
  private LyricTiming lyrics;
  private CompositionPlayer player;
+ private PreviewAudioRoute nativeAudio;
  private CrossfadeRender crossfadeRender;
  private Button comparison;
  private long comparisonStart;
@@ -83,6 +84,7 @@ final class ProjectPreview {
  private final Runnable tick=new Runnable(){
   @Override public void run(){
    if(closed.get()||player==null)return;
+   syncNative(false);
    if(audition&&player.getPlayWhenReady()&&position()>=Math.min(total-1,auditionEnd))pause();
    render();
    timer.postDelayed(this,audition?40:125);
@@ -104,7 +106,11 @@ final class ProjectPreview {
   this(home,clips,music,aspect,crop,dip,musicGain,musicDelay,mixOriginal,originalGain,marks,titles,studioAudio,brand,visualizer,musicCuts,extraTracks,null);
  }
  ProjectPreview(Home home,List<Film.Clip> clips,Uri music,int aspect,boolean crop,boolean dip,int musicGain,long musicDelay,boolean mixOriginal,int originalGain,List<Long> marks,List<TitleTrackPolicy.Cue> titles,StudioAudio.Settings studioAudio,BrandKit.Settings brand,StudioVisualizer.Settings visualizer,List<AudioCutTrack.Span> musicCuts,List<ExtraAudioTracks.Track> extraTracks,MontageTransitions.Settings projectTransition){
-  this.projectTransition=projectTransition;
+  this(home,clips,music,aspect,crop,dip,musicGain,musicDelay,mixOriginal,originalGain,marks,titles,studioAudio,brand,visualizer,musicCuts,extraTracks,projectTransition,MontagePunch.Plan.NONE);
+ }
+ private final MontagePunch.Plan punch;
+ ProjectPreview(Home home,List<Film.Clip> clips,Uri music,int aspect,boolean crop,boolean dip,int musicGain,long musicDelay,boolean mixOriginal,int originalGain,List<Long> marks,List<TitleTrackPolicy.Cue> titles,StudioAudio.Settings studioAudio,BrandKit.Settings brand,StudioVisualizer.Settings visualizer,List<AudioCutTrack.Span> musicCuts,List<ExtraAudioTracks.Track> extraTracks,MontageTransitions.Settings projectTransition,MontagePunch.Plan punch){
+  this.punch=punch;this.projectTransition=projectTransition;
   this.musicCuts=List.copyOf(musicCuts);this.extraTracks=ExtraAudioTracks.validate(extraTracks);
   this.studioAudio=studioAudio;this.brand=brand;this.visualizer=visualizer;
   this.home=home;this.clips=List.copyOf(clips);this.music=music;this.aspect=aspect;
@@ -201,7 +207,7 @@ final class ProjectPreview {
  void dismiss(){if(dialog!=null)dialog.dismiss();release();}
  private record CompositionInfo(List<EditedMediaItem> video,List<EditedMediaItemSequence> audio,Effects visual,
   List<Long> cuts,int width,int height,long delay,List<java.io.File> silence,
-  List<Film.Meta> metas,TimelineMixPolicy.Plan mix,CrossfadeTimeline.Plan schedule){
+  List<Film.Meta> metas,TimelineMixPolicy.Plan mix,CrossfadeTimeline.Plan schedule,PreviewAudioRoute.Plan nativePlan){
   Composition composition(List<EditedMediaItem> primary){
    ArrayList<EditedMediaItemSequence> sequences=new ArrayList<>(audio.size()+1);
    sequences.add(new EditedMediaItemSequence.Builder(primary).build());sequences.addAll(audio);
@@ -238,6 +244,18 @@ final class ProjectPreview {
    effect==null?0:effect.cue().gain()),peak,extra);
   StudioAudioPolicy.Mix levels=scaled.base();
   TimelineMixPolicy.Plan mix=levels.soundtrack();
+  var nativePlan=effect==null&&extra.isEmpty()&&!studioAudio.fades()&&!schedule.active()?
+   PreviewAudioRoute.plan(clips,metas.stream().map(m->m.audio).toList(),schedule,mix,music,musicUs/1000,delay,musicCuts):
+   new PreviewAudioRoute.Plan(List.of(),List.of());
+  if(!nativePlan.clips().isEmpty()){
+   java.util.concurrent.atomic.AtomicInteger posted=new java.util.concurrent.atomic.AtomicInteger(-5);
+   nativePlan=PreviewAudioCache.materialize(app,nativePlan,clips,metas.stream().map(m->m.ms).toList(),schedule,closed::get,
+    percent->{int prev=posted.get();if(percent>=prev+5||percent==100){posted.set(percent);home.runOnUiThread(()->{
+     if(!closed.get())status("Готовлю звук видео · "+percent+"%");
+    });}},
+    (uri,from,to,file,stop,progress)->ClipAudioExtract.decodeInto(app,uri,from,to,file,stop,progress));
+  }
+  boolean nativeRoute=nativePlan.active();
   ArrayList<EditedMediaItem> video=new ArrayList<>();
   for(int i=0;i<clips.size();i++){
    Film.Clip c=clips.get(i); Film.Meta m=metas.get(i);
@@ -251,21 +269,21 @@ final class ProjectPreview {
     aspect!=MontagePolicy.FIT_SOURCE&&crop?Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP:Presentation.LAYOUT_SCALE_TO_FIT));
    filters.addAll(MontageVideoFx.effects(c.videoFx(),c.fxIntensity()));
    ClipMask.append(filters,c.mask());
-   boolean muted=!mix.keepClips()||c.mute();
+   boolean muted=nativeRoute||!mix.keepClips()||c.mute();
    video.add(new EditedMediaItem.Builder(item.build()).setDurationUs(Math.multiplyExact(m.ms,1000L)).setRemoveAudio(muted)
     .setEffects(ClipRateEffects.of(c.rate(),!muted&&m.audio,true,mix.clip(c.gain()),filters)).build());
   }
   List<EditedMediaItemSequence> sequences=new ArrayList<>();
   List<java.io.File> gaps=new ArrayList<>(2);
   try{
-   if(music!=null&&!musicCuts.isEmpty()){
+   if(!nativeRoute&&music!=null&&!musicCuts.isEmpty()){
     AudioCutTrack.validate(musicCuts,musicUs/1000);
     Uri gap=previewGap(app,gaps,delay,audioSource);
     sequences.add(AudioCutComposition.music(music,musicUs,plan.durationMs(),delay,mix.musicGain(),studioAudio,musicCuts,gap,audioSeekMs));
-   }else if(music!=null&&(delay>0||studioAudio.fades())){
+   }else if(!nativeRoute&&music!=null&&(delay>0||studioAudio.fades())){
     Uri gap=previewGap(app,gaps,delay,audioSource);
     sequences.add(StudioAudio.music(music,musicUs,plan.durationMs(),delay,mix.musicGain(),studioAudio,gap,audioSeekMs));
-   }else if(music!=null){
+   }else if(!nativeRoute&&music!=null){
     MediaItem.Builder source=new MediaItem.Builder().setUri(music);
     if(plan.musicEndMs()>0)source.setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setEndPositionMs(plan.musicEndMs()).build());
     EditedMediaItem sound=new EditedMediaItem.Builder(source.build()).setDurationUs(musicUs).setRemoveVideo(true)
@@ -275,9 +293,9 @@ final class ProjectPreview {
    if(effect!=null)sequences.add(StudioAudio.effect(effect,levels.effectGain(),
     previewGap(app,gaps,effect.cue().offsetMs(),effect.audio()),audioSeekMs));
    ExtraAudioTracks.appendPreview(app,sequences,gaps,extra,plan.durationMs(),scaled.gains(),audioSeekMs);
-   Effects visual=MontageDecor.withTransitions(BrandOverlay.append(app,StudioVisualizer.withEffects(ReframeEffect.withTitles(clips,titles,schedule),visualizer,plan.durationMs()),brand,plan.durationMs()),clips,projectTransition,schedule);
+   Effects visual=MontageDecor.withTransitions(BrandOverlay.append(app,StudioVisualizer.withEffects(ReframeEffect.withTitles(clips,titles,schedule,punch),visualizer,plan.durationMs()),brand,plan.durationMs()),clips,projectTransition,schedule);
    return new CompositionInfo(video,sequences,visual,schedule.cuts(),
-    plan.width(),plan.height(),delay,List.copyOf(gaps),metas,mix,schedule);
+    plan.width(),plan.height(),delay,List.copyOf(gaps),metas,mix,schedule,nativePlan);
   }catch(Exception|LinkageError bad){removeSilence(gaps);throw bad;}
  }
  private static Uri previewGap(Context app,List<java.io.File> gaps,long ms,AudioMetadata format)throws java.io.IOException{
@@ -320,7 +338,12 @@ final class ProjectPreview {
    });
   }else body.addView(frame,2,new LinearLayout.LayoutParams(-1,h));
   try{
+   home.setVolumeControlStream(AudioManager.STREAM_MUSIC);
    CompositionPlayer candidate=new CompositionPlayer.Builder(home).build();player=candidate;
+   if(info.nativePlan().active()){
+    nativeAudio=new PreviewAudioRoute(home,info.nativePlan(),this::status);
+    nativeAudio.sync(embedded?requestedAt:comparisonStart,false,true);
+   }
    candidate.addListener(new Player.Listener(){
     @Override public void onPlaybackStateChanged(int state){
      if(player!=candidate||closed.get())return;
@@ -335,7 +358,7 @@ final class ProjectPreview {
      }else if(state==Player.STATE_ENDED){pause();controls(true);}
      render();
     }
-    @Override public void onIsPlayingChanged(boolean playing){if(player==candidate&&!closed.get())render();}
+    @Override public void onIsPlayingChanged(boolean playing){if(player==candidate&&!closed.get()){syncNative(false);render();}}
     @Override public void onPlayerError(PlaybackException error){
      if(player==candidate&&!closed.get())fail("Предпросмотр не открылся · "+error.getErrorCodeName()+". Исходники и черновик не изменены.");
     }
@@ -361,19 +384,20 @@ final class ProjectPreview {
    if(player.getPlaybackState()==Player.STATE_ENDED||position()>=Math.min(total-1,auditionEnd)||position()<auditionStart)
     seekAt(auditionStart,false);
   }else if(player.getPlaybackState()==Player.STATE_ENDED)seekAt(0,true);
-  player.play();render();
+  player.play();syncNative(false);render();
  }
  private void pause(){
   if(player!=null)player.pause();
-  audioBack();
+  syncNative(false);audioBack();
   if(player!=null)render();
  }
+ private void syncNative(boolean force){if(nativeAudio!=null&&player!=null)nativeAudio.sync(position(),player.isPlaying(),force);}
  private void audioBack(){if(audio!=null&&!releasedFocus){releasedFocus=true;audio.abandonAudioFocusRequest(focus);}}
  private void seekAt(long position,boolean center){
   if(player==null||view==null)return;
   long at=Math.max(0,Math.min(total-1,position));
   if(center)view=ProjectPreviewPolicy.window(total,at,zoom);
-  audioSeekMs.set(at);player.seekTo(at);renderAt(at);
+  audioSeekMs.set(at);player.seekTo(at);if(nativeAudio!=null)nativeAudio.sync(at,false,true);renderAt(at);
  }
  private void atCut(boolean forward){
   if(player==null||cuts.isEmpty())return;
@@ -419,7 +443,7 @@ final class ProjectPreview {
  boolean inlineFailed(){return embedded&&player==null&&!pendingSeek;}
  private void failPending(){pendingSeek=false;pendingPlay=false;}
  private void releasePlayer(){
-  timer.removeCallbacks(tick);audioBack();CompositionPlayer prior=player;player=null;
+  timer.removeCallbacks(tick);if(nativeAudio!=null){nativeAudio.close();nativeAudio=null;}audioBack();CompositionPlayer prior=player;player=null;
   if(prior!=null)try{prior.release();}catch(RuntimeException ignored){}
   if(crossfadeRender!=null){crossfadeRender.close();crossfadeRender=null;}
   removeSilence(silence);silence=List.of();

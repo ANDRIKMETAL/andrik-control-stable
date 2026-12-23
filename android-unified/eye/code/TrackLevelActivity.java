@@ -2,6 +2,7 @@ package com.andrikmetal.eyelocal;
 
 import android.app.*;
 import android.content.*;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Typeface;
@@ -25,18 +26,26 @@ public final class TrackLevelActivity extends Activity {
  private RadioGroup formats,targets;
  private final LinkedHashMap<Integer,TrackLoudness.Goal> goals=new LinkedHashMap<>();
  private RadioButton mp3,wav;
- private LinearLayout content;
+ private LinearLayout content,root,sheet,settings,output;
+ private ScrollView scroll,resultsScroll;
+ private boolean landscape;
 
  @Override protected void onCreate(Bundle state){
   super.onCreate(state);
-  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(Home.PAGE);
-  content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
-  int pad=Home.px(this,16);content.setPadding(pad,pad,pad,pad);scroll.addView(content);
-  setContentView(scroll);
-  scroll.setOnApplyWindowInsetsListener((v,insets)->{
+  root=new LinearLayout(this);root.setBackgroundColor(Home.PAGE);
+  scroll=new ScrollView(this);scroll.setFillViewport(true);
+  resultsScroll=new ScrollView(this);resultsScroll.setFillViewport(true);
+  resultsScroll.setContentDescription("Обработка и результаты");
+  sheet=new LinearLayout(this);sheet.setOrientation(LinearLayout.VERTICAL);scroll.addView(sheet);
+  settings=new LinearLayout(this);settings.setOrientation(LinearLayout.VERTICAL);
+  output=new LinearLayout(this);output.setOrientation(LinearLayout.VERTICAL);
+  sheet.addView(settings,new LinearLayout.LayoutParams(-1,-2));sheet.addView(output,new LinearLayout.LayoutParams(-1,-2));
+  content=settings;int pad=Home.px(this,16);sheet.setPadding(pad,pad,pad,pad);
+  root.addView(scroll,new LinearLayout.LayoutParams(-1,-1));setContentView(root);
+  root.setOnApplyWindowInsetsListener((v,insets)->{
    Insets i=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
    v.setPadding(i.left,i.top,i.right,i.bottom);return insets;
-  });scroll.requestApplyInsets();
+  });root.requestApplyInsets();
   if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
     OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::back);
   button("Назад",Home.CARD,this::back);
@@ -61,6 +70,7 @@ public final class TrackLevelActivity extends Activity {
   mp3.setEnabled(available);formats.check(available?mp3.getId():wav.getId());
   if(!available)text("Кодировщик MP3 не загрузился. В этой среде доступен WAV.",14,Home.SUBTLE);
   content.addView(formats);
+  content=output;
   choose=button("Выбрать папку с треками",Home.MAIN_ACTION,this::pick);
   stop=button("Остановить обработку",Home.CARD,()->{canceled.set(true);stop.setEnabled(false);status.setText("Останавливаю…");});
   stop.setVisibility(View.GONE);
@@ -74,7 +84,28 @@ public final class TrackLevelActivity extends Activity {
     status.setText(destinationText(goal));
    }
   });
-  results=text("",15,Color.WHITE);
+  results=text("",15,Color.WHITE);arrange(getResources().getConfiguration());
+ }
+ @Override public void onConfigurationChanged(Configuration cfg){
+  super.onConfigurationChanged(cfg);arrange(cfg);
+ }
+ private void arrange(Configuration cfg){
+  boolean wide=cfg.orientation==Configuration.ORIENTATION_LANDSCAPE && cfg.screenWidthDp>=560;
+  if(root==null||wide==landscape)return;landscape=wide;
+  int pad=Home.px(this,wide?12:16);
+  if(wide){
+   sheet.removeView(output);
+   resultsScroll.addView(output,new ScrollView.LayoutParams(-1,-2));
+   resultsScroll.setBackgroundColor(Home.CARD);
+   scroll.setLayoutParams(new LinearLayout.LayoutParams(0,-1,1));
+   root.addView(resultsScroll,new LinearLayout.LayoutParams(0,-1,1));
+   output.setPadding(pad,pad,pad,pad);
+  }else{
+   resultsScroll.removeView(output);root.removeView(resultsScroll);
+   sheet.addView(output,new LinearLayout.LayoutParams(-1,-2));
+   output.setPadding(0,0,0,0);scroll.setLayoutParams(new LinearLayout.LayoutParams(-1,-1));
+  }
+  sheet.setPadding(pad,pad,pad,pad);root.requestLayout();
  }
  private RadioButton option(String label){
   RadioButton b=new RadioButton(this);b.setId(View.generateViewId());b.setText(label);

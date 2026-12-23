@@ -83,7 +83,7 @@ final class MasterPresets {
     amount(bass,strength,-3.5,2.5),amount(treble,strength,-3,2.75),threshold,ratio,
     p.dynamicHz(),dynThreshold,dynDepth,p.deEssHz(),deThreshold,deDepth,round(width),mid,side,saturation,
     amount(presence,strength,-2.5,2.8));
-  return base.withDsp(settings);
+  return base.withDsp(settings.withStudio(p.studio()));
  }
  private static double correction(double actual,double[] ref,int from,int to,double target){
   if(!Double.isFinite(actual))return 0;
@@ -110,23 +110,25 @@ final class MasterPresets {
 
  static String encode(MasterBackend.Options o){
   MasterDsp.Settings s=o.dsp();
-  StringBuilder b=new StringBuilder("2|").append(o.format()).append('|').append(o.rate()).append('|').append(o.bitrate())
+  StringBuilder b=new StringBuilder("3|").append(o.format()).append('|').append(o.rate()).append('|').append(o.bitrate())
     .append('|').append(o.normalize()).append('|').append(o.limit()).append('|').append(o.dither());
   for(double x:new double[]{o.target(),o.ceiling(),s.eqHz(),s.eqQ(),s.eqDb(),s.bassDb(),s.trebleDb(),
       s.compThresholdDb(),s.compRatio(),s.dynamicHz(),s.dynamicThresholdDb(),s.dynamicDepthDb(),s.deEssHz(),
       s.deEssThresholdDb(),s.deEssDepthDb(),s.width(),s.midDb(),s.sideDb(),s.saturation(),s.presenceDb()}) b.append('|').append(x);
-  return b.toString();
+  return b.append('|').append(s.studio()).toString();
  }
  static MasterBackend.Options decode(String saved,MasterBackend.Options fallback){
   if(saved==null)return fallback;
   try{
    String[] p=saved.split("\\|");
    boolean legacy=p.length==26&&"1".equals(p[0]);
-   if(!legacy&&!(p.length==27&&"2".equals(p[0])))return fallback;
+   boolean extended=p.length==28&&"3".equals(p[0]);
+   if(!legacy&&!extended&&!(p.length==27&&"2".equals(p[0])))return fallback;
+   long studio=extended?MasterDsp.Graphic.validated(Long.parseLong(p[27])):0;
    double[] d=new double[20];
-   for(int i=0;i<p.length-7;i++){d[i]=Double.parseDouble(p[i+7]);if(!Double.isFinite(d[i]))return fallback;}
+   for(int i=0;i<(legacy?19:20);i++){d[i]=Double.parseDouble(p[i+7]);if(!Double.isFinite(d[i]))return fallback;}
    return new MasterBackend.Options(new MasterDsp.Settings(d[2],d[3],d[4],d[5],d[6],d[7],d[8],d[9],
-     d[10],d[11],d[12],d[13],d[14],d[15],d[16],d[17],d[18],d[19]),d[0],d[1],Boolean.parseBoolean(p[4]),
+     d[10],d[11],d[12],d[13],d[14],d[15],d[16],d[17],d[18],d[19],studio),d[0],d[1],Boolean.parseBoolean(p[4]),
      Boolean.parseBoolean(p[5]),Boolean.parseBoolean(p[6]),MasterBackend.Format.valueOf(p[1]),
      Integer.parseInt(p[2]),Integer.parseInt(p[3]));
   }catch(RuntimeException malformed){return fallback;}

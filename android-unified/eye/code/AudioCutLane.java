@@ -159,7 +159,21 @@ final class AudioCutLane extends LinearLayout {
    }
    @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){
     super.onSizeChanged(w,h,oldw,oldh);
-    if(w!=oldw)post(()->updateWidth(false));
+    if(w!=oldw){
+     // Preserve the time under the pointer (or the centre of a deliberately panned
+     // viewport) rather than reusing a pixel offset when the split workspace rotates.
+     if(oldw>0&&w>0&&lastWidth>0&&length>0){
+      int left=getScrollX();float hx=lanes.x(head);
+      float pivot=hx>=left&&hx<=left+oldw?(hx-left)/oldw:.5f;
+      long anchor=lanes.time(left+oldw*pivot);
+      post(()->{
+       if(getWidth()!=w)return;
+       updateWidth(false);
+       predictedScroll=Math.max(0,Math.min(lastWidth-w,Math.round(lanes.x(anchor)-w*pivot)));
+       if(lanes.getWidth()==lastWidth)applyZoom();
+      });
+     }else post(()->updateWidth(false));
+    }
    }
   };
   pinch=new ScaleGestureDetector(context,new ScaleGestureDetector.SimpleOnScaleGestureListener(){

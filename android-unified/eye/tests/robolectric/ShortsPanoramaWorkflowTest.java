@@ -31,7 +31,7 @@ public final class ShortsPanoramaWorkflowTest {
    var home=controller.get();
    var root=show(home,1920,1080);
    var select=take(root,Spinner.class).get(0);
-   assertEquals("Авто · по лицам",select.getSelectedItem());
+   assertEquals("Авто · по композиции",select.getSelectedItem());
    assertEquals("Панорама ↔",select.getItemAtPosition(4));
    var full=take(root,CheckBox.class).get(0);
    full.setChecked(true);

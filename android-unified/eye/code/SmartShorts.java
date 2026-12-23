@@ -18,7 +18,7 @@ final class SmartShorts extends LinearLayout {
  private final TextView status;
  private final LinearLayout cards;
  private final Button analyze,lengthButton;
- private final CheckBox fit;
+ private final CheckBox fit,punch;
  private final ProgressBar progress;
  private final ThreadPoolExecutor worker=new ThreadPoolExecutor(0,1,4,TimeUnit.SECONDS,
   new LinkedBlockingDeque<>(1),r->new Thread(r,"eye-smart-shorts"),new ThreadPoolExecutor.DiscardOldestPolicy());
@@ -31,13 +31,16 @@ final class SmartShorts extends LinearLayout {
   super(h);home=h;setOrientation(VERTICAL);
   TextView heading=text(this,"Smart Shorts · до трёх вариантов");heading.setTextColor(Home.ACCENT);
   heading.setAccessibilityHeading(true);
-  Button choose=Home.button(h,"Выбрать клип для сравнения",Home.CARD,this::pick);addView(choose);
-  lengthButton=Home.button(h,"Длительность: 30 с",Home.CARD,this::pickLength);addView(lengthButton);
-  fit=new CheckBox(h);fit.setText("Весь кадр · с полями");fit.setTextColor(Home.SUBTLE);fit.setMinHeight(px(48));addView(fit);
+  VideoWidePair sourceRow=new VideoWidePair(h);addView(sourceRow,new LayoutParams(-1,-2));
+  Button choose=Home.button(h,"Выбрать клип для сравнения",Home.CARD,this::pick);sourceRow.cell(choose);
+  lengthButton=Home.button(h,"Длительность: 30 с",Home.CARD,this::pickLength);sourceRow.cell(lengthButton);
+  VideoWidePair optionsRow=new VideoWidePair(h);addView(optionsRow,new LayoutParams(-1,-2));
+  fit=new CheckBox(h);fit.setText("Весь кадр · с полями");fit.setTextColor(Home.SUBTLE);fit.setMinHeight(px(48));optionsRow.cell(fit);
+  punch=new CheckBox(h);punch.setText("Автоудар · зум на сильных акцентах");punch.setTextColor(Home.SUBTLE);punch.setMinHeight(px(48));optionsRow.cell(punch);
   analyze=Home.button(h,"Подобрать варианты",Home.MAIN_ACTION,()->{if(scanning==null)start();else cancelScan(true);});addView(analyze);analyze.setEnabled(false);
   progress=new ProgressBar(h,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);
   progress.setContentDescription("Ход подбора Shorts");addView(progress,new LayoutParams(-1,px(8)));progress.setVisibility(GONE);
-  status=text(this,"Выбери исходный клип. Подбор вариантов по сменам кадров. При экспорте кадр следует за найденными лицами, если не выбран весь кадр.");
+  status=text(this,"Выбери исходный клип. Подбор вариантов по сменам кадров. Автоподгонка учитывает композицию каждого плана, если не выбран весь кадр.");
   status.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
   cards=new LinearLayout(home);cards.setOrientation(VERTICAL);addView(cards);
  }
@@ -68,7 +71,7 @@ final class SmartShorts extends LinearLayout {
   if(token!=home.generation||result!=android.app.Activity.RESULT_OK||data==null||!visible())return;
   Uri uri=data.getData();
   if(uri==null||!"content".equals(uri.getScheme())||!idle())return;
-  input=uri;cards.removeAllViews();status.setText("Клип выбран. Задай длительность и подбери варианты.");analyze.setEnabled(true);
+  input=uri;punch.setEnabled(true);punch.setText("Автоудар · зум на сильных акцентах");cards.removeAllViews();status.setText("Клип выбран. Задай длительность и подбери варианты.");analyze.setEnabled(true);
  }
  private void start(){
   if(input==null||!visible()||!idle()){home.msg("Сначала заверши текущую обработку.");return;}
@@ -101,6 +104,9 @@ final class SmartShorts extends LinearLayout {
   });
  }
  private void showOptions(Uri uri,Film.Meta meta,int length,SceneCutPolicy.Report report){
+  punch.setEnabled(meta.audio);
+  if(!meta.audio){punch.setChecked(false);punch.setText("Автоудар недоступен · клип без звука");}
+  else punch.setText("Автоудар · зум на сильных акцентах");
   List<ShortCandidates.Option> options=ShortCandidates.choose(meta.ms,length,report==null?List.of():report.cuts());
   if(options.isEmpty()){status.setText("Нет фрагмента нужной длительности.");return;}
   status.setText("Вариантов: "+options.size()+" · "+length+" с · 9:16. "+
@@ -110,13 +116,13 @@ final class SmartShorts extends LinearLayout {
    LinearLayout card=new LinearLayout(home);card.setOrientation(VERTICAL);card.setPadding(px(9),px(6),px(9),px(8));card.setBackground(Home.bg(home,Home.CARD));
    text(card,MontagePolicy.clock(option.from())+" → "+MontagePolicy.clock(option.to())+
     "\n"+(option.scene()?"Начало у вероятной смены кадра":"Предложение по времени"));
-   card.addView(Home.button(home,"Предпросмотр фрагмента",Home.CARD,()->preview(uri,option)));
-   card.addView(Home.button(home,"Экспортировать этот вариант",Home.MAIN_ACTION,()->{
+   VideoWidePair commands=new VideoWidePair(home);card.addView(commands,new LayoutParams(-1,-2));
+   commands.cell(Home.button(home,"Предпросмотр фрагмента",Home.CARD,()->preview(uri,option)));
+   commands.cell(Home.button(home,"Экспортировать этот вариант",Home.MAIN_ACTION,()->{
     if(!visible()||!uri.equals(input)||!idle()){home.msg("Дождись завершения текущей обработки.");return;}
     if(!home.powerReady())return;
     closePreview();
-    if(fit.isChecked())home.film.run(uri,meta,option.from(),option.to(),true);
-    else home.film.renderAutoShort(uri,meta,option.from(),option.to(),0,false,null);
+    home.film.renderShort(new Film.ShortRecipe(uri,option.from(),option.to(),0,fit.isChecked(),0,false,meta.audio&&punch.isChecked()),meta,null);
    }));
    LayoutParams lp=new LayoutParams(-1,-2);lp.bottomMargin=px(8);cards.addView(card,lp);
   }

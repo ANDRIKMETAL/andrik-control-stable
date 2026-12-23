@@ -37,6 +37,9 @@ final class MontageProject extends LinearLayout {
  private java.util.concurrent.atomic.AtomicBoolean reverseCancel;
  private AlertDialog colorAnalysis;
  private Uri music;
+ private MontagePunch.Analysis punch;
+ private MontageVideoPunch.Analysis videoPunch;
+ private MontagePunch.Plan punchCache=MontagePunch.Plan.NONE;
  private int musicGain=100,originalGain=100;
  private boolean mixOriginal;
  private long musicDelay,musicSourceMs;
@@ -244,7 +247,7 @@ final class MontageProject extends LinearLayout {
   MontageUi.add(audioPanel,"Автометки партий",true,()->findPartsOnTrack(audioTrack));
   MontageUi.add(audioPanel,"Подсказки для склеек",false,this::showPartList);
   MontageUi.add(audioPanel,"Добавить отдельную аудиодорожку",false,()->home.pickTimelineAudio(1));
-  MontageUi.add(audioPanel,"Звук выбранного видео на дорожку",false,this::detachClipAudio);
+  MontageUi.add(audioPanel,"Извлечь звук выбранного видео",false,this::detachClipAudio);
   studioAudioInfo=audioPanel.studioControls(()->editTrackFades(audioTrack),this::chooseEffect,this::removeEffect);
   MontageUi.add(audioPanel,"Звуковой спектр",false,this::configureVisualizer);
   MontageUi.label(mediaPanel,"Оформление",16,MontageUi.INK).setAccessibilityHeading(true);
@@ -274,7 +277,7 @@ final class MontageProject extends LinearLayout {
   export=exportPanel.save;fastExport=exportPanel.fast;
   panes=new View[]{mediaPanel,edit,audioPanel,titlesPanel,exportPanel};
   for(View pane:panes)addView(pane,new LayoutParams(-1,-2));
-  dock=new MontageUi.Dock(home,n->tab(n,true),this::autoSubtitles);
+  dock=new MontageUi.Dock(home,n->tab(n,true),this::autoSubtitles,this::showPunch);
   header.key.setOnClickListener(v->keyAtCursor());
   header.projectFrame.setContentDescription("Предпросмотр. Разведи или сведи два пальца, чтобы изменить кадр выбранного клипа.");
   header.projectFrame.setOnTouchListener(new PreviewFraming(header.poster,new PreviewFraming.Edits(){
@@ -293,6 +296,8 @@ final class MontageProject extends LinearLayout {
  }
  MontageUi.Dock dock(){return dock;}
  MontageHeader top(){return header;}
+ /** View-only size-class change; draft, selection, transport, undo/redo and jobs stay live. */
+ void onLandscapeChanged(boolean wide){header.workspaceWidth(wide);}
  private void tab(int next,boolean jump){
   activeTab=Math.max(0,Math.min(panes.length-1,next));
   clipToolsOpen=activeTab==1&&validSelection();refreshClipTools();
@@ -375,6 +380,8 @@ final class MontageProject extends LinearLayout {
   }
   for(var cue:titles)if(cue.from()<total)textRows.add(new AudioCutLane.Span(cue.from(),Math.min(total,cue.to()),cue.text()));
   if(total>0&&cutVisualizer().rendering())effectsRows.add(new AudioCutLane.Span(0,total,"Анимация / спектр"));
+  punchCache=punchPlan();
+  if(!punchCache.hits().isEmpty())effectsRows.add(new AudioCutLane.Span(0,total,"Автоудар · "+punchCache.hits().size()));
   var effect=studioAudio.effect();
   if(effect!=null&&effect.offsetMs()<total){
    long end=Math.min(total,effect.offsetMs()+effect.endMs()-effect.startMs());
@@ -500,7 +507,7 @@ final class MontageProject extends LinearLayout {
   catch(IllegalArgumentException ex){return;}
   try{posterGeometry(clip);}catch(IllegalArgumentException ex){return;}
   header.poster.setSelected(i==selected&&!clip.sceneLocked);
-  if(pinchClip==null)header.poster.pose(ReframePolicy.at(clip.reframes,at));
+  if(pinchClip==null)header.poster.pose(punchCache.pose(ReframePolicy.at(clip.reframes,at),audioCursor));
   // An undo checkpoint invalidates the request, not the current decoded picture.
   if(displayedPoster!=clip||header.poster.getDrawable()==null){
    header.showPoster(thumbnails.get(clip.uri));displayedPoster=clip;
@@ -572,6 +579,139 @@ final class MontageProject extends LinearLayout {
    .setItems(new String[]{"Удары и акценты","Барабаны, гитара и вокал (в том числе возможный гроул)"},(d,which)->{
     if(which==0)findTimelineHits(row);else findPartsOnTrack(row);
    }).setNegativeButton("Отмена",null).show();
+ }
+ private List<MontagePunch.Piece> punchPieces(int track){
+  if(!validTrack(track))return List.of();
+  long total=projectLength(),offset=partOffset(track,total);
+  List<AudioCutTrack.Span> cuts=track==0?musicCuts:extraTracks.get(track-1).cuts();
+  return MontagePunch.pieces(total,offset,trackSourceLength(track),cuts,track==0&&cuts.isEmpty());
+ }
+ private boolean punchMatches(int track,MontagePunch.Analysis a){
+  return a!=null&&validTrack(track)&&a.track()==track&&a.uri().equals(trackSource(track).toString())&&a.length()==trackSourceLength(track);
+ }
+ private boolean punchMuted(int track){return track==0?musicGain==0:extraTracks.get(track-1).gain()==0;}
+ private List<MontageVideoPunch.Piece> videoPunchPieces(){return MontageVideoPunch.pieces(clips,crossfadeClock());}
+ private boolean punchNeedsScan(){
+  if(videoPunch!=null)return !MontageVideoPunch.covers(videoPunch,videoPunchPieces());
+  if(punch==null||!validTrack(punch.track())||punchMuted(punch.track()))return false;
+  if(!punchMatches(punch.track(),punch))return true;
+  return !MontagePunch.covers(punch,punchPieces(punch.track()));
+ }
+ private MontagePunch.Plan punchPlan(){
+  if(videoPunch!=null)return MontageVideoPunch.place(videoPunch,videoPunchPieces());
+  if(punch==null||!punchMatches(punch.track(),punch)||punchMuted(punch.track()))return MontagePunch.Plan.NONE;
+  return MontagePunch.place(punch,punchPieces(punch.track()));
+ }
+ private SeekBar punchSlider(LinearLayout box,String name,int min,int max,int value,String unit){
+  TextView info=label(box,name+": "+value+unit,14,Home.SUBTLE);
+  SeekBar bar=new SeekBar(home);bar.setContentDescription(name);bar.setMax(max-min);bar.setProgress(value-min);bar.setMinimumHeight(px(48));
+  bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+   public void onProgressChanged(SeekBar s,int p,boolean user){info.setText(name+": "+(p+min)+unit);}
+   public void onStartTrackingTouch(SeekBar s){}
+   public void onStopTrackingTouch(SeekBar s){}
+  });box.addView(bar,new LayoutParams(-1,-2));return bar;
+ }
+ private void showPunch(){showPunch(null);}
+ private void showPunch(Integer requested){
+  if(!studioIdle())return;
+  if(clips.isEmpty()){message("Сначала добавь видеоклип.");return;}
+  List<Integer> rows=new ArrayList<>();List<String> names=new ArrayList<>();
+  rows.add(-1);names.add(clips.stream().anyMatch(c->c.audio)?"Звук из видео":"Звук из видео · нет аудио");
+  for(int n=0;n<=extraTracks.size();n++)if(validTrack(n)){rows.add(n);names.add(laneName(n)+" · отдельная дорожка");}
+  if(music==null||!extraAudioFull()){rows.add(-2);names.add("Выбрать отдельный аудиофайл…");}
+  var settings=videoPunch!=null?videoPunch.settings():punch==null?MontagePunch.DEFAULT:punch.settings();
+  LinearLayout box=MontageUi.column(home);box.setPadding(px(16),px(6),px(16),px(12));
+  label(box,"Резкий зум на реальных акцентах выбранного звука. Тишина не вызывает зум.",14,Home.SUBTLE);
+  if(punch!=null||videoPunch!=null)label(box,punchNeedsScan()?"Источник изменился: нужен повторный анализ.":"Акцентов в текущем монтаже: "+punchPlan().hits().size(),14,Home.ACCENT);
+  label(box,"Источник звука",14,Home.SUBTLE);
+  Spinner lane=new Spinner(home);lane.setContentDescription("Источник звука");lane.setAdapter(new ArrayAdapter<String>(home,android.R.layout.simple_spinner_dropdown_item,names));box.addView(lane);
+  int selectedRow=rows.indexOf(requested!=null?requested:videoPunch!=null?-1:punch!=null?punch.track():clips.stream().anyMatch(c->c.audio)?-1:validTrack(audioTrack)?audioTrack:-2);lane.setSelection(Math.max(0,selectedRow));
+  label(box,"Звук из видео читается напрямую из всех клипов со звуком, без добавления дорожки. Сам микс не меняется.",14,Home.SUBTLE);
+  SeekBar strength=punchSlider(box,"Сила приближения",5,45,settings.strength(),"%");
+  label(box,"Минимальный интервал между ударами",14,Home.SUBTLE);
+  Spinner gap=new Spinner(home);gap.setAdapter(new ArrayAdapter<String>(home,android.R.layout.simple_spinner_dropdown_item,
+   new String[]{"Очень часто · 0,18 с","Часто · 0,35 с","В ритм · 0,65 с","Редко · 1,2 с","Только отдельные акценты · 2 с"}));
+  gap.setSelection(settings.gapIndex());box.addView(gap);
+  SeekBar release=punchSlider(box,"Возврат к обычному кадру",100,800,settings.release()," мс");
+  label(box,"На быстрых ударах возврат автоматически сокращается. Субтитры не масштабируются.",14,Home.SUBTLE);
+  ScrollView scroll=new ScrollView(home);scroll.addView(box);
+  AlertDialog d=new AlertDialog.Builder(home).setTitle("Автоудар").setView(scroll).setNegativeButton("Отмена",null)
+   .setNeutralButton("Выключить",(dialog,w)->{if(studioIdle()&&(punch!=null||videoPunch!=null)){releasePreview();checkpoint();punch=null;videoPunch=null;refresh();persist();message("Автоудар выключен.");}})
+   .setPositiveButton("Применить",null).create();
+  d.show();d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+   if(!studioIdle())return;int track=rows.get(lane.getSelectedItemPosition());
+   var next=new MontagePunch.Settings(5+strength.getProgress(),gap.getSelectedItemPosition(),100+release.getProgress());
+   if(track==-2){
+    d.dismiss();home.pickPunchAudio(music!=null);return;
+   }
+   if(track==-1){
+    var pieces=videoPunchPieces();
+    if(pieces.isEmpty()){message("Нет читаемого звука видео. Выбери отдельную дорожку или видео со звуком.");return;}
+    if(pieces.stream().anyMatch(p->!available(Uri.parse(p.uri())))){message("Исходный видеофайл недоступен.");return;}
+    d.dismiss();
+    if(MontageVideoPunch.covers(videoPunch,pieces)){
+     releasePreview();checkpoint();videoPunch=videoPunch.withSettings(next);punch=null;refresh();persist();message("Автоудар · "+punchPlan().hits().size()+" акцентов.");return;
+    }
+    analyzeVideoPunch(pieces,next);return;
+   }
+   var pieces=punchPieces(track);
+   if(pieces.isEmpty()||punchMuted(track)){message("Выбери звучащую дорожку в пределах видео.");return;}
+   if(!available(trackSource(track))){message("Музыкальный файл недоступен.");return;}
+   d.dismiss();
+   if(punchMatches(track,punch)&&MontagePunch.covers(punch,pieces)){
+    releasePreview();checkpoint();punch=punch.withSettings(next);videoPunch=null;refresh();persist();message("Автоудар · "+punchPlan().hits().size()+" акцентов.");return;
+   }
+   analyzePunch(track,pieces,next);
+  });
+ }
+ private void analyzeVideoPunch(List<MontageVideoPunch.Piece> pieces,MontagePunch.Settings settings){
+  if(!studioIdle()||!home.powerReady())return;
+  releasePreview();cancelAccents();clearLaneWave();
+  var token=new java.util.concurrent.atomic.AtomicBoolean();partScan=token;
+  String project=importProjectId();int generation=home.generation;
+  var dialog=new AlertDialog.Builder(home).setTitle("Автоудар · звук видео").setMessage("Ищу реальные ударные акценты…")
+   .setNegativeButton("Остановить",(d,w)->cancelPartScan()).create();
+  partProgress=dialog;dialog.setOnCancelListener(d->cancelPartScan());dialog.show();refresh();
+  new Thread(()->{
+   MontageVideoPunch.Analysis result=null;String error=null;
+   try{result=MontageVideoPunch.scan(home.getApplicationContext(),pieces,settings,token::get,
+    percent->home.runOnUiThread(()->{if(partScan==token)dialog.setMessage("Ищу акценты в видео · "+percent+"%");}));}
+   catch(Exception|LinkageError failure){error=failure.getMessage();}
+   var ready=result;var failure=error;
+   home.runOnUiThread(()->{
+    if(partScan!=token)return;
+    partScan=null;partProgress=null;dialog.dismiss();
+    if(token.get()||home.isDestroyed()||home.isFinishing()||generation!=home.generation||!java.util.Objects.equals(project,importProjectId())||!pieces.equals(videoPunchPieces())){refresh();return;}
+    if(ready==null){refresh();message(failure==null?"Анализ звука видео не завершён.":failure);return;}
+    checkpoint();videoPunch=ready;punch=null;refresh();persist();
+    message(punchPlan().hits().isEmpty()?"Уверенные акценты не найдены: зум не добавлен.":"Автоудар · "+punchPlan().hits().size()+" акцентов. Нажми ▶ для предпросмотра.");
+   });
+  },"andrik-video-punch").start();
+ }
+ private void analyzePunch(int track,List<MontagePunch.Piece> pieces,MontagePunch.Settings settings){
+  if(!studioIdle()||!home.powerReady())return;
+  Uri source=trackSource(track);long length=trackSourceLength(track);
+  var ranges=MontagePunch.coverage(pieces);
+  releasePreview();cancelAccents();clearLaneWave();
+  var token=new java.util.concurrent.atomic.AtomicBoolean();partScan=token;
+  String project=importProjectId();int generation=home.generation;
+  var dialog=new AlertDialog.Builder(home).setTitle("Автоудар · анализ музыки").setMessage("Ищу реальные ударные акценты…")
+   .setNegativeButton("Остановить",(d,w)->cancelPartScan()).create();
+  partProgress=dialog;dialog.setOnCancelListener(d->cancelPartScan());dialog.show();refresh();
+  new Thread(()->{
+   MontagePunch.Analysis result=null;String error=null;
+   try{result=MontagePunchScan.scan(home.getApplicationContext(),source,track,length,ranges,settings,token::get,
+    percent->home.runOnUiThread(()->{if(partScan==token)dialog.setMessage("Ищу акценты · "+percent+"%");}));}
+   catch(Exception|LinkageError failure){error=failure.getMessage();}
+   var ready=result;var failure=error;
+   home.runOnUiThread(()->{
+    if(partScan!=token)return;
+    partScan=null;partProgress=null;dialog.dismiss();
+    if(token.get()||home.isDestroyed()||home.isFinishing()||generation!=home.generation||!java.util.Objects.equals(project,importProjectId())||!validTrack(track)||!source.equals(trackSource(track))){refresh();return;}
+    if(ready==null){refresh();message(failure==null?"Анализ музыки не завершён.":failure);return;}
+    checkpoint();punch=ready;videoPunch=null;refresh();persist();message(punchPlan().hits().isEmpty()?"Уверенные акценты не найдены: зум не добавлен.":"Автоудар · "+punchPlan().hits().size()+" акцентов. Нажми ▶ для предпросмотра.");
+   });
+  },"andrik-montage-punch").start();
  }
  private void findTimelineHits(int track){
   if(!studioIdle()||partScan!=null||!validTrack(track)||!home.powerReady())return;
@@ -853,7 +993,8 @@ final class MontageProject extends LinearLayout {
   });
  }
  boolean extraAudioFull(){return extraTracks.size()>=ExtraAudioTracks.CAP;}
- void addExtraAudio(Uri source){
+ void addExtraAudio(Uri source){addExtraAudio(source,false);}
+ void addExtraAudio(Uri source,boolean reopenPunch){
   if(!studioIdle()||extraAudioFull())return;
   int ticket=++audioReadTicket;String project=importProjectId();
   message("Проверяю аудиофайл…");
@@ -875,37 +1016,66 @@ final class MontageProject extends LinearLayout {
     }catch(SecurityException inaccessible){message("Файл нельзя открывать повторно. Сохрани аудио на телефон и выбери через «Файлы».");return;}
     checkpoint();releasePreview();clearLaneWave();
     var next=new ArrayList<>(extraTracks);next.add(imported);extraTracks=List.copyOf(next);
-    audioTrack=extraTracks.size();audioPiece=0;refresh();persist();message("");showAudioLane();
+    audioTrack=extraTracks.size();audioPiece=0;refresh();persist();message("");showAudioLane();if(reopenPunch)showPunch(audioTrack);
    });
   },"andrik-audio-library").start();
  }
  private void detachClipAudio(){
   if(!studioIdle()||!validSelection())return;
   Segment clip=clips.get(selected);
-  if(!clip.audio||!available(clip.uri)||clip.rate!=100){message("Выбери доступный клип со звуком и скоростью 1×.");return;}
-  if(music!=null){message("Основная дорожка уже занята. Убери её или добавь отдельный аудиофайл.");return;}
-  int index=selected,ticket=++audioReadTicket;String project=importProjectId();Uri source=clip.uri;
+  if(!available(clip.uri)||clip.rate!=100){message("Выбери доступный клип со звуком и скоростью 1×.");return;}
+  if(music!=null&&extraAudioFull()){message("Все звуковые дорожки заняты. Освободи одну дорожку.");return;}
+  final long from,to,at;
+  int index=selected;
+  try{
+   var schedule=crossfadeClock();
+   if(schedule.starts().size()!=clips.size())throw new IllegalArgumentException();
+   from=clip.begin();to=clip.end();at=schedule.starts().get(index);
+  }catch(IllegalArgumentException bad){message("Проверь границы клипа.");return;}
+  if(!home.powerReady())return;
+  releasePreview();cancelAccents();clearLaneWave();
+  var token=new java.util.concurrent.atomic.AtomicBoolean();partScan=token;
+  String project=importProjectId();int generation=home.generation;
+  var dialog=new AlertDialog.Builder(home).setTitle("Извлечь звук из видео").setMessage("Создаю отдельную аудиодорожку WAV…")
+   .setNegativeButton("Остановить",(d,w)->cancelPartScan()).create();
+  partProgress=dialog;dialog.setOnCancelListener(d->cancelPartScan());dialog.show();refresh();
   new Thread(()->{
-   AudioMetadata checked=null;
-   try{checked=AudioMetadata.read(home.getApplicationContext(),source);}catch(Exception ignored){}
-   AudioMetadata meta=checked;
+   ClipAudioExtract.Result result=null;String error=null;
+   try{result=ClipAudioExtract.extract(home.getApplicationContext(),clip.uri,from,to,token::get,
+    percent->home.runOnUiThread(()->{if(partScan==token)dialog.setMessage("Извлекаю звук · "+percent+"%");}));}
+   catch(Exception|LinkageError failure){error=failure.getMessage();}
+   var ready=result;var failure=error;
    home.runOnUiThread(()->{
-    if(ticket!=audioReadTicket||!studioIdle()||!java.util.Objects.equals(project,importProjectId())||music!=null||
-      index>=clips.size()||clips.get(index)!=clip||clip.rate!=100)return;
-    if(meta==null||meta.audioTracks()!=1||!meta.sample()){message("В клипе не найдена одна читаемая аудиодорожка.");return;}
+    if(partScan!=token){if(ready!=null)ready.file().delete();return;}
+    partScan=null;partProgress=null;dialog.dismiss();
+    if(token.get()||home.isDestroyed()||home.isFinishing()||generation!=home.generation||!java.util.Objects.equals(project,importProjectId())
+       ||index>=clips.size()||clips.get(index)!=clip||clip.rate!=100){
+     if(ready!=null)ready.file().delete();refresh();return;
+    }
+    if(ready==null){refresh();message(failure==null?"Не удалось извлечь звук из видео.":failure);return;}
     try{
-     var schedule=crossfadeClock();
-     if(schedule.starts().size()!=clips.size())throw new IllegalArgumentException();
-     long at=schedule.starts().get(index);
-     long end=Math.min(clip.end(),meta.lengthUs()/1000);
-     var cut=new AudioCutTrack.Span(clip.begin(),end);
-     AudioCutTrack.validate(List.of(cut),meta.lengthUs()/1000);
-     checkpoint();releasePreview();resetAccents();clearLaneWave();
-     music=source;musicSourceMs=meta.lengthUs()/1000;musicDelay=at;musicCuts=List.of(cut);mixOriginal=true;clip.mute=true;
-     audioTrack=0;audioPiece=0;updateMusic();rebuildEdit();refresh();persist();message("");showAudioLane();
-    }catch(IllegalArgumentException bad){message("Звук в выбранном фрагменте слишком короткий или недоступен.");}
+     if(clip.begin()!=from||clip.end()!=to||crossfadeClock().starts().get(index)!=at)throw new IllegalArgumentException();
+     attachExtractedAudio(clip,at,ready);
+    }catch(IllegalArgumentException bad){ready.file().delete();refresh();message("Проект изменился. Повтори извлечение звука.");}
    });
   },"andrik-detach-audio").start();
+ }
+ // Only commit after a complete, validated local WAV exists. No duplicate original audio.
+ private void attachExtractedAudio(Segment clip,long at,ClipAudioExtract.Result extracted){
+  if(music!=null&&extraAudioFull())throw new IllegalArgumentException();
+  var cuts=AudioCutTrack.single(extracted.lengthMs());
+  int gain=clip.gain==0?100:clip.gain;
+  var extra=music==null?null:new ExtraAudioTracks.Track(extracted.uri(),extracted.lengthMs(),at,gain,cuts);
+  checkpoint();releasePreview();clearLaneWave();
+  if(extra==null){
+   resetAccents();music=extracted.uri();musicSourceMs=extracted.lengthMs();musicDelay=at;musicCuts=cuts;
+   musicGain=gain;mixOriginal=true;audioTrack=0;
+  }else{
+   var next=new ArrayList<>(extraTracks);next.add(extra);extraTracks=List.copyOf(next);audioTrack=extraTracks.size();
+  }
+  audioPiece=0;clip.mute=true;
+  updateMusic();rebuildEdit();refresh();persist();
+  message("Звук извлечён на "+laneName(audioTrack)+". Исходный клип не изменён.");showAudioLane();
  }
  private void clearLaneWave(){
   if(laneWaveCancel!=null){laneWaveCancel.set(true);laneWaveCancel=null;}
@@ -1192,7 +1362,9 @@ final class MontageProject extends LinearLayout {
  void addDownloaded(VpsMediaDownload.Result file,int generation){
   addFiles(List.of(file.uri()),false,generation,file.name(),false);
  }
- private void addFiles(List<Uri> uris,boolean soundtrack,int generation,String vpsName,boolean gallery){
+ void addPunchAudio(Uri source,int generation){addFiles(List.of(source),true,generation,null,false,true);}
+ private void addFiles(List<Uri> uris,boolean soundtrack,int generation,String vpsName,boolean gallery){addFiles(uris,soundtrack,generation,vpsName,gallery,false);}
+ private void addFiles(List<Uri> uris,boolean soundtrack,int generation,String vpsName,boolean gallery,boolean reopenPunch){
   if(importing||uris.isEmpty()||uris.size()>(soundtrack?1:slots()))return;
   refreshGrants();int ticket=++fileRequest;importing=true;refresh();
   message(soundtrack?"Проверяю аудиодорожку…":"Читаю параметры видео…");
@@ -1221,7 +1393,7 @@ final class MontageProject extends LinearLayout {
     if(soundtrack){
      if(audioMs==0){message("Не удалось прочитать файл с одной аудиодорожкой.");return;}
      checkpoint();if(!uris.get(0).equals(music)){resetAccents();clearLaneWave();musicDelay=0;musicCuts=List.of();visualizer=visualizer.noSpectrum();}
-     music=uris.get(0);musicSourceMs=audioMs;retain(music);updateMusic();rebuildEdit();refresh();persist();message("");return;
+     music=uris.get(0);musicSourceMs=audioMs;retain(music);updateMusic();rebuildEdit();refresh();persist();message("");if(reopenPunch)showPunch(0);return;
     }
     int beforeGrants=results.size();
     if(gallery)results.removeIf(seg->!retainDurableVideo(seg.uri));
@@ -1248,6 +1420,7 @@ final class MontageProject extends LinearLayout {
   if(clock.active())time.append(" · с наплывами");
   if(missing>0)time.append(" · недоступно: "+missing);
   if(missingMusic)time.append(" · музыка недоступна");
+  if(punchNeedsScan())time.append(" · автоудар: пересчитать");
   refreshExportTuning(valid?total:0);
   int custom=0;for(int n=1;n<clips.size();n++)if(clips.get(n).incoming!=null)custom++;
   transition.setText("Переходы · "+transitionName(defaultTransition)+(custom==0?"":" · свои: "+custom));
@@ -1643,7 +1816,7 @@ final class MontageProject extends LinearLayout {
   try{
    var box=MontagePolicy.plan(1000,s.width,s.height,"0","1",aspect.getSelectedItemPosition(),s.turn,false,outputLimit(),false);
    if(!FastTrimPolicy.plain(aspect.getSelectedItemPosition()==MontagePolicy.FIT_SOURCE,box.width()==s.width&&box.height()==s.height,
-      s.rate,s.turn,s.color,s.mute,s.gain,originalGain,music!=null||!extraTracks.isEmpty()||!titles.isEmpty()||!s.reframes.isEmpty()||s.videoFx!=0||s.mask.active()||s.edgeMotion.active()||brand.enabled()||studioAudio.effect()!=null||visualizer.rendering(),bitrateLevel!=0||fpsChoice!=0))
+      s.rate,s.turn,s.color,s.mute,s.gain,originalGain,music!=null||!extraTracks.isEmpty()||punchNeedsScan()||!punchPlan().hits().isEmpty()||!titles.isEmpty()||!s.reframes.isEmpty()||s.videoFx!=0||s.mask.active()||s.edgeMotion.active()||brand.enabled()||studioAudio.effect()!=null||visualizer.rendering(),bitrateLevel!=0||fpsChoice!=0))
     return null;
    long start=s.begin(),end=s.end();
    return start==0&&end==s.duration?null:new FastProbe(s.uri,start,end,outputLimit());
@@ -1737,8 +1910,9 @@ final class MontageProject extends LinearLayout {
   catch(IllegalArgumentException ex){message("Проверь границы фрагментов.");return;}
   releasePreview();
   cancelAccents();
+  if(punchNeedsScan()){message("Автоудар: дорожка изменилась. Открой «Автоудар», пересчитай или выключи эффект.");return;}
   boolean started=home.film.exportTimeline(List.copyOf(req),music,aspect.getSelectedItemPosition(),
-   outputLimit(),framing.getSelectedItemPosition()==1,false,musicGain,musicDelay,mixOriginal,originalGain,titles,bitrateLevel,fpsChoice,fast,studioAudio,brand,cutVisualizer(),musicCuts,extraTracks,defaultTransition);
+   outputLimit(),framing.getSelectedItemPosition()==1,false,musicGain,musicDelay,mixOriginal,originalGain,titles,bitrateLevel,fpsChoice,fast,studioAudio,brand,cutVisualizer(),musicCuts,extraTracks,defaultTransition,punchPlan());
   if(started){message("");persist();}
   else message("Экспорт не начался. Причина показана в строке состояния.");
  }
@@ -1800,12 +1974,13 @@ final class MontageProject extends LinearLayout {
    new MontageUi.Dock.Action("Анимации",MontageUi.Icon.MOTION,ready,()->showClipMotion(s)),
    new MontageUi.Dock.Action("Эффекты",MontageUi.Icon.EFFECT,ready,()->showVideoEffects(s)),
    new MontageUi.Dock.Action("Субтитры",MontageUi.Icon.CAPTIONS,ready,this::autoSubtitles),
+   new MontageUi.Dock.Action("Автоудар",MontageUi.Icon.PUNCH,ready,this::showPunch),
    new MontageUi.Dock.Action("Цвет",MontageUi.Icon.COLOR,ready,()->gradeClip(s)),
    new MontageUi.Dock.Action("Повернуть",MontageUi.Icon.ROTATE,ready,()->clipRotation(s)),
    new MontageUi.Dock.Action("Реверс",MontageUi.Icon.REVERSE,ready&&!s.sceneLocked,this::reverseSelected),
    new MontageUi.Dock.Action("Кадр и зум",MontageUi.Icon.CROP,ready,()->showReframe(s)),
    new MontageUi.Dock.Action("Маска",MontageUi.Icon.MASK,ready,()->showMask(s)),
-   new MontageUi.Dock.Action("Отвязать",MontageUi.Icon.UNLINK,ready&&s.audio,this::detachClipAudio),
+   new MontageUi.Dock.Action("Отвязать",MontageUi.Icon.UNLINK,ready,this::detachClipAudio),
    new MontageUi.Dock.Action("Удалить",MontageUi.Icon.DELETE,ready,this::removeSelected));
  }
  private void clipRotation(Segment s){
@@ -1937,8 +2112,9 @@ final class MontageProject extends LinearLayout {
    if(studioAudio.effect()!=null&&!available(studioAudio.effect().uri())){message("Выбери звуковой эффект заново.");return null;}
    if(extraTracks.stream().anyMatch(t->!available(t.source()))){message("Одна из аудиодорожек недоступна.");return null;}
   }catch(IllegalArgumentException problem){message("Проверь границы клипов.");return null;}
+  if(punchNeedsScan()){message("Автоудар: дорожка изменилась. Пересчитай или выключи эффект.");return null;}
   return new ProjectPreview(home,sequence,music,aspect.getSelectedItemPosition(),
-   framing.getSelectedItemPosition()==1,false,musicGain,musicDelay,mixOriginal,originalGain,audioCursorActive?audioMarks:accents,titles,studioAudio,brand,cutVisualizer(),musicCuts,extraTracks,defaultTransition);
+   framing.getSelectedItemPosition()==1,false,musicGain,musicDelay,mixOriginal,originalGain,audioCursorActive?audioMarks:accents,titles,studioAudio,brand,cutVisualizer(),musicCuts,extraTracks,defaultTransition,punchPlan());
  }
  private void preview(Segment seg){
   releasePreview();playable=seg;
@@ -3165,6 +3341,8 @@ final class MontageProject extends LinearLayout {
    if(points!=null&&!points.isEmpty())hitState.putString(source,AccentPolicy.encode(points));
   }
   if(!hitState.isEmpty())state.putBundle("timelineHits138",hitState);
+  if(punch!=null)state.putBundle("montagePunch153",MontagePunch.save(punch));
+  if(videoPunch!=null)state.putBundle("videoPunch154",MontageVideoPunch.save(videoPunch));
   state.putBundle("studioBrand",brand.save());
   if(visualizer.rendering())state.putBundle("studioVisualizer",visualizer.save());
   if(studioAudio.fadeInMs()!=0||studioAudio.fadeOutMs()!=0||studioAudio.effect()!=null){
@@ -3209,6 +3387,7 @@ final class MontageProject extends LinearLayout {
    if(key==null||!key.startsWith("content://")||key.length()>2048)continue;
    var hits=AccentPolicy.decode(hitState.getString(key));if(!hits.isEmpty())rhythmBank.put(key,hits);
   }
+  punch=MontagePunch.restore(state.getBundle("montagePunch153"));videoPunch=MontageVideoPunch.restore(state.getBundle("videoPunch154"));if(videoPunch!=null)punch=null;punchCache=MontagePunch.Plan.NONE;
   brand=BrandKit.Settings.restore(state.getBundle("studioBrand"));
   visualizer=StudioVisualizer.Settings.restore(state.getBundle("studioVisualizer"));
   studioAudio=StudioAudio.Settings.DEFAULT;Bundle sound=state.getBundle("studioAudio");

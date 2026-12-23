@@ -36,6 +36,7 @@ dependencies {
  if (withLocalModel) implementation 'com.google.ai.edge.litertlm:litertlm-android:0.18.1'
  implementation 'androidx.media3:media3-transformer:1.6.1'
  implementation 'androidx.media3:media3-effect:1.6.1'
+ implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.23.2' // Local SCNet CPU stem separation.
  implementation 'com.google.ai.edge.litert:litert:1.4.2' // Standalone CPU interpreter for bundled YAMNet.
  implementation 'com.rmtheis:tess-two:9.1.0'
  implementation "com.alphacephei:vosk-android:0.3.75" // Local subtitle recognition; RU/EN models installed on demand.

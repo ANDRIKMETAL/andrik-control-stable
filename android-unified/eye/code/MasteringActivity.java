@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -56,7 +57,9 @@ public final class MasteringActivity extends Activity {
  private final LinearLayout[] pages=new LinearLayout[5];
  private final Button[] tabs=new Button[4];
  private int pageIndex=-1;
- private ScrollView scroll;
+ private ScrollView scroll,railScroll;
+ private LinearLayout root,header,taskBar,rail,nav,navSecond;
+ private boolean landscape;
  private Button exportNav;
  private TextView loudnessCard, peakCard, rangeCard, trackTitle;
  private LinearLayout content;
@@ -73,6 +76,7 @@ public final class MasteringActivity extends Activity {
  private MasterCompare compare;
  private ShortTermChart shortTerm;
  private MasterEqGraph eqGraph;
+ private StudioEqPanel console;
  private boolean graphEditing;
  private MasterBackend.Source source;
  private MasterBackend.Scan analysis,reference;
@@ -92,8 +96,8 @@ public final class MasteringActivity extends Activity {
   scroll.setBackgroundColor(Home.PAGE);scroll.setFillViewport(true);
   content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
   int pad=Home.px(this,16);content.setPadding(pad,pad,pad,pad);scroll.addView(content);
-  LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(Home.PAGE);
-  LinearLayout header=new LinearLayout(this);header.setOrientation(LinearLayout.VERTICAL);
+  root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(Home.PAGE);
+  header=new LinearLayout(this);header.setOrientation(LinearLayout.VERTICAL);
   header.setPadding(pad,Home.px(this,4),pad,Home.px(this,3));
   LinearLayout heading=new LinearLayout(this);heading.setGravity(android.view.Gravity.CENTER_VERTICAL);
   Button back=Home.button(this,"Назад",Home.CARD,this::back);
@@ -104,7 +108,7 @@ public final class MasteringActivity extends Activity {
   header.addView(heading,new LinearLayout.LayoutParams(-1,-2));
   trackTitle=text(header,"ANDRIK STUDIO",14,Home.SUBTLE);trackTitle.setMaxLines(2);
   trackTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-  LinearLayout nav=new LinearLayout(this);
+  nav=new LinearLayout(this);navSecond=new LinearLayout(this);
   for(int i=0;i<tabs.length;i++){
    final int page=i;
    Button b=new Button(this);b.setAllCaps(false);b.setText(TABS[i]);b.setTextSize(14);
@@ -116,9 +120,13 @@ public final class MasteringActivity extends Activity {
    nav.addView(b,lp);
   }
   header.addView(nav,new LinearLayout.LayoutParams(-1,-2));
+  header.addView(navSecond,new LinearLayout.LayoutParams(-1,-2));navSecond.setVisibility(View.GONE);
+  railScroll=new ScrollView(this);railScroll.setFillViewport(true);railScroll.setBackgroundColor(Home.CARD);
+  railScroll.setContentDescription("Панель мастеринга слева");
+  rail=new LinearLayout(this);rail.setOrientation(LinearLayout.VERTICAL);railScroll.addView(rail);
   root.addView(header,new LinearLayout.LayoutParams(-1,-2));
   root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-  LinearLayout taskBar=new LinearLayout(this);taskBar.setOrientation(LinearLayout.VERTICAL);
+  taskBar=new LinearLayout(this);taskBar.setOrientation(LinearLayout.VERTICAL);
   taskBar.setBackgroundColor(Home.CARD);taskBar.setPadding(pad,0,pad,0);root.addView(taskBar,new LinearLayout.LayoutParams(-1,-2));
   setContentView(root);
   root.setOnApplyWindowInsetsListener((v,insets)->{
@@ -146,6 +154,7 @@ public final class MasteringActivity extends Activity {
   load.addView(compare,new LinearLayout.LayoutParams(-1,-2));compare.setVisibility(View.GONE);
   resultText=text(load,"",15,Home.SUBTLE);resultText.setVisibility(View.GONE);
   button(load,"Выбрать трек",Home.MAIN_ACTION,()->pick(PICK_AUDIO),true);
+  button(load,"Микшер партий · разделить песню",Home.CARD,this::openStemMixer,true);
   button(load,"Настроить автомастеринг",Home.CARD,()->showPage(1),true);
   button(load,"Выбрать папку с треками",Home.CARD,()->pick(PICK_ALBUM),true);
   sourceLabel=text(load,"Трек не выбран.",15,Home.SUBTLE);
@@ -181,10 +190,19 @@ public final class MasteringActivity extends Activity {
 
   LinearLayout manual=pages[2];
   button(manual,"Прослушать текущую обработку",Home.MAIN_ACTION,()->render(false),true);
-  LinearLayout tone=new LinearLayout(this);tone.setOrientation(LinearLayout.VERTICAL);
+  console=new StudioEqPanel(this,new StudioEqPanel.Adjust(){
+   public void changed(long value){updateEqGraph();}
+   public void tone(boolean low,double db){
+    Group group=low?bass:high;
+    graphEditing=true;try{group.put(db!=0,db);}finally{graphEditing=false;}
+    updateEqGraph();
+   }
+  });
+  manual.addView(console,new LinearLayout.LayoutParams(-1,-2));controls.add(console);
+  button(manual,"Микшер партий",Home.CARD,this::openStemMixer,true);
+  LinearLayout tone=section(manual,"Параметрический EQ · точно",false);
   tone.setPadding(Home.px(this,10),Home.px(this,3),Home.px(this,10),Home.px(this,6));
   tone.setBackground(Home.bg(this,Home.CARD));
-  manual.addView(tone,new LinearLayout.LayoutParams(-1,-2));
   CheckBox eqOn=check(tone,"Параметрический эквалайзер",false);
   eqOn.setTypeface(Typeface.DEFAULT_BOLD);
   eqGraph=new MasterEqGraph(this,(hz,gain)->{
@@ -257,7 +275,41 @@ public final class MasteringActivity extends Activity {
   preset.setOnItemSelectedListener(selected(i->{
    if(i!=loadedSlot){prefs.edit().putInt("slot",i).apply();loadPreset(i);}
   }));
-  showPage(0);
+  showPage(0);arrange(getResources().getConfiguration());
+ }
+ @Override public void onConfigurationChanged(Configuration cfg){
+  super.onConfigurationChanged(cfg);arrange(cfg);
+ }
+ private void arrange(Configuration cfg){
+  // The actual scroll / player and all numeric editors always remain attached;
+  // detaching MasterCompare would release its playback state.
+  boolean wide=cfg.orientation==Configuration.ORIENTATION_LANDSCAPE && cfg.screenWidthDp>=560;
+  if(root==null || landscape==wide)return;
+  landscape=wide;
+  if(wide){
+   root.removeView(header);root.removeView(taskBar);
+   root.setOrientation(LinearLayout.HORIZONTAL);
+   scroll.setLayoutParams(new LinearLayout.LayoutParams(0,-1,1));
+   rail.addView(header,new LinearLayout.LayoutParams(-1,-2));
+   rail.addView(taskBar,new LinearLayout.LayoutParams(-1,-2));
+   root.addView(railScroll,0,new LinearLayout.LayoutParams(Home.px(this,Math.min(290,Math.max(216,cfg.screenWidthDp*30/100))),-1));
+  }else{
+   rail.removeView(header);rail.removeView(taskBar);root.removeView(railScroll);
+   root.setOrientation(LinearLayout.VERTICAL);
+   scroll.setLayoutParams(new LinearLayout.LayoutParams(-1,0,1));
+   root.addView(header,0,new LinearLayout.LayoutParams(-1,-2));
+   root.addView(taskBar,new LinearLayout.LayoutParams(-1,-2));
+  }
+  for(int i=2;i<tabs.length;i++){
+   Button b=tabs[i];((LinearLayout)b.getParent()).removeView(b);
+   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);
+   lp.rightMargin=Home.px(this,i==tabs.length-1?0:4);(wide?navSecond:nav).addView(b,lp);
+  }
+  navSecond.setVisibility(wide?View.VISIBLE:View.GONE);
+  int pad=Home.px(this,wide?10:16);
+  header.setPadding(pad,Home.px(this,4),pad,Home.px(this,3));
+  taskBar.setPadding(pad,0,pad,0);
+  content.setPadding(pad,pad,pad,pad);root.requestLayout();
  }
  private TextView readout(LinearLayout row,String unit){
   TextView t=new TextView(this);t.setText("—\n"+unit);t.setTextColor(Home.ACCENT);
@@ -401,13 +453,21 @@ public final class MasteringActivity extends Activity {
    return Double.isFinite(value)?value:fallback;
   }catch(NumberFormatException ignored){return fallback;}
  }
+ private void openStemMixer(){
+  Intent i=new Intent().setClassName(this,"com.andrikmetal.eyelocal.StemMixerActivity");
+  if(source!=null)i.setData(source.uri());startActivity(i);
+ }
  private void updateEqGraph(){
-  if(eqGraph==null)return;
+  if(eqGraph==null||eq==null||bass==null||high==null||presence==null||graphEditing)return;
   int nativeRate=analysis==null?48000:analysis.stats().rate();
-  eqGraph.update(nativeRate,graphValue(eq.fields[0],1000),graphValue(eq.fields[1],1),graphValue(eq.fields[2],0),
-   bass.enabled.isChecked()?graphValue(bass.fields[0],0):0,
-   high.enabled.isChecked()?graphValue(high.fields[0],0):0,
-   presence.enabled.isChecked()?graphValue(presence.fields[0],0):0,eq.enabled.isChecked());
+  double center=graphValue(eq.fields[0],1000),q=graphValue(eq.fields[1],1),gain=graphValue(eq.fields[2],0);
+  double lo=bass.enabled.isChecked()?graphValue(bass.fields[0],0):0;
+  double hi=high.enabled.isChecked()?graphValue(high.fields[0],0):0;
+  double pr=presence.enabled.isChecked()?graphValue(presence.fields[0],0):0;
+  long studio=console.state();
+  eqGraph.update(nativeRate,center,q,gain,lo,hi,pr,eq.enabled.isChecked(),studio);
+  console.update(nativeRate,analysis==null?null:analysis.stats().bandDb(),
+   new MasterDsp.EqShape(nativeRate,center,q,eq.enabled.isChecked()?gain:0,lo,hi,pr,studio),lo,hi);
  }
  private static String numberText(double value){
   if(value==(long)value)return Long.toString((long)value);
@@ -422,7 +482,7 @@ public final class MasteringActivity extends Activity {
    compression.get(0,neutral.compThresholdDb(),all),compression.get(1,1,all),
    dynamic.get(0,neutral.dynamicHz(),all),dynamic.get(1,neutral.dynamicThresholdDb(),all),dynamic.get(2,0,all),
    deEss.get(0,neutral.deEssHz(),all),deEss.get(1,neutral.deEssThresholdDb(),all),deEss.get(2,0,all),
-   width.get(0,1,all),ms.get(0,0,all),ms.get(1,0,all),saturation.get(0,0,all),presence.get(0,0,all));
+   width.get(0,1,all),ms.get(0,0,all),ms.get(1,0,all),saturation.get(0,0,all),presence.get(0,0,all),console.state());
  }
  private MasterBackend.Options options(boolean all){
   MasterDsp.Settings settings=readDsp(all);
@@ -437,7 +497,7 @@ public final class MasteringActivity extends Activity {
    selected,selectedRate,BITRATES[position(bitrate)]);
  }
  private void applyOptions(MasterBackend.Options o){
-  MasterDsp.Settings d=o.dsp();
+  MasterDsp.Settings d=o.dsp();console.state(d.studio());
   eq.put(d.eqDb()!=0,d.eqHz(),d.eqQ(),d.eqDb());
   bass.put(d.bassDb()!=0,d.bassDb());high.put(d.trebleDb()!=0,d.trebleDb());
   presence.put(d.presenceDb()!=0,d.presenceDb());
@@ -452,7 +512,7 @@ public final class MasteringActivity extends Activity {
   customTarget.row.setVisibility(index==TARGETS.length?View.VISIBLE:View.GONE);
   ceiling.put(o.ceiling());format.setSelection(o.format().ordinal());
   rate.setSelection(match(RATES,o.rate(),0));bitrate.setSelection(match(BITRATES,o.bitrate(),BITRATES.length-1));
-  bitrate.setEnabled(active==null && o.format()==MasterBackend.Format.MP3);
+  bitrate.setEnabled(active==null && o.format()==MasterBackend.Format.MP3);updateEqGraph();
  }
  private MasterBackend.Options readPreset(int slot){
   MasterBackend.Options fallback=MasterPresets.preset(slot);

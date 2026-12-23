@@ -1,0 +1,33 @@
+ANDRIK Mastering Studio — local SCNet separation
+Model: SCNet (Tong, Zhu, Chen, Kang, Jiang, Li, Wu, Meng),
+"Sparse Compression Network for Music Source Separation", ICASSP 2024,
+arXiv:2401.13276. Original code: https://github.com/starrytong/SCNet.
+Original author confirms MIT licensing of released weights and converted exports:
+https://github.com/starrytong/SCNet/issues/35 (owner comment 2026-07-17).
+The model was trained on MUSDB18-HQ; the source dataset has its own terms.
+The app does not distribute training recordings. No warranty of training-data rights.
+ONNX export / quantization: audiojs, @audio/neural-separate, https://github.com/audiojs/neural
+Pinned model: https://huggingface.co/audiojs/scnet/tree/e71bcdb42bce1d62b7fae25ba90fcbcf90f73f46
+SHA-256: 98228931494151762a1c4ab1ec7899a894b1f81fd4a509921a9d2f9bacc50845
+SCNet copyright (c) 2024 starrytong; audiojs copyright (c) 2026 Dmitry Iv. and contributors.
+ONNX Runtime copyright (c) Microsoft Corporation. All rights reserved.
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -65,7 +65,7 @@ final class MasterFormats {
   return (int)Math.max(-max,Math.min(max-1,Math.floor(scaled+.5)));
  }
 
- private static final class Pcm {
+ static final class Pcm {
   private static final int PHASES=1024, PHASE_BITS=10;
   private final boolean direct;
   private final DataInputStream in;

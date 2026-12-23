@@ -13,7 +13,43 @@ final class MontageHeader extends LinearLayout {
  final Button source,project,undo,redo,key;
  private final LinearLayout previewPanel,videoPanel;
  final PreviewFraming.Poster poster;
- private boolean hasProject,sourceOpened;
+ private boolean hasProject,sourceOpened,wide;
+ void workspaceWidth(boolean landscape){
+  if(wide==landscape)return;
+  wide=landscape;
+  FrameLayout.LayoutParams play=(FrameLayout.LayoutParams)project.getLayoutParams();
+  // Centre play in portrait. In a split workbench leave a full touch target for each tool.
+  play.gravity=wide?Gravity.START|Gravity.CENTER_VERTICAL:Gravity.CENTER;
+  project.setLayoutParams(play);requestLayout();
+ }
+ private void childHeight(View child,int height){
+  if(child.getLayoutParams().height!=height){child.getLayoutParams().height=height;child.forceLayout();
+   // Ancestors with an unchanged measure spec still need to remeasure this child.
+   for(var parent=child.getParent();parent instanceof View v&&v!=this;parent=v.getParent())v.forceLayout();
+  }
+ }
+ @Override protected void onMeasure(int ws,int hs){
+  // Use the *actual* pane width and remaining height. Density, system bars, large fonts and
+  // contextual tools all change them; dimensions sampled in the constructor are stale on rotation.
+  if(projectFrame!=null&&MeasureSpec.getMode(ws)!=MeasureSpec.UNSPECIFIED){
+   View target=projectFrame;
+   if(sourceOpened){for(int i=0;i<player.getChildCount();i++)if(player.getChildAt(i) instanceof VideoView){target=player.getChildAt(i);break;}}
+   int inner=Math.max(1,MeasureSpec.getSize(ws)-getPaddingLeft()-getPaddingRight());
+   int heightDp=getResources().getConfiguration().screenHeightDp;
+   int portraitMax=MontageUi.dp(getContext(),Math.max(86,Math.min(242,heightDp*31/100)));
+   int wanted=target==projectFrame?Math.min(Math.round(inner*9f/16f),wide?Integer.MAX_VALUE:portraitMax):
+    wide?Math.round(inner*9f/16f):MontageUi.dp(getContext(),Math.min(155,Math.max(76,heightDp/5)));
+   if(wide&&MeasureSpec.getMode(hs)!=MeasureSpec.UNSPECIFIED&&target.getVisibility()==VISIBLE){
+    // Measure chrome at the current font size, including a wrapped title or source-player handles.
+    childHeight(target,1);
+    super.onMeasure(ws,MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
+    int room=MeasureSpec.getSize(hs)-getMeasuredHeight()+1;
+    wanted=Math.min(wanted,room);
+   }
+   childHeight(target,Math.max(1,wanted));
+  }
+  super.onMeasure(ws,hs);
+ }
  MontageHeader(Home home,Runnable openSource,Runnable openProject,Runnable undoAction,Runnable redoAction,Runnable export){
   super(home);setOrientation(VERTICAL);setBackgroundColor(MontageUi.WORKSPACE);setPadding(MontageUi.dp(home,6),MontageUi.dp(home,4),MontageUi.dp(home,6),0);
   var conf=home.getResources().getConfiguration();

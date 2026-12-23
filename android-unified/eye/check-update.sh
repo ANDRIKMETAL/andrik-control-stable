@@ -6,7 +6,7 @@ bt="$ANDROID_HOME/build-tools/35.0.0"
 metadata() { "$bt/aapt" dump badging "$1" | sed -n "s/^package: name='\([^']*\)' versionCode='\([^']*\)'.*/\1 \2/p"; }
 fingerprints() {
   "$bt/apksigner" verify --print-certs "$1" |
-    sed -nE 's/^(V[0-9]+([.][0-9]+)? )?Signer( #[0-9]+)?:? certificate SHA-256 digest: ([[:xdigit:]]{64})[[:space:]]*$/\4/p' |
+    sed -nE 's/^[[:space:]]*(V[0-9]+([.][0-9]+)?[[:space:]]+)?Signer([[:space:]]+#[0-9]+)?([[:space:]]+\([^)]*\))?:?[[:space:]]+certificate SHA-256 digest:[[:space:]]+([[:xdigit:]]{64})[[:space:]]*$/\5/p' |
     tr 'A-F' 'a-f' | LC_ALL=C sort -u
 }
 read -r oldpkg oldver <<< "$(metadata "$1")"

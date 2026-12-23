@@ -34,9 +34,32 @@ final class ClipAudioQuality {
  record TimelineSignal(MusicWavePolicy.Envelope waveform,SpectrumPolicy.Spectrum spectrum){}
  /** One PCM pass for both timeline displays, no microphone or duplicate decode. */
  static TimelineSignal timelineSignal(Context context,Uri uri,long endMs,BooleanSupplier canceled)throws Exception{
+  java.io.File detached=StudioPhotoProvider.detachedAudio(context,uri);
+  if(detached!=null)return detachedTimelineSignal(detached,endMs,canceled);
   var capture=new SpectrumPolicy.Capture();
   var result=scan(context,uri,endMs,canceled,true,capture);
   return new TimelineSignal(result.waveform(),capture.finish(result.analyzedMs()));
+ }
+ // Our generated PCM needs no second MediaCodec pass to show the waveform.
+ static TimelineSignal detachedTimelineSignal(java.io.File file,long endMs,BooleanSupplier canceled)throws Exception{
+  var format=AudioMetadata.detachedWav(file);
+  long frames=Math.min((file.length()-44)/(format.channels()*2L),Math.max(0,Math.min(endMs,MontagePolicy.MAX_MS))*format.rate()/1000);
+  var wave=new MusicWavePolicy.Capture();var spectrum=new SpectrumPolicy.Capture();
+  byte[] bytes=new byte[4096*format.channels()*2];
+  try(var in=new java.io.RandomAccessFile(file,"r")){
+   in.seek(44);
+   for(long n=0;n<frames;){
+    check(canceled);int count=(int)Math.min(4096,frames-n);in.readFully(bytes,0,count*format.channels()*2);
+    var b=java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+    for(int k=0;k<count;k++){
+     double l=b.getShort()/32768d,r=format.channels()==2?b.getShort()/32768d:l;
+     long us=(n+k)*1_000_000L/format.rate();wave.accept(us,Math.max(Math.abs(l),Math.abs(r)));spectrum.sample(us,format.rate(),(l+r)/2);
+    }
+    n+=count;
+   }
+  }
+  long end=frames*1000/format.rate();
+  return new TimelineSignal(wave.finish(0,end),spectrum.finish(end));
  }
  private static Result scan(Context context,Uri uri,long endMs,BooleanSupplier canceled,boolean forAccents,SpectrumPolicy.Capture spectrum)throws Exception{
   long limit=Math.min(Math.max(0L,endMs),MAX_US/1000)*1000;

@@ -17,11 +17,15 @@ final class ReframeEffect implements MatrixTransformation {
   return withTitles(clips,titles,null);
  }
  static Effects withTitles(List<Film.Clip> clips,List<TitleTrackPolicy.Cue> titles,CrossfadeTimeline.Plan schedule){
+  return withTitles(clips,titles,schedule,MontagePunch.Plan.NONE);
+ }
+ static Effects withTitles(List<Film.Clip> clips,List<TitleTrackPolicy.Cue> titles,CrossfadeTimeline.Plan schedule,MontagePunch.Plan punch){
   Effects overlays=TimedTitleOverlay.effects(titles);
-  if(clips.stream().noneMatch(c->!c.reframes().isEmpty()))return overlays;
+  boolean manual=clips.stream().anyMatch(c->!c.reframes().isEmpty());
+  if(!manual&&punch.hits().isEmpty())return overlays;
   var spans=clips.stream().map(c->new ReframePolicy.Span(c.startMs(),c.endMs(),c.rate(),c.reframes())).toList();
   ArrayList<Effect> video=new ArrayList<>();
-  video.add(new ReframeEffect(us->{
+  if(manual)video.add(new ReframeEffect(us->{
    if(schedule==null||!schedule.active())return ReframePolicy.frame(spans,us);
    if(schedule.inOverlap(us/1000))return ReframePolicy.IDENTITY;
    for(int i=spans.size()-1;i>=0;i--){
@@ -30,6 +34,7 @@ final class ReframeEffect implements MatrixTransformation {
    }
    return ReframePolicy.IDENTITY;
   }));
+  if(!punch.hits().isEmpty())video.add(new MontagePunchEffect(punch));
   video.addAll(overlays.videoEffects);
   return new Effects(overlays.audioProcessors,video);
  }
