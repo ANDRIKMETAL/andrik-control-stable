@@ -167,7 +167,12 @@ final class Film {
   return new Review(s.toString(),frames,dim);
  }
  /** Immutable recipe tied to the input document, never to the rendered MP4. */
- record ShortRecipe(Uri source,long start,long end,int framing,boolean fit,int color,boolean blur,boolean punch){}
+ record ShortRecipe(Uri source,long start,long end,int framing,boolean fit,int color,boolean blur,boolean punch,int panSpeed){
+  ShortRecipe{panSpeed=ShortsFraming.panSpeed(panSpeed);}
+  ShortRecipe(Uri source,long start,long end,int framing,boolean fit,int color,boolean blur,boolean punch){
+   this(source,start,end,framing,fit,color,blur,punch,ShortsFraming.PAN_SPEED_DEFAULT);
+  }
+ }
  private ShortRecipe lastShortRecipe;
  private Uri lastShortOutput;
  boolean canRepeatShort(Uri output){
@@ -232,12 +237,34 @@ final class Film {
    formNote(l,"Проверка показывает исходник. Кадрирование, цвет и размытие применятся при экспорте.");
   }
   Spinner alignment=shorts?choice(l,"Кадрирование",new String[]{"Авто · по композиции","По центру","Левая часть","Правая часть","Панорама ↔"}):null;
+  final SeekBar panSpeed=shorts?new SeekBar(ui):null;
   if(shorts){l.addView(fit);TextView help=new TextView(ui);l.addView(help);
+   LinearLayout panControls=new LinearLayout(ui);panControls.setOrientation(LinearLayout.VERTICAL);
+   panControls.setVisibility(android.view.View.GONE);
+   l.addView(panControls);
+   TextView speedLabel=formNote(panControls,"");
+   speedLabel.setTextColor(Home.ACCENT);
+   panSpeed.setMax(ShortsFraming.PAN_SPEED_MAX-ShortsFraming.PAN_SPEED_MIN);
+   panSpeed.setProgress((previous==null?ShortsFraming.PAN_SPEED_DEFAULT:previous.panSpeed())-ShortsFraming.PAN_SPEED_MIN);
+   panSpeed.setContentDescription("Скорость панорамы");
+   panControls.addView(panSpeed,new LinearLayout.LayoutParams(-1,-2));
+   formNote(panControls,"Медленно 0,25×   ·   обычно 1×   ·   быстро 3×");
+   Runnable labelSpeed=()->{
+    String value=String.format(Locale.ROOT,"%.2f",ShortsFraming.panMultiplier(panSpeed.getProgress()+ShortsFraming.PAN_SPEED_MIN)).replaceAll("0+$","").replaceAll("[.]$","").replace('.',',');
+    speedLabel.setText("Скорость панорамы · "+value+"×");
+   };
+   panSpeed.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+    @Override public void onProgressChanged(SeekBar bar,int progress,boolean user){labelSpeed.run();}
+    @Override public void onStartTrackingTouch(SeekBar bar){}
+    @Override public void onStopTrackingTouch(SeekBar bar){}
+   });
+   labelSpeed.run();
    final String autoHelp="Авто выбирает крупный, квадратный или общий план по композиции сцены, даже если лиц не видно. Для постоянного широкого плана включи «Весь кадр с полями».";
    help.setText(autoHelp);
    alignment.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
     @Override public void onItemSelected(AdapterView<?> parent,android.view.View v,int pos,long id){
      fit.setVisibility(pos==4?android.view.View.GONE:android.view.View.VISIBLE);
+     panControls.setVisibility(pos==4&&ShortsFraming.canPan(m.w,m.h)?android.view.View.VISIBLE:android.view.View.GONE);
      help.setText(pos==4
       ?(ShortsFraming.canPan(m.w,m.h)?"Окно 9:16 плавно скользит от левого края к правому и назад. Движение повторяется, если фрагмент длинный.":"У исходника нет запаса по ширине: сохранится весь кадр без движения.")
       :pos==0?autoHelp:"Фиксированная область кадра без движения.");
@@ -304,7 +331,7 @@ final class Film {
    dialog.dismiss();
    if(shorts){
     renderShort(new ShortRecipe(uri,start,end,position,position!=4&&fit.isChecked(),color.getSelectedItemPosition(),
-      blur.isChecked(),m.audio&&punch.isChecked()),m,null);
+      blur.isChecked(),m.audio&&punch.isChecked(),panSpeed.getProgress()+ShortsFraming.PAN_SPEED_MIN),m,null);
    }else{
     render(uri,m,start,end,false,false,1,color.getSelectedItemPosition(),blur.isChecked());
    }
@@ -476,7 +503,7 @@ final class Film {
  }
  private void renderPlannedShort(ShortRecipe r,Meta m,Effect autoFrame,Effect beat,java.util.function.Consumer<Uri> completion){
   int mode=r.framing();
-  Effect frame=mode==4?new ShortsPanFrame(r.end()-r.start()):autoFrame;
+  Effect frame=mode==4?new ShortsPanFrame(r.end()-r.start(),r.panSpeed()):autoFrame;
   int align=mode==2?0:mode==3?2:1;
   boolean fit=mode!=4&&(r.fit()||(mode==0&&frame==null));
   render(r.source(),m,r.start(),r.end(),true,fit,align,r.color(),r.blur(),completion,null,frame,beat);

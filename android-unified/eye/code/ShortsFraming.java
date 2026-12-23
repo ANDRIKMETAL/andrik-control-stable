@@ -8,6 +8,9 @@ final class ShortsFraming {
  static final int MAX_SECONDS=60;
  static final double ASPECT=9.0/16;
  static final long STEP_MS=750;
+ static final int PAN_SPEED_MIN=1,PAN_SPEED_DEFAULT=4,PAN_SPEED_MAX=12;
+ static int panSpeed(int ticks){return Math.max(PAN_SPEED_MIN,Math.min(PAN_SPEED_MAX,ticks));}
+ static double panMultiplier(int ticks){return panSpeed(ticks)/4.0;}
  record Sample(long ms,double left,double right){
   static Sample unknown(long ms){return new Sample(ms,0,1);}
  }
@@ -56,10 +59,14 @@ final class ShortsFraming {
  static boolean canPan(int width,int height){return height>0&&width/(double)height>ASPECT;}
  /** Complete round trips around every twelve seconds, with a soft turn at both edges. */
  static View panorama(double sourceAspect,long durationMs,double elapsedMs){
+  return panorama(sourceAspect,durationMs,elapsedMs,PAN_SPEED_DEFAULT);
+ }
+ /** Speed changes the crop motion only. A partial final sweep is allowed. */
+ static View panorama(double sourceAspect,long durationMs,double elapsedMs,int speedTicks){
   if(sourceAspect<=ASPECT)return new View(.5,1);
   double width=ASPECT/sourceAspect;
   long cycles=Math.max(1,Math.round(durationMs/12_000.0));
-  double lap=cycles*Math.max(0,Math.min(1,elapsedMs/Math.max(1,durationMs)));
+  double lap=cycles*panMultiplier(speedTicks)*Math.max(0,Math.min(1,elapsedMs/Math.max(1,durationMs)));
   double phase=(1-Math.cos(2*Math.PI*lap))/2;
   return new View(width/2+(1-width)*phase,width);
  }

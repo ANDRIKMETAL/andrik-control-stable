@@ -9,6 +9,7 @@ import android.view.ViewGroup;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.Spinner;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,6 +34,9 @@ public final class ShortsPanoramaWorkflowTest {
    var select=take(root,Spinner.class).get(0);
    assertEquals("Авто · по композиции",select.getSelectedItem());
    assertEquals("Панорама ↔",select.getItemAtPosition(4));
+   var speed=take(root,SeekBar.class).get(0);
+   assertEquals(View.GONE,((View)speed.getParent()).getVisibility());
+   assertEquals(3,speed.getProgress());
    var full=take(root,CheckBox.class).get(0);
    full.setChecked(true);
    var range=take(root,EditText.class);
@@ -40,6 +44,13 @@ public final class ShortsPanoramaWorkflowTest {
    select.setSelection(4);layout(root);
    assertEquals(View.GONE,full.getVisibility());
    assertTrue(has(root,"плавно скользит"));
+   assertEquals(View.VISIBLE,((View)speed.getParent()).getVisibility());
+   speed.setProgress(7);layout(root);
+   assertTrue(has(root,"Скорость панорамы · 2×"));
+   select.setSelection(1);layout(root);
+   assertEquals(View.GONE,((View)speed.getParent()).getVisibility());
+   select.setSelection(4);layout(root);
+   assertEquals(7,speed.getProgress());
    select.setSelection(0);layout(root);
    assertEquals(View.VISIBLE,full.getVisibility());
    assertTrue(full.isChecked());
@@ -49,6 +60,7 @@ public final class ShortsPanoramaWorkflowTest {
    root=show(home,1080,1920);
    take(root,Spinner.class).get(0).setSelection(4);layout(root);
    assertTrue(has(root,"нет запаса по ширине"));
+   assertEquals(View.GONE,((View)take(root,SeekBar.class).get(0).getParent()).getVisibility());
    ShadowAlertDialog.getLatestAlertDialog().dismiss();
   }
  }
@@ -63,6 +75,16 @@ public final class ShortsPanoramaWorkflowTest {
   effect.configure(1080,1920);
   assertEquals(0f,translation(effect.getMatrix(64_000_000)),.001f);
   assertEquals(0f,translation(effect.getMatrix(70_000_000)),.001f);
+ }
+ @Test public void multiplierChangesOnlyHorizontalPositionAtSameTimestamp(){
+  var slow=new ShortsPanFrame(36_000,2);
+  var fast=new ShortsPanFrame(36_000,8);
+  slow.configure(1920,1080);fast.configure(1920,1080);
+  assertEquals(translation(slow.getMatrix(64_000_000)),translation(fast.getMatrix(64_000_000)),.001f);
+  assertTrue(translation(slow.getMatrix(67_000_000))>0);
+  assertTrue(translation(fast.getMatrix(67_000_000))<0);
+  assertEquals(0f,translation(slow.getMatrix(70_000_000)),.001f);
+  assertTrue(translation(fast.getMatrix(70_000_000))>0);
  }
  private static float translation(Matrix matrix){
   float[] values=new float[9];matrix.getValues(values);return values[Matrix.MTRANS_X];

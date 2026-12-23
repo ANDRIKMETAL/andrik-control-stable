@@ -84,6 +84,22 @@ public class Shorts148RepeatTest {
    h.showVideoResult(montage,10000);assertEquals(View.GONE,replay.getVisibility());
   }
  }
+ @Test public void repeatRetainsPanoramaSpeed() throws Exception{
+  try(var page=Robolectric.buildActivity(Home.class).setup()){
+   var h=page.get();h.showPanel("shorts");
+   Uri original=Uri.parse("content://fixture/pan-source"),out=Uri.parse("content://media/external/video/media/160");
+   source(h,original,true);
+   h.showVideoResult(out,36000);
+   h.film.rememberShort(out,new Film.ShortRecipe(original,64000,100000,4,false,0,false,false,10));
+   label(h.resultPlayer,Button.class,"Повторить").performClick();
+   until(()->!h.film.busy);
+   View form=ShadowAlertDialog.getLatestAlertDialog().getWindow().getDecorView();
+   assertEquals("Панорама ↔",views(form,Spinner.class).get(0).getSelectedItem());
+   assertEquals(9,views(form,SeekBar.class).get(0).getProgress());
+   assertTrue(label(form,TextView.class,"Скорость панорамы").getText().toString().contains("2,5×"));
+   ShadowAlertDialog.getLatestAlertDialog().dismiss();
+  }
+ }
  @Test public void muteInputDisablesPunchAndRevokedSourceNeverTriesRenderedCopy() throws Exception{
   try(var page=Robolectric.buildActivity(Home.class).setup()){
    var h=page.get();h.showPanel("shorts");

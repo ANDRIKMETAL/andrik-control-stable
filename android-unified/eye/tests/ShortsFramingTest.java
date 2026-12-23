@@ -26,11 +26,32 @@ public final class ShortsFramingTest {
   check(near(ShortsFraming.transform(LAND,new ShortsFraming.View(.5,1)).sy(),81.0/256));
   check(near(ShortsFraming.transform(9.0/21,new ShortsFraming.View(.5,1)).sy(),1));
   panorama();
+  speed();
   var scene=SceneSelection.choose(90_000,60_000,List.of());
   check(scene.from()==0&&scene.to()==60_000);
   var opts=ShortCandidates.choose(170_000,60,List.of());
   check(!opts.isEmpty()&&opts.stream().allMatch(o->o.to()-o.from()==60_000));
   System.out.println("Shorts 60s / portrait framing / panoramic sweep: OK");
+ }
+ static void speed(){
+  double width=81.0/256;
+  check(ShortsFraming.panSpeed(-999)==1&&ShortsFraming.panSpeed(999)==12);
+  for(int ticks=1;ticks<=12;ticks++){
+   double multiplier=ShortsFraming.panMultiplier(ticks);
+   double right=6000/multiplier,left=12000/multiplier;
+   check(near(ShortsFraming.panorama(LAND,60_000,0,ticks).center(),width/2));
+   check(near(ShortsFraming.panorama(LAND,60_000,right,ticks).center(),1-width/2));
+   check(near(ShortsFraming.panorama(LAND,60_000,left,ticks).center(),width/2));
+   for(int t=0;t<=60_000;t+=113){
+    var v=ShortsFraming.panorama(LAND,60_000,t,ticks);
+    check(v.center()-v.width()/2>=-1e-8&&v.center()+v.width()/2<=1+1e-8);
+   }
+   check(near(ShortsFraming.panorama(ShortsFraming.ASPECT,36_000,3000,ticks).center(),.5));
+  }
+  for(int t=0;t<36_000;t+=97)
+   check(near(ShortsFraming.panorama(LAND,36_000,t,4).center(),ShortsFraming.panorama(LAND,36_000,t).center()));
+  check(near(ShortsFraming.panorama(LAND,36_000,6000,2).center(),.5));
+  check(near(ShortsFraming.panorama(LAND,36_000,3000,8).center(),1-width/2));
  }
  static void panorama(){
   double width=81.0/256;
