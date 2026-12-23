@@ -32,13 +32,17 @@ final class Film {
    try(MediaMetadataRetriever m=new MediaMetadataRetriever()){
     m.setDataSource(ctx,input);
     w=Integer.parseInt(m.extractMetadata(18));h=Integer.parseInt(m.extractMetadata(19));
-    ms=Long.parseLong(m.extractMetadata(9));audio="yes".equals(m.extractMetadata(16));
+    ms=Long.parseLong(m.extractMetadata(9));
+    audio="yes".equalsIgnoreCase(m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO));
     int rot=Integer.parseInt(Objects.toString(m.extractMetadata(24),"0"));
     if(rot%180!=0){int t=w;w=h;h=t;}
     fps=m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE);
     try{bitrate=Integer.parseInt(m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE));}catch(NumberFormatException ignored){}
     if(w<1||h<1||ms<=0)throw new IOException();
    }
+   // Some providers omit HAS_AUDIO even when the file contains playable AAC.
+   if(!audio)try{audio=AudioMetadata.read(ctx,input).audioTracks()>0;}
+   catch(Exception|LinkageError unsupported){/* Keep a readable silent video usable. */}
   }
   public String toString(){return w+" × "+h+"  ·  "+String.format(Locale.ROOT,"%.2f",ms/1000.)+" с  ·  "+(audio?"со звуком":"без звука")+(fps!=null?" · съёмка "+fps+" fps":"");}
  }

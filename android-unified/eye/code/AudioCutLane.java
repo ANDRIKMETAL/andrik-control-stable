@@ -103,6 +103,16 @@ final class AudioCutLane extends LinearLayout {
  private double zoom=1;
  private boolean editable,extras;
  private final Wave[] waves=new Wave[3];
+ private boolean monitorVideo;
+ private int extractedRows;
+ void extractions(int mask){
+  if(extractedRows==mask)return;
+  extractedRows=mask;labelRows=-1;
+ }
+ void monitorVideo(boolean video){
+  if(monitorVideo==video)return;
+  monitorVideo=video;labelRows=-1;rebuildRowLabels();lanes.invalidate();
+ }
  private record Wave(MusicWavePolicy.Envelope envelope,float[] peaks,long duration){}
 
  AudioCutLane(Home home,Actions actions){this((Context)home,actions);}
@@ -279,14 +289,17 @@ final class AudioCutLane extends LinearLayout {
   labels.addView(laneLabel(context,"Секунды",MontageUi.SUB),new LayoutParams(-1,rulerHeight));
   labels.addView(laneLabel(context,"Видео",0xffc4d2ec),new LayoutParams(-1,videoHeight));
   for(int n=0;n<musicRows.size();n++)
-   labels.addView(laneLabel(context,trackLabel(n),MontageUi.TEAL),new LayoutParams(-1,audioHeight));
+   labels.addView(laneLabel(context,trackLabel(n),monitorVideo?MontageUi.SUB:MontageUi.TEAL),new LayoutParams(-1,audioHeight));
   if(extras){
    labels.addView(laneLabel(context,"Текст",0xffe6c1ff),new LayoutParams(-1,extraHeight));
    labels.addView(laneLabel(context,"Эффекты",MARKER),new LayoutParams(-1,extraHeight));
   }
   android.view.ViewGroup.LayoutParams lp=laneRow.getLayoutParams();lp.height=lanesHeight();laneRow.setLayoutParams(lp);
  }
- private String trackLabel(int n){return musicRows.size()==1&&!extras?"Аудио":n==0?"Музыка 1":"Звук "+(n+1);}
+ private String trackLabel(int n){
+  if((extractedRows&(1<<n))!=0)return "WAV "+(n+1);
+  return musicRows.size()==1&&!extras?"Аудио":n==0?"Музыка 1":"Звук "+(n+1);
+ }
  private void chooseTrack(){
   if(musicRows.size()<2)return;
   String[] names=new String[musicRows.size()];
@@ -711,7 +724,7 @@ final class AudioCutLane extends LinearLayout {
    if(b<left||a>right||b<=a)return;
    float cap=dp(4),mid=(top+height*.45f);
    rect.set(a+Math.min(dp(1),(b-a)*.15f),top+cap,b-Math.min(dp(1),(b-a)*.15f),top+height-cap);
-   p.setStyle(Paint.Style.FILL);p.setColor(sound?AUDIO:row==-2?0xff53396c:row==-3?0xff69472f:VIDEO);c.drawRoundRect(rect,dp(5),dp(5),p);
+   p.setStyle(Paint.Style.FILL);p.setColor(sound?(monitorVideo?0xff29323b:AUDIO):row==-2?0xff53396c:row==-3?0xff69472f:VIDEO);c.drawRoundRect(rect,dp(5),dp(5),p);
    Bitmap bmp=row==-1&&index<frames.size()?frames.get(index):null;
    if(bmp!=null&&!bmp.isRecycled()&&rect.width()>dp(5)){
     c.save();c.clipRect(rect);
@@ -728,12 +741,13 @@ final class AudioCutLane extends LinearLayout {
     }
     c.restore();
    }
-   p.setColor(active?SELECT:sound?AUDIO_EDGE:row==-2?0xffae79d5:row==-3?MARKER:VIDEO_EDGE);
+   p.setColor(sound&&monitorVideo?0xff677b8e:active?SELECT:sound?AUDIO_EDGE:row==-2?0xffae79d5:row==-3?MARKER:VIDEO_EDGE);
    p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(active?2:1));c.drawRoundRect(rect,dp(5),dp(5),p);p.setStyle(Paint.Style.FILL);
    if(b-a<dp(14))return;
    c.save();c.clipRect(Math.max(a+dp(3),left),top+cap,Math.min(b-dp(3),right),top+height-cap);
    p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextSize(dp(11));p.setColor(MontageUi.INK);
    String label=s.label().isBlank()?(sound?"Аудио ":row==-2?"Титр ":row==-3?"Эффект ":"Клип ")+(index+1):s.label();
+   if(sound&&monitorVideo){label="Только в миксе";p.setColor(MontageUi.SUB);}
    float lx=Math.max(a+dp(5),left+dp(3));
    if(bmp!=null){p.setColor(0xbc081321);c.drawRoundRect(lx-dp(2),top+height-dp(19),
     lx+Math.min(p.measureText(label),dp(132))+dp(2),top+height-dp(5),dp(3),dp(3),p);p.setColor(MontageUi.INK);}
@@ -746,7 +760,7 @@ final class AudioCutLane extends LinearLayout {
     long duration=Math.max(1,s.toMs()-s.fromMs());
     float bar=a+dp(5);
     if(bar<left)bar+=Math.max(0,Math.floor((left-bar)/spacing))*spacing;
-    p.setColor(0xe694efdf);p.setStrokeWidth(Math.max(1,spacing-1));
+    p.setColor(monitorVideo?0x997d94a3:0xe694efdf);p.setStrokeWidth(Math.max(1,spacing-1));
     for(;bar<Math.min(b-dp(4),right+spacing);bar+=spacing){
      long local=Math.max(0,time(bar)-s.fromMs()),localNext=Math.max(local+1,time(bar+spacing)-s.fromMs());
      long f=s.sourceFromMs()+Math.min(duration,local)*sourceLength/duration;

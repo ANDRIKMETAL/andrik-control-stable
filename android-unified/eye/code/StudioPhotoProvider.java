@@ -58,6 +58,17 @@ public final class StudioPhotoProvider extends ContentProvider {
   return file.isFile()&&file.length()>0?file:null;
  }
  static boolean contains(Context context,Uri uri){return existing(context,uri)!=null;}
+ // Permanent, user-created extraction only. Preview cache entries are never tracks.
+ static boolean isExtraction(Context context,Uri uri){
+  if(uri==null||!authority(context).equals(uri.getAuthority()))return false;
+  String name=uri.getLastPathSegment();
+  return name!=null&&AUDIO_NAME.matcher(name).matches()&&audioUri(context,name).equals(uri);
+ }
+ static boolean isPreviewAudio(Context context,Uri uri){
+  if(uri==null||!authority(context).equals(uri.getAuthority()))return false;
+  String name=uri.getLastPathSegment();
+  return name!=null&&AUDIO_NAME.matcher(name).matches()&&previewAudioUri(context,name).equals(uri);
+ }
  static File detachedAudio(Context context,Uri uri){
   File file=existing(context,uri);return file!=null&&audioCategory(uri.getPathSegments().get(0))?file:null;
  }

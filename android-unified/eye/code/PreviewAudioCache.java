@@ -41,7 +41,7 @@ final class PreviewAudioCache {
  static String name(Identity id,long from,long to){
   try{
    var d=MessageDigest.getInstance("SHA-256");
-   for(String part:List.of("preview-pcm-156",id.uri,Long.toString(id.size),Long.toString(id.modified),Long.toString(id.duration),id.epoch,Long.toString(from),Long.toString(to))){
+   for(String part:List.of("preview-pcm-157",id.uri,Long.toString(id.size),Long.toString(id.modified),Long.toString(id.duration),id.epoch,Long.toString(from),Long.toString(to))){
     d.update(part.getBytes(StandardCharsets.UTF_8));d.update((byte)0);
    }
    byte[] hash=d.digest();StringBuilder hex=new StringBuilder();
@@ -106,14 +106,22 @@ final class PreviewAudioCache {
   for(var piece:plan.clips()){
    if(stop.getAsBoolean())throw new CancellationException();
    int index=schedule.starts().indexOf(piece.start());
-   if(index<0||index>=clips.size())throw new IOException("Не найден источник звука.");
+   if(index<0||index>=clips.size()||index>=durations.size())throw new IOException("Не найден источник звука.");
    var clip=clips.get(index);var id=identity(c,clip.uri(),durations.get(index));int done=n++;
+   if(!piece.uri().equals(clip.uri())||piece.sourceStart()!=clip.startMs()||piece.speed()!=clip.rate()
+      ||piece.end()!=piece.start()+schedule.lengths().get(index))
+    throw new IOException("Изменился источник клипа. Открой предпросмотр заново.");
    Cached wav;
    try{wav=prepare(c,id,clip.startMs(),clip.endMs(),stop,p->progress.accept((done*100+p)/count),decode);}
    catch(CancellationException cancelled){throw cancelled;}
-   catch(Exception failure){throw new IOException("Не удалось подготовить звук клипа "+(index+1)+": "+failure.getMessage(),failure);}
+   catch(Exception|LinkageError failure){
+    if(stop.getAsBoolean())throw new CancellationException();
+    // Low storage or a vendor decoder error should affect this piece only.
+    // Android's native player can also open the audio in the very same video.
+    resolved.add(piece);progress.accept((done+1)*100/count);continue;
+   }
    resolved.add(rebase(piece,wav));
   }
-  return new PreviewAudioRoute.Plan(resolved,plan.music());
+  return new PreviewAudioRoute.Plan(resolved,plan.music(),plan.clips());
  }
 }

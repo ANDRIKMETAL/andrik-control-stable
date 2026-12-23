@@ -11,10 +11,11 @@ final class MontageTimelinePanel extends LinearLayout {
  final TextView summary;
  final HorizontalScrollView scroll;
  final LinearLayout strip;
+ final Button removeVideo;
  private final LinearLayout empty,editor;
  private final Button emptyAdd,emptyImport,joins,clipTools,addToTimeline;
  private final SpectrumMeter meter;
- MontageTimelinePanel(Home home,Runnable addVideo,Runnable importMp4,Runnable editJoins,Runnable openClipTools){
+ MontageTimelinePanel(Home home,Runnable addVideo,Runnable importMp4,Runnable editJoins,Runnable openClipTools,Runnable removeClip){
   super(home);setOrientation(VERTICAL);
   var info=new LinearLayout(home);info.setGravity(Gravity.CENTER_VERTICAL);addView(info,new LayoutParams(-1,-2));
   info.setPadding(0,0,0,MontageUi.dp(home,3));
@@ -26,8 +27,15 @@ final class MontageTimelinePanel extends LinearLayout {
   summary.setPadding(MontageUi.dp(home,7),0,MontageUi.dp(home,5),0);
   info.addView(summary,new LayoutParams(0,-2,1));
   meter=new SpectrumMeter(home);meter.setVisibility(GONE);
-  info.addView(meter,new LayoutParams(MontageUi.dp(home,86),MontageUi.dp(home,37)));
+  info.addView(meter,new LayoutParams(MontageUi.dp(home,66),MontageUi.dp(home,37)));
   summary.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+  removeVideo=MontageUi.button(home,"Удалить",false,removeClip);MontageUi.flat(removeVideo,false);
+  removeVideo.setMinWidth(0);removeVideo.setMinimumWidth(0);removeVideo.setPadding(0,0,0,0);
+  removeVideo.setMaxLines(1);removeVideo.setTextColor(0xffffa7a9);
+  removeVideo.setAutoSizeTextTypeUniformWithConfiguration(8,11,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+  MontageUi.icon(removeVideo,MontageUi.Icon.DELETE,true);removeVideo.setCompoundDrawablePadding(MontageUi.dp(home,2));
+  removeVideo.setTooltipText("Удалить выбранный клип из монтажа");
+  info.addView(removeVideo,new LayoutParams(MontageUi.dp(home,56),MontageUi.dp(home,48)));
   addToTimeline=MontageUi.button(home,"+",false,addVideo);MontageUi.flat(addToTimeline,false);
   addToTimeline.setMinWidth(0);addToTimeline.setMinimumWidth(0);
   addToTimeline.setPadding(0,0,0,0);addToTimeline.setTextSize(20);
@@ -66,10 +74,12 @@ final class MontageTimelinePanel extends LinearLayout {
    }
   }
  }
- void state(int count,boolean busy){
+ void state(int count,int selected,boolean busy){
   boolean present=count>0;
   summary.setVisibility(present?VISIBLE:GONE);editor.setVisibility(present?VISIBLE:GONE);
   addToTimeline.setVisibility(present?VISIBLE:GONE);addToTimeline.setEnabled(!busy&&count<TimelinePolicy.MAX_CLIPS);
+  removeVideo.setVisibility(present?VISIBLE:GONE);removeVideo.setEnabled(!busy&&selected>=0&&selected<count);
+  removeVideo.setContentDescription("Удалить клип "+(selected+1)+" из монтажа");
   empty.setVisibility(present?GONE:VISIBLE);emptyAdd.setEnabled(!busy);emptyImport.setEnabled(!busy);
   clipTools.setEnabled(!busy);
   joins.setVisibility(count>1?VISIBLE:GONE);joins.setEnabled(!busy);

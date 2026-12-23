@@ -208,7 +208,7 @@ final class MontageUi {
  }
  private static final class Vector extends Drawable {
   final Icon kind;final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-  Vector(Icon kind){this.kind=kind;p.setColor(INK);p.setStrokeWidth(1.7f);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeCap(Paint.Cap.ROUND);p.setStyle(Paint.Style.STROKE);}
+  Vector(Icon kind){this.kind=kind;p.setColor(kind==Icon.DELETE?0xffffa7a9:INK);p.setStrokeWidth(1.7f);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeCap(Paint.Cap.ROUND);p.setStyle(Paint.Style.STROKE);}
   void path(Canvas c,float... xy){Path a=new Path();a.moveTo(xy[0],xy[1]);for(int i=2;i<xy.length;i+=2)a.lineTo(xy[i],xy[i+1]);c.drawPath(a,p);}
   @Override public void draw(Canvas c){Rect r=getBounds();c.save();c.translate(r.left,r.top);c.scale(r.width()/24f,r.height()/24f);
    switch(kind){

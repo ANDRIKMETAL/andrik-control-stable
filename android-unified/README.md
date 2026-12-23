@@ -1,8 +1,11 @@
 # ANDRIK MOBILE для Honor 90
 
-Исходники локального Android-приложения. Выпуск 146 на основе `android-unified-montage-123`, пакет `com.andrikmetal.eyelocal.v8.preview`. Здесь нет APK, ключей подписи или паролей. Код контрольки и радио в эту папку не входит. См. [аудит и план ANDRIK MOBILE 5.0](docs/112-AUDIT-5-RU.md).
+Исходники локального Android-приложения. Выпуск 157 на основе 156, пакет `com.andrikmetal.eyelocal.v8.preview`. Здесь нет APK, ключей подписи или паролей. Код контрольки и радио в эту папку не входит. См. [аудит и план ANDRIK MOBILE 5.0](docs/112-AUDIT-5-RU.md).
 
 ## Что входит в текущую сборку
+
+В 157 обновлён [предпросмотр в монтажном столе](docs/157-PREVIEW-AUDIO-RU.md).
+Слева от ▶ можно выбрать «Видео» или «Микс». Кнопка «Удалить» находится у плюса на таймлайне.
 
 В 146 обновлена [студия мастеринга](docs/146-AI-MASTERING-RU.md). Профиль, измерения и локальная модель YAMNet влияют на обработку. Кнопка «Сравнить A → B» воспроизводит один и тот же отрывок до и после. Сохранены [возможности 145](docs/145-WORKFLOW-RU.md).
 
@@ -32,7 +35,7 @@
 
 ```bash
 export ORG_GRADLE_PROJECT_eyeExistingAppId=com.andrikmetal.eyelocal.v8.preview
-export ORG_GRADLE_PROJECT_eyeNextVersionCode=156
+export ORG_GRADLE_PROJECT_eyeNextVersionCode=157
 bash eye/build.sh
 ```
 

@@ -9,6 +9,7 @@ final class MontageExportPanel extends LinearLayout {
  MontageExportPanel(Home h,MontageProject editor,Runnable chooseRate,Runnable chooseFps,Runnable normal,Runnable quick){
   super(h);setOrientation(VERTICAL);
   MontageUi.label(this,"Экспорт",17,MontageUi.INK).setAccessibilityHeading(true);
+  MontageUi.label(this,"В MP4 войдёт звук режима «Микс». Кнопка «Видео» позволяет отдельно послушать оригинал.",13,MontageUi.SUB);
   aspect=editor.choice(this,"Формат",new String[]{"Как у первого клипа","Вертикальный 9:16","Горизонтальный 16:9","Квадрат 1:1"});
   framing=editor.choice(this,"Заполнение",new String[]{"Весь кадр · с полями","Заполнить · обрезка по центру"});
   framingReason=MontageUi.label(this,"Заполнение доступно для форматов 9:16, 16:9 и 1:1.",14,MontageUi.SUB);

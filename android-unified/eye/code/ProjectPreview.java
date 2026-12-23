@@ -73,6 +73,9 @@ final class ProjectPreview {
  private LyricTiming lyrics;
  private CompositionPlayer player;
  private PreviewAudioRoute nativeAudio;
+ private CompositionInfo preparedInfo;
+ private int audioErrorClip=-1;
+ private String lastAudioStatus="";
  private CrossfadeRender crossfadeRender;
  private Button comparison;
  private long comparisonStart;
@@ -87,7 +90,8 @@ final class ProjectPreview {
    syncNative(false);
    if(audition&&player.getPlayWhenReady()&&position()>=Math.min(total-1,auditionEnd))pause();
    render();
-   timer.postDelayed(this,audition?40:125);
+   long next=nativeAudio!=null&&player.isPlaying()?nativeAudio.nextTick(position()):125;
+   timer.postDelayed(this,audition?Math.min(next,40):next);
   }
  };
  ProjectPreview(Home home,List<Film.Clip> clips,Uri music,int aspect,boolean crop,boolean dip,int musicGain,long musicDelay,boolean mixOriginal,int originalGain,List<Long> marks,List<TitleTrackPolicy.Cue> titles){
@@ -179,6 +183,12 @@ final class ProjectPreview {
   audition=true;auditionStart=Math.max(0,from);auditionEnd=Math.max(auditionStart+1,to);
   embed(frame,status,play,auditionStart,null);
  }
+ boolean playRequested(){
+  return !closed.get()&&(pendingPlay||player!=null&&player.getPlayWhenReady()&&player.getPlaybackState()!=Player.STATE_ENDED);
+ }
+ long inlinePosition(long fallback){
+  return pendingSeek?requestedAt:player!=null&&player.getPlaybackState()==Player.STATE_READY?position():fallback;
+ }
  void inlineToggle(){
   if(player!=null&&(player.getPlaybackState()==Player.STATE_READY||player.getPlaybackState()==Player.STATE_ENDED||player.getPlayWhenReady()))toggle();
   else{
@@ -188,10 +198,12 @@ final class ProjectPreview {
   }
  }
  void inlineSeek(long at){
-  requestedAt=at;
-  if(player==null||view==null||player.getPlaybackState()==Player.STATE_IDLE){pendingSeek=true;return;}
+  requestedAt=at;pendingPlay=false;
+  if(player==null||view==null||player.getPlaybackState()==Player.STATE_IDLE){
+   pendingSeek=true;embeddedToggle.setText("▶");embeddedToggle.setContentDescription("Воспроизвести монтаж");return;
+  }
   // While the timeline is being scrubbed it owns the pointer, not the player tick.
-  pendingPlay=false;ignoreTick=true;pause();seekAt(at,false);ignoreTick=false;
+  ignoreTick=true;pause();seekAt(at,false);ignoreTick=false;
  }
  private void inspectAsync(){
   new Thread(()->{
@@ -244,9 +256,12 @@ final class ProjectPreview {
    effect==null?0:effect.cue().gain()),peak,extra);
   StudioAudioPolicy.Mix levels=scaled.base();
   TimelineMixPolicy.Plan mix=levels.soundtrack();
-  var nativePlan=effect==null&&extra.isEmpty()&&!studioAudio.fades()&&!schedule.active()?
-   PreviewAudioRoute.plan(clips,metas.stream().map(m->m.audio).toList(),schedule,mix,music,musicUs/1000,delay,musicCuts):
-   new PreviewAudioRoute.Plan(List.of(),List.of());
+  // Extra lanes or a music fade do not change which video owns the original sound.
+  // Keep the crossfade compositor for actual overlaps, where both clips are audible.
+  boolean nativeMusic=!schedule.active()&&!studioAudio.fades()&&effect==null&&extra.isEmpty();
+  if(music!=null&&!musicCuts.isEmpty())AudioCutTrack.validate(musicCuts,musicUs/1000);
+  var nativePlan=PreviewAudioRoute.plan(clips,metas.stream().map(m->m.audio).toList(),schedule,mix,
+   nativeMusic?music:null,musicUs/1000,delay,musicCuts);
   if(!nativePlan.clips().isEmpty()){
    java.util.concurrent.atomic.AtomicInteger posted=new java.util.concurrent.atomic.AtomicInteger(-5);
    nativePlan=PreviewAudioCache.materialize(app,nativePlan,clips,metas.stream().map(m->m.ms).toList(),schedule,closed::get,
@@ -269,21 +284,20 @@ final class ProjectPreview {
     aspect!=MontagePolicy.FIT_SOURCE&&crop?Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP:Presentation.LAYOUT_SCALE_TO_FIT));
    filters.addAll(MontageVideoFx.effects(c.videoFx(),c.fxIntensity()));
    ClipMask.append(filters,c.mask());
-   boolean muted=nativeRoute||!mix.keepClips()||c.mute();
+   boolean muted=nativeRoute||mix.clip(c.gain())==0||c.mute();
    video.add(new EditedMediaItem.Builder(item.build()).setDurationUs(Math.multiplyExact(m.ms,1000L)).setRemoveAudio(muted)
     .setEffects(ClipRateEffects.of(c.rate(),!muted&&m.audio,true,mix.clip(c.gain()),filters)).build());
   }
   List<EditedMediaItemSequence> sequences=new ArrayList<>();
   List<java.io.File> gaps=new ArrayList<>(2);
   try{
-   if(!nativeRoute&&music!=null&&!musicCuts.isEmpty()){
-    AudioCutTrack.validate(musicCuts,musicUs/1000);
+   if(!nativeMusic&&music!=null&&!musicCuts.isEmpty()){
     Uri gap=previewGap(app,gaps,delay,audioSource);
     sequences.add(AudioCutComposition.music(music,musicUs,plan.durationMs(),delay,mix.musicGain(),studioAudio,musicCuts,gap,audioSeekMs));
-   }else if(!nativeRoute&&music!=null&&(delay>0||studioAudio.fades())){
+   }else if(!nativeMusic&&music!=null&&(delay>0||studioAudio.fades())){
     Uri gap=previewGap(app,gaps,delay,audioSource);
     sequences.add(StudioAudio.music(music,musicUs,plan.durationMs(),delay,mix.musicGain(),studioAudio,gap,audioSeekMs));
-   }else if(!nativeRoute&&music!=null){
+   }else if(!nativeMusic&&music!=null){
     MediaItem.Builder source=new MediaItem.Builder().setUri(music);
     if(plan.musicEndMs()>0)source.setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setEndPositionMs(plan.musicEndMs()).build());
     EditedMediaItem sound=new EditedMediaItem.Builder(source.build()).setDurationUs(musicUs).setRemoveVideo(true)
@@ -316,6 +330,7 @@ final class ProjectPreview {
   crossfadeRender.start();
  }
  private void prepare(CompositionInfo info,List<EditedMediaItem> primary){
+  preparedInfo=info;
   effectiveDelay=info.delay();
   cuts=info.cuts;total=cuts.get(cuts.size()-1);editedMusicEnd=musicCuts.isEmpty()?total:Math.min(total,effectiveDelay+AudioCutTrack.duration(musicCuts));view=ProjectPreviewPolicy.window(total,0,zoom);
   int screenWidth=home.getResources().getDisplayMetrics().widthPixels;
@@ -341,7 +356,9 @@ final class ProjectPreview {
    home.setVolumeControlStream(AudioManager.STREAM_MUSIC);
    CompositionPlayer candidate=new CompositionPlayer.Builder(home).build();player=candidate;
    if(info.nativePlan().active()){
-    nativeAudio=new PreviewAudioRoute(home,info.nativePlan(),this::status);
+    nativeAudio=new PreviewAudioRoute(home,info.nativePlan(),error->{
+     audioErrorClip=clipAt(pendingSeek?requestedAt:position());status(error);
+    });
     nativeAudio.sync(embedded?requestedAt:comparisonStart,false,true);
    }
    candidate.addListener(new Player.Listener(){
@@ -353,7 +370,7 @@ final class ProjectPreview {
       if(comparisonStart>0){long at=comparisonStart;comparisonStart=0;seekAt(at,true);}
 
       if(embedded&&pendingSeek){pendingSeek=false;seekAt(requestedAt,false);}
-      if(audition)status("Предпросмотр без сохранения");else status((music==null?"Звук клипов":mixOriginal?"Звук клипов + музыка":"Музыка проекта")+(extraTracks.isEmpty()?"":" + дополнительные дорожки")+(dip?" · Затемнения видны только в экспорте.":""));
+      if(audition)status("Предпросмотр без сохранения");else audioStatus(position());
       if(embedded&&pendingPlay){pendingPlay=false;toggle();}
      }else if(state==Player.STATE_ENDED){pause();controls(true);}
      render();
@@ -378,7 +395,7 @@ final class ProjectPreview {
   if(player.getPlayWhenReady()&&player.getPlaybackState()!=Player.STATE_ENDED){pause();return;}
   if(!audition&&audio!=null&&releasedFocus){
    if(audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){status("Звук сейчас занят. Попробуй ещё раз.");return;}
-   releasedFocus=false;
+   releasedFocus=false;lastAudioStatus="";
   }
   if(audition){
    if(player.getPlaybackState()==Player.STATE_ENDED||position()>=Math.min(total-1,auditionEnd)||position()<auditionStart)
@@ -391,13 +408,38 @@ final class ProjectPreview {
   syncNative(false);audioBack();
   if(player!=null)render();
  }
- private void syncNative(boolean force){if(nativeAudio!=null&&player!=null)nativeAudio.sync(position(),player.isPlaying(),force);}
+ private void syncNative(boolean force){
+  if(nativeAudio==null||player==null||pendingSeek||comparisonStart>0)return;
+  nativeAudio.sync(position(),player.isPlaying(),force);
+ }
+ private int clipAt(long pos){
+  int i=0;
+  while(i+1<clips.size()&&i+1<cuts.size()&&pos>=cuts.get(i+1))i++;
+  return i;
+ }
+ private void audioStatus(long pos){
+  if(preparedInfo==null||audition)return;
+  int index=clipAt(pos);
+  if(index==audioErrorClip)return;
+  audioErrorClip=-1;
+  var clip=clips.get(index);
+  boolean hasAudio=preparedInfo.metas().get(index).audio;
+  boolean original=hasAudio&&!clip.mute()&&preparedInfo.mix().clip(clip.gain())>0;
+  boolean external=music!=null&&preparedInfo.mix().musicGain()>0&&pos>=effectiveDelay&&pos<editedMusicEnd;
+  for(var track:extraTracks)if(track.gain()>0&&pos>=track.offsetMs()&&pos<track.endMs())external=true;
+  var cue=studioAudio.effect();
+  if(cue!=null&&cue.gain()>0&&pos>=cue.offsetMs()&&pos<cue.offsetMs()+cue.endMs()-cue.startMs())external=true;
+  String detail=original?(external?"видео + микс":"звук видео"):external?"только микс":hasAudio?"звук выкл.":"без аудио";
+  String text="Клип "+(index+1)+" · "+detail+(dip?" · Затемнения видны только в экспорте.":"");
+  if(!lastAudioStatus.equals(text)){lastAudioStatus=text;status(text);}
+ }
  private void audioBack(){if(audio!=null&&!releasedFocus){releasedFocus=true;audio.abandonAudioFocusRequest(focus);}}
  private void seekAt(long position,boolean center){
   if(player==null||view==null)return;
   long at=Math.max(0,Math.min(total-1,position));
   if(center)view=ProjectPreviewPolicy.window(total,at,zoom);
-  audioSeekMs.set(at);player.seekTo(at);if(nativeAudio!=null)nativeAudio.sync(at,false,true);renderAt(at);
+  audioErrorClip=-1;lastAudioStatus="";
+  audioSeekMs.set(at);if(nativeAudio!=null)nativeAudio.sync(at,false,true);player.seekTo(at);renderAt(at);
  }
  private void atCut(boolean forward){
   if(player==null||cuts.isEmpty())return;
@@ -414,7 +456,7 @@ final class ProjectPreview {
   long pos=position();
   if(!moving&&(pos<view.start()||pos>view.end()))view=ProjectPreviewPolicy.window(total,pos,zoom);
   if(!moving)renderAt(pos);
-  boolean playing=player.getPlayWhenReady()&&player.getPlaybackState()!=Player.STATE_ENDED;
+  boolean playing=pendingPlay||player.getPlayWhenReady()&&player.getPlaybackState()!=Player.STATE_ENDED;
   if(embedded){
    String value=playing?"Ⅱ":"▶";
    if(!value.contentEquals(embeddedToggle.getText())){
@@ -423,6 +465,7 @@ final class ProjectPreview {
   }else toggle.setText(playing?"Пауза":"Воспроизвести проект");
  }
  private void renderAt(long pos){
+  if(player!=null&&player.getPlaybackState()==Player.STATE_READY&&!pendingSeek)audioStatus(pos);
   if(embedded){
    if(!ignoreTick&&embeddedPosition!=null&&player!=null&&player.getPlaybackState()==Player.STATE_READY&&player.getPlayWhenReady())
     embeddedPosition.accept(pos);
@@ -444,6 +487,7 @@ final class ProjectPreview {
  private void failPending(){pendingSeek=false;pendingPlay=false;}
  private void releasePlayer(){
   timer.removeCallbacks(tick);if(nativeAudio!=null){nativeAudio.close();nativeAudio=null;}audioBack();CompositionPlayer prior=player;player=null;
+  preparedInfo=null;
   if(prior!=null)try{prior.release();}catch(RuntimeException ignored){}
   if(crossfadeRender!=null){crossfadeRender.close();crossfadeRender=null;}
   removeSilence(silence);silence=List.of();
