@@ -177,12 +177,8 @@ public final class Montage157PreviewTest {
   }
   return new ClipAudioExtract.Result(StudioPhotoProvider.audioUri(h,file.getName()),file,2400,1);
  }
- private static AlertDialog delete(MontageProject m)throws Exception{
-  assertTrue(((MontageTimelinePanel)field(m,"timeline")).removeVideo.performClick());
-  var d=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(d);assertTrue(d.isShowing());return d;
- }
- private static void confirm(AlertDialog d){
-  d.getButton(AlertDialog.BUTTON_POSITIVE).performClick();shadowOf(Looper.getMainLooper()).idle();
+ private static void delete(MontageProject m)throws Exception{
+  assertTrue(((MontageTimelinePanel)field(m,"timeline")).removeVideo.performClick());shadowOf(Looper.getMainLooper()).idle();
  }
  private static void attach(MontageProject m,ClipAudioExtract.Result r)throws Exception{
   var clip=((List<?>)field(m,"clips")).get(0);
@@ -194,6 +190,7 @@ public final class Montage157PreviewTest {
    var r=extracted(h);var a=video(h,"red",440,true);var d=draft(a,false);
    d.putString("music",r.uri().toString());d.putString("musicSourceMs","2400");d.putBoolean("mixOriginal",true);
    d.putInt("musicGain",25);var studio=new Bundle();studio.putInt("in",500);d.putBundle("studioAudio",studio);
+   var keep=new Bundle();keep.putString(r.uri().toString(),"independent");d.putBundle("linkedAudio157",keep);
    m.restore(d);assertTrue(m.top().projectMix.performClick());
    var p=preview(m);try{
     var info=call(p,"inspect",new Class[]{});
@@ -212,9 +209,7 @@ public final class Montage157PreviewTest {
    var result=extracted(h);attach(m,result);
    var saved=MontageDraft.decode(MontageDraft.encode(m.save()));
    assertEquals(result.uri().toString(),saved.getBundle("clip.0").getString("detached157"));
-   m.restore(saved);var d=delete(m);
-   assertTrue(first(d.getWindow().getDecorView(),CheckBox.class).isChecked());
-   confirm(d);assertEquals(0,m.save().getInt("count"));assertNull(m.save().getString("music"));
+   m.restore(saved);delete(m);assertEquals(0,m.save().getInt("count"));assertNull(m.save().getString("music"));
    assertTrue(result.file().isFile());assertTrue(StudioPhotoProvider.contains(h,video));
    assertTrue(m.top().undo.performClick());assertEquals(1,m.save().getInt("count"));
    assertEquals(result.uri().toString(),m.save().getString("music"));assertTrue(m.save().getBundle("clip.0").getBoolean("mute"));
@@ -223,33 +218,32 @@ public final class Montage157PreviewTest {
    assertNull(m.save().getBundle("clip.0").getString("detached157"));
   }
  }
- @Test public void oldUnlinkedAudioIsNeverSilentlyLostOrHeardInsteadOfNextVideo()throws Exception{
+ @Test public void oldUnlinkedAudioClearsOnEmptyAndNeverFollowsNextVideo()throws Exception{
   try(var page=Robolectric.buildActivity(Home.class).setup()){
    var h=page.get();h.showPanel("montage");var m=h.montage;
    var r=extracted(h);var d=draft(video(h,"red",440,true),true);
    d.putString("music",r.uri().toString());d.putString("musicSourceMs","2400");d.putBoolean("mixOriginal",true);
    m.restore(d);assertTrue(m.top().videoSound.isSelected());
-   var dialog=delete(m);assertFalse(first(dialog.getWindow().getDecorView(),CheckBox.class).isChecked());
-   confirm(dialog);assertEquals(r.uri().toString(),m.save().getString("music"));
+   delete(m);assertNull(m.save().getString("music"));assertEquals(0,m.save().getInt("count"));
    importVideo(h,video(h,"blue",880,true));assertEquals(0L,field(m,"audioCursor"));
    assertTrue(m.top().videoSound.isSelected());var p=preview(m);
    try{assertNull(field(p,"music"));}finally{p.dismiss();}
    assertTrue(m.top().projectMix.performClick());
-   dialog=delete(m);first(dialog.getWindow().getDecorView(),CheckBox.class).setChecked(true);confirm(dialog);
+   delete(m);
    assertNull(m.save().getString("music"));assertTrue(r.file().isFile());
   }
  }
- @Test public void externalMusicAndSharedExtractionSurviveDeletionOfOneCopy()throws Exception{
+ @Test public void externalMusicAndLinkedExtractionSurviveDeletionOfCopyButClearOnLast()throws Exception{
   try(var page=Robolectric.buildActivity(Home.class).setup()){
    var h=page.get();h.showPanel("montage");var m=h.montage;
    var state=draft(video(h,"red",440,true),false);var music=video(h,"blue",880,true);
    state.putString("music",music.toString());state.putString("musicSourceMs","2400");m.restore(state);
    var r=extracted(h);attach(m,r);call(m,"duplicateSegment",new Class[]{});
-   var d=delete(m);assertNull(first(d.getWindow().getDecorView(),CheckBox.class));confirm(d);
+   delete(m);
    assertEquals(1,m.save().getInt("count"));assertEquals(music.toString(),m.save().getString("music"));
    assertEquals(r.uri(),ExtraAudioTracks.decode(m.save().getString("extraAudio")).get(0).source());
-   confirm(delete(m));assertNull(m.save().getString("extraAudio"));
-   assertEquals(music.toString(),m.save().getString("music"));
+   delete(m);assertNull(m.save().getString("extraAudio"));
+   assertNull(m.save().getString("music"));
   }
  }
  private static void layout(Home h){
@@ -267,7 +261,7 @@ public final class Montage157PreviewTest {
   assertTrue(v.getWidth()>=Home.px(v.getContext(),42));assertTrue(v.isEnabled());
  }
  @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
- public void compactControlsFitAndDeleteNeedsNoScrollingAndCanBeCancelled()throws Exception{
+ public void compactControlsFitAndDeleteNeedsNoScrollingAndCanBeUndone()throws Exception{
   try(var page=Robolectric.buildActivity(Home.class).setup()){
    var h=page.get();h.showPanel("montage");var m=h.montage;
    var r=extracted(h);var d=draft(video(h,"red",440,true),true);
@@ -287,10 +281,46 @@ public final class Montage157PreviewTest {
     try(var file=new FileOutputStream(new File(DIR,"editor.png"))){assertTrue(pic.compress(Bitmap.CompressFormat.PNG,100,file));}
     pic.recycle();
    }
-   var dialog=delete(m);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
    assertEquals(2,m.save().getInt("count"));assertEquals(1,m.save().getInt("selected"));
-   confirm(delete(m));assertEquals(1,m.save().getInt("count"));assertEquals(0L,field(m,"audioCursor"));
+   delete(m);assertEquals(1,m.save().getInt("count"));assertEquals(0L,field(m,"audioCursor"));
    assertTrue(m.top().undo.performClick());assertEquals(2,m.save().getInt("count"));assertEquals(2400L,field(m,"audioCursor"));
   }
  }
+ @Test public void existingDot158BindingMigratesAndFollowsTrimAndOwner()throws Exception{
+  try(var page=Robolectric.buildActivity(Home.class).setup()){
+   var h=page.get();h.showPanel("montage");var m=h.montage;
+   var r=extracted(h);var a=video(h,"red",440,true);var b=video(h,"blue",880,true);
+   var d=draft(a,true);var c=d.getBundle("clip.0");String id="a".repeat(32);c.putString("clipId157",id);
+   d.putString("music",r.uri().toString());d.putString("musicSourceMs","2400");d.putBoolean("mixOriginal",true);
+   var map=new Bundle();map.putString(r.uri().toString(),new org.json.JSONObject().put("owner",id).put("source",a.toString()).put("from",0).put("to",2400).put("muted",false).toString());d.putBundle("linkedAudio157",map);
+   m.restore(d);var saved=m.save();assertEquals(r.uri().toString(),saved.getBundle("clip.0").getString("detached157"));
+   var owner=(MontageProject.Segment)((List<?>)field(m,"clips")).get(0);owner.from="0.5";owner.to="2";m.refresh();
+   assertEquals(List.of(new AudioCutTrack.Span(500,2000)),AudioCutTrack.decode(m.save().getString("musicCuts")));
+   importVideo(h,b);call(m,"select",new Class[]{int.class},0);delete(m);
+   assertEquals(1,m.save().getInt("count"));assertNull(m.save().getString("music"));assertFalse(m.save().getBundle("clip.0").getBoolean("mute"));assertTrue(r.file().isFile());
+  }
+ }
+ @Test public void emptyLegacyDraftClearsAllRowsAndUndoRestoresProject()throws Exception{
+  try(var page=Robolectric.buildActivity(Home.class).setup()){
+   var h=page.get();h.showPanel("montage");var m=h.montage;
+   var r=extracted(h);var d=new Bundle();d.putString("music",r.uri().toString());d.putString("musicSourceMs","2400");d.putString("extraAudio",ExtraAudioTracks.encode(List.of(ExtraAudioTracks.Track.fromFile(r.uri(),2400))));
+   m.restore(d);assertNull(m.save().getString("music"));assertNull(m.save().getString("extraAudio"));
+   var a=video(h,"red",440,true);d=draft(a,false);d.putString("music",r.uri().toString());d.putString("musicSourceMs","2400");m.restore(d);delete(m);
+   assertNull(m.save().getString("music"));assertEquals(0,m.save().getInt("count"));assertTrue(m.top().undo.performClick());assertEquals(1,m.save().getInt("count"));assertEquals(r.uri().toString(),m.save().getString("music"));
+  }
+ }
+
+ @Test public void mixRoutesPlainExtraLaneNativelyWithoutDuplicateAudio()throws Exception{
+  try(var page=Robolectric.buildActivity(Home.class).setup()){
+   var h=page.get();h.showPanel("montage");var m=h.montage;
+   var a=video(h,"red",440,true);var b=video(h,"blue",880,true);var d=draft(a,false);
+   d.putBoolean("mixOriginal",true);d.putString("extraAudio",ExtraAudioTracks.encode(List.of(ExtraAudioTracks.Track.fromFile(b,2400))));
+   m.restore(d);var p=preview(m);try{
+    var info=call(p,"inspect",new Class[]{});var route=(PreviewAudioRoute.Plan)field(info,"nativePlan");
+    assertEquals(1,route.extras().size());assertEquals(b,PreviewAudioRoute.at(route.extras().get(0),100).uri());
+    assertEquals(a,PreviewAudioRoute.at(route.videoSources(),100).uri());assertTrue(((List<?>)field(info,"audio")).isEmpty());
+   }finally{p.dismiss();}
+  }
+ }
+
 }

@@ -17,10 +17,11 @@ final class PreviewAudioRoute {
  record Piece(Uri uri,long start,long end,long sourceStart,int speed,int gain){
   long sourceAt(long position){return sourceStart+ClipRatePolicy.sourceOffset(Math.max(0,Math.min(end-1,position)-start),speed);}
  }
- record Plan(List<Piece> clips,List<Piece> music,List<Piece> videoSources){
-  Plan(List<Piece> clips,List<Piece> music){this(clips,music,List.of());}
-  Plan{clips=List.copyOf(clips);music=List.copyOf(music);videoSources=List.copyOf(videoSources);}
-  boolean active(){return !clips.isEmpty()||!music.isEmpty();}
+ record Plan(List<Piece> clips,List<Piece> music,List<Piece> videoSources,List<List<Piece>> extras){
+  Plan(List<Piece> clips,List<Piece> music){this(clips,music,List.of(),List.of());}
+  Plan(List<Piece> clips,List<Piece> music,List<Piece> sources){this(clips,music,sources,List.of());}
+  Plan{clips=List.copyOf(clips);music=List.copyOf(music);videoSources=List.copyOf(videoSources);extras=extras.stream().map(List::copyOf).toList();}
+  boolean active(){return !clips.isEmpty()||!music.isEmpty()||extras.stream().anyMatch(x->!x.isEmpty());}
  }
  static Plan plan(List<Film.Clip> clips,List<Boolean> hasAudio,CrossfadeTimeline.Plan schedule,
                   TimelineMixPolicy.Plan mix,Uri music,long musicMs,long delay,List<AudioCutTrack.Span> cuts){
@@ -39,12 +40,21 @@ final class PreviewAudioRoute {
   }
   return new Plan(originals,sound);
  }
+ static Plan withExtras(Plan base,List<ExtraAudioTracks.Input> tracks,List<Integer> gains,long total){
+  List<List<Piece>> lanes=new ArrayList<>();
+  for(int n=0;n<tracks.size();n++){
+   var track=tracks.get(n).track();var pieces=new ArrayList<Piece>();int gain=gains.get(n);
+   if(gain>0)for(var p:MontagePunch.pieces(total,track.offsetMs(),track.sourceMs(),track.cuts(),false))pieces.add(new Piece(track.source(),p.at(),p.at()+p.to()-p.from(),p.from(),100,gain));
+   lanes.add(pieces);
+  }
+  return new Plan(base.clips,base.music,base.videoSources,lanes);
+ }
  static Piece at(List<Piece> parts,long ms){for(var p:parts)if(ms>=p.start&&ms<p.end)return p;return null;}
  private Lane original,standby;
- private final Lane music;
+ private final Lane music;private final List<Lane> extras;
  PreviewAudioRoute(Context context,Plan plan,Consumer<String> error){
   original=new Lane(context,plan.clips,plan.videoSources,error);
-  music=new Lane(context,plan.music,List.of(),error);
+  music=new Lane(context,plan.music,List.of(),error);extras=plan.extras.stream().map(p->new Lane(context,p,List.of(),error)).toList();
  }
  void sync(long at,boolean playing,boolean force){
   if(original.closed)return;
@@ -54,7 +64,7 @@ final class PreviewAudioRoute {
    // Stop the previous clip before allowing the prepared one to play.
    original.close();original=standby;original.warming=false;standby=null;
   }
-  original.sync(at,playing,force||handoff);music.sync(at,playing,force);
+  original.sync(at,playing,force||handoff);music.sync(at,playing,force);for(var lane:extras)lane.sync(at,playing,force);
   // Pre-open one local PCM file shortly before a cut. Never open a second
   // video decoder for preloading, or start a player while still on the old clip.
   Piece next=null;
@@ -69,8 +79,8 @@ final class PreviewAudioRoute {
    standby.warming=true;standby.sync(next.start,false,true);
   }
  }
- long nextTick(long at){return Math.max(10,Math.min(original.nextTick(at),music.nextTick(at)));}
- void close(){original.close();music.close();if(standby!=null){standby.close();standby=null;}}
+ long nextTick(long at){long next=Math.min(original.nextTick(at),music.nextTick(at));for(var lane:extras)next=Math.min(next,lane.nextTick(at));return Math.max(10,next);}
+ void close(){original.close();music.close();for(var lane:extras)lane.close();if(standby!=null){standby.close();standby=null;}}
  private static final class Lane {
   final Context context;final List<Piece> parts,sources;final Consumer<String> error;
   MediaPlayer player;

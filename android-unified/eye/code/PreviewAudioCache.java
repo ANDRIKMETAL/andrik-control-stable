@@ -41,7 +41,7 @@ final class PreviewAudioCache {
  static String name(Identity id,long from,long to){
   try{
    var d=MessageDigest.getInstance("SHA-256");
-   for(String part:List.of("preview-pcm-157",id.uri,Long.toString(id.size),Long.toString(id.modified),Long.toString(id.duration),id.epoch,Long.toString(from),Long.toString(to))){
+   for(String part:List.of("preview-pcm-156",id.uri,Long.toString(id.size),Long.toString(id.modified),Long.toString(id.duration),id.epoch,Long.toString(from),Long.toString(to))){
     d.update(part.getBytes(StandardCharsets.UTF_8));d.update((byte)0);
    }
    byte[] hash=d.digest();StringBuilder hex=new StringBuilder();
@@ -122,6 +122,6 @@ final class PreviewAudioCache {
    }
    resolved.add(rebase(piece,wav));
   }
-  return new PreviewAudioRoute.Plan(resolved,plan.music(),plan.clips());
+  return new PreviewAudioRoute.Plan(resolved,plan.music(),plan.clips(),plan.extras());
  }
 }

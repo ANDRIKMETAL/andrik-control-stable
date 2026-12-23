@@ -54,6 +54,8 @@ final class MontageProject extends LinearLayout {
  private ProjectPreview inlinePreview;
  // A listening choice for the transport only. Never written to the draft or export.
  private boolean monitorVideo;
+ private final java.util.Map<String,LinkedClipAudio.Binding> linkedAudio=new java.util.LinkedHashMap<>();
+ private final java.util.Set<String> independentAudio=new java.util.HashSet<>();
  private Segment posterSegment, displayedPoster, pinchClip;
  private long pinchAt;
  private ReframePolicy.Key pinchOld;
@@ -170,6 +172,7 @@ final class MontageProject extends LinearLayout {
  static final class Segment {
   final Uri uri; final long duration; final int width,height; final boolean audio;
   String vpsName;
+  String clipId=java.util.UUID.randomUUID().toString().replace("-", "");
   Uri detached;
   boolean mutedByDetach;
   String sceneName="",sceneNote=""; boolean sceneLocked;
@@ -254,6 +257,7 @@ final class MontageProject extends LinearLayout {
   MontageUi.add(audioPanel,"Подсказки для склеек",false,this::showPartList);
   MontageUi.add(audioPanel,"Добавить отдельную аудиодорожку",false,()->home.pickTimelineAudio(1));
   MontageUi.add(audioPanel,"Извлечь звук выбранного видео",false,this::detachClipAudio);
+  MontageUi.add(audioPanel,"Сделать выбранный звук фоном",false,this::releaseLinkedAudio);
   studioAudioInfo=audioPanel.studioControls(()->editTrackFades(audioTrack),this::chooseEffect,this::removeEffect);
   MontageUi.add(audioPanel,"Звуковой спектр",false,this::configureVisualizer);
   MontageUi.label(mediaPanel,"Оформление",16,MontageUi.INK).setAccessibilityHeading(true);
@@ -360,7 +364,7 @@ final class MontageProject extends LinearLayout {
  }
  private void refreshAudioLane(){
   if(audioLane==null)return;
-  if(clips.isEmpty()){audioLane.zoomKeys(List.of());header.position(0,0);timeline.spectrum(null,-1);return;}
+  if(clips.isEmpty()){audioLane.show(List.of(),List.of(List.of()),List.of(),List.of(),List.of(),0,0,0,-1,false);audioLane.extractions(0);audioLane.partMarkers(List.of());audioLane.rhythmMarkers(List.of());audioLane.zoomKeys(List.of());audioLane.videoArt(List.of(),-1,List.of());header.position(0,0);timeline.spectrum(null,-1);return;}
   long total=projectLength(),at=0;
   List<AudioCutLane.Span> videoRows=new ArrayList<>(),textRows=new ArrayList<>(),effectsRows=new ArrayList<>();
   List<List<AudioCutLane.Span>> audioRows=new ArrayList<>();
@@ -420,7 +424,7 @@ final class MontageProject extends LinearLayout {
  }
  private void refreshVideoArt(){
   if(audioLane==null)return;
-  if(clips.isEmpty()){audioLane.zoomKeys(List.of());header.position(0,0);timeline.spectrum(null,-1);return;}
+  if(clips.isEmpty()){audioLane.show(List.of(),List.of(List.of()),List.of(),List.of(),List.of(),0,0,0,-1,false);audioLane.extractions(0);audioLane.partMarkers(List.of());audioLane.rhythmMarkers(List.of());audioLane.zoomKeys(List.of());audioLane.videoArt(List.of(),-1,List.of());header.position(0,0);timeline.spectrum(null,-1);return;}
   var clock=crossfadeClock();
   ArrayList<Bitmap> images=new ArrayList<>(clips.size());
   for(Segment clip:clips)images.add(thumbnails.get(clip.uri));
@@ -899,6 +903,7 @@ final class MontageProject extends LinearLayout {
   }catch(IllegalArgumentException ex){message("Проверь границы клипа.");}
  }
  private void storeAudio(int track,List<AudioCutTrack.Span> next,int cursor){
+  if(!allowIndependentEdit(track))return;
   checkpoint();releasePreview();cancelAccents();monitorVideo=false;
   if(track==0)musicCuts=List.copyOf(next);
   else {
@@ -908,7 +913,7 @@ final class MontageProject extends LinearLayout {
   updateMusic();refresh();persist();
  }
  private void editAudio(int track,int index,java.util.function.UnaryOperator<List<AudioCutTrack.Span>> change,int cursor){
-  if(!studioIdle()||!validTrack(track))return;
+  if(!studioIdle()||!validTrack(track)||!allowIndependentEdit(track))return;
   var old=trackPieces(track);
   if(index<0||index>=old.size())return;
   try{
@@ -955,6 +960,7 @@ final class MontageProject extends LinearLayout {
  private void splitAtAudioMarks(){
   int track=audioTrack;
   if(!studioIdle()||!validTrack(track)){message("Сначала выбери аудиодорожку.");return;}
+  if(!allowIndependentEdit(track))return;
   var original=trackPieces(track);
   if(original.isEmpty()||audioMarks.isEmpty()){message("Поставь метки внутри выбранной дорожки.");return;}
   List<AudioCutTrack.Span> cut=original;
@@ -976,7 +982,7 @@ final class MontageProject extends LinearLayout {
   }catch(IllegalArgumentException ex){message(ex.getMessage()==null?"Не удалось разделить по меткам.":ex.getMessage());}
  }
  private void trimAudio(int track,int index){
-  if(!validTrack(track)||!studioIdle())return;
+  if(!validTrack(track)||!studioIdle()||!allowIndependentEdit(track))return;
   var original=trackPieces(track);
   if(index<0||index>=original.size())return;
   var span=original.get(index);
@@ -1091,6 +1097,7 @@ final class MontageProject extends LinearLayout {
    var next=new ArrayList<>(extraTracks);next.add(extra);extraTracks=List.copyOf(next);audioTrack=extraTracks.size();
   }
   audioPiece=0;monitorVideo=false;
+  linkedAudio.put(extracted.uri().toString(),new LinkedClipAudio.Binding(clip.clipId,clip.uri.toString(),clip.begin(),clip.begin()+extracted.lengthMs(),clip.mute));
   clip.detached=extracted.uri();clip.mutedByDetach=!clip.mute;clip.mute=true;
   updateMusic();rebuildEdit();refresh();persist();
   message("Звук извлечён на "+laneName(audioTrack)+". Исходный клип не изменён.");showAudioLane();
@@ -1322,38 +1329,79 @@ final class MontageProject extends LinearLayout {
  }
  private void removeSelected(){
   if(!validSelection()||loading()||home.film.busy)return;
-  releasePreview();
-  Segment target=clips.get(selected);
-  LinearLayout box=MontageUi.column(home);box.setPadding(px(20),px(6),px(18),0);
-  label(box,"Файл останется на телефоне. Действие можно отменить.",14,MontageUi.SUB);
-  var choices=new java.util.LinkedHashMap<Integer,CheckBox>();
-  var sources=new java.util.HashMap<Integer,Uri>();
-  for(int n=0;n<=extraTracks.size();n++){
-   if(!validTrack(n))continue;
-   Uri source=trackSource(n);
-   boolean linked=source.equals(target.detached)&&clips.stream().noneMatch(s->s!=target&&source.equals(s.detached));
-   // Older drafts carry no owner. Never guess based on duration, row number or a mute flag.
-   if(!linked&&clips.size()>1)continue;
-   var check=new CheckBox(home);
-   check.setText("Убрать также "+(StudioPhotoProvider.isExtraction(home,source)?"извлечённый звук · "+laneName(n):"дорожку «"+laneName(n)+"»"));
-   check.setChecked(linked);check.setTextColor(MontageUi.INK);check.setMinHeight(px(48));box.addView(check);
-   choices.put(n,check);sources.put(n,source);
+  checkpoint();releasePreview();Segment removed=clips.remove(selected);
+  if(clips.isEmpty()){
+   ++fileRequest;restore(new Bundle());persist();message("Монтажный стол очищен. Добавь новый ролик.");return;
   }
-  new AlertDialog.Builder(home).setTitle("Удалить клип "+(selected+1)+" из монтажа?").setView(box)
-   .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(dialog,which)->{
-    if(!validSelection()||clips.get(selected)!=target||loading()||home.film.busy)return;
-    for(int n:choices.keySet())if(!validTrack(n)||!sources.get(n).equals(trackSource(n)))return;
-    checkpoint();releasePreview();clips.remove(selected);
-    for(int n=extraTracks.size();n>=0;n--)if(choices.containsKey(n)&&choices.get(n).isChecked())removeTrack(n);
-    if(clips.isEmpty()){videoPunch=null;monitorVideo=false;header.showPoster(null);displayedPoster=null;}
-    updateMusic();select(Math.min(selected,clips.size()-1));message("");
-   }).show();
+  if(removed.detached!=null&&!independentAudio.contains(removed.detached.toString())&&clips.stream().noneMatch(c->removed.detached.equals(c.detached))){int track=trackOf(removed.detached.toString());if(track>=0)removeTrack(track);}
+  reconcileLinkedAudio();cleanLegacyAudio(false);
+  updateMusic();select(Math.min(selected,clips.size()-1));message("");
+ }
+ private int trackOf(String uri){
+  if(music!=null&&music.toString().equals(uri))return 0;
+  for(int n=0;n<extraTracks.size();n++)if(extraTracks.get(n).source().toString().equals(uri))return n+1;
+  return -1;
+ }
+ private Segment linkedOwner(LinkedClipAudio.Binding b){return clips.stream().filter(c->c.clipId.equals(b.owner())).findFirst().orElse(null);}
+ private boolean linkedTrack(int n){return validTrack(n)&&linkedAudio.containsKey(trackSource(n).toString());}
+ private boolean allowIndependentEdit(int n){if(!linkedTrack(n))return true;message("Звук привязан к клипу. Звук → Сделать выбранный звук фоном.");return false;}
+ private void releaseLinkedAudio(){
+  if(!studioIdle()||!validTrack(audioTrack))return;
+  String uri=trackSource(audioTrack).toString();
+  if(!linkedAudio.containsKey(uri)&&!StudioPhotoProvider.isExtraction(home,trackSource(audioTrack))){message("Дорожка уже независимая.");return;}
+  checkpoint();releasePreview();linkedAudio.remove(uri);independentAudio.add(uri);
+  for(Segment c:clips)if(c.detached!=null&&c.detached.toString().equals(uri)){c.detached=null;c.mutedByDetach=false;}
+  refresh();persist();message("Дорожка стала независимой музыкой.");
+ }
+ private void clearCopyBinding(Segment copy,Segment owner){
+  if(owner.detached==null)return;
+  var old=linkedAudio.get(owner.detached.toString());
+  copy.detached=null;copy.mutedByDetach=false;
+  if(old!=null)copy.mute=old.wasMuted();else if(owner.mutedByDetach)copy.mute=false;
+ }
+ private void reconcileLinkedAudio(){
+  if(linkedAudio.isEmpty())return;
+  var clock=crossfadeClock();if(clock.starts().size()!=clips.size())return;
+  boolean changed=false;
+  for(var entry:new ArrayList<>(linkedAudio.entrySet())){
+   var binding=entry.getValue();var owner=linkedOwner(binding);int track=trackOf(entry.getKey());
+   if(track<0){linkedAudio.remove(entry.getKey());if(owner!=null){owner.mute=binding.wasMuted();owner.detached=null;owner.mutedByDetach=false;}changed=true;continue;}
+   if(owner==null||!owner.mute){removeTrack(track);changed=true;continue;}
+   try{
+    var place=LinkedClipAudio.place(binding,owner.uri.toString(),owner.begin(),owner.end(),owner.rate,clock.starts().get(clips.indexOf(owner)));
+    if(place==null){removeTrack(track);changed=true;continue;}
+    if(track==0){if(musicDelay!=place.offset()||!musicCuts.equals(place.cuts())){musicDelay=place.offset();musicCuts=place.cuts();resetAccents();changed=true;}}
+    else{var old=extraTracks.get(track-1);var next=old.withCuts(place.cuts()).withOffset(place.offset());if(!old.equals(next)){var list=new ArrayList<>(extraTracks);list.set(track-1,next);extraTracks=List.copyOf(list);changed=true;}}
+   }catch(IllegalArgumentException incomplete){/* while typing an invalid trim, keep the linked edit until valid */}
+  }
+  if(changed){releasePreview();updateMusic();}
+ }
+ private void cleanLegacyAudio(boolean history){
+  // Old extraction with no owner is not a permanent soundtrack. A single matching,
+  // muted source may be a valid prior edit; preserve it until a new clip is added.
+  var stale=new ArrayList<Integer>();
+  for(int n=0;n<=extraTracks.size();n++)if(validTrack(n)){
+   var source=trackSource(n);String uri=source.toString();
+   if(StudioPhotoProvider.isExtraction(home,source)&&!linkedAudio.containsKey(uri)&&!independentAudio.contains(uri)
+      &&clips.stream().noneMatch(c->source.equals(c.detached))){
+    boolean keep=false;
+    if(clips.size()==1){var c=clips.get(0);try{keep=c.audio&&c.mute&&trackOffset(n)==0&&AudioCutTrack.duration(trackPieces(n))<=c.timelineLength();}catch(IllegalArgumentException ignored){}}
+    if(!keep)stale.add(n);
+   }
+  }
+  if(stale.isEmpty())return;
+  if(history)checkpoint();releasePreview();
+  for(int i=stale.size()-1;i>=0;i--)removeTrack(stale.get(i));
+  for(var c:clips)if(c.audio&&c.detached==null)c.mute=false;
+  mixOriginal=true;updateMusic();if(history){refresh();persist();}
  }
  private boolean hasTrack(Uri uri){
   return uri!=null&&(uri.equals(music)||extraTracks.stream().anyMatch(t->uri.equals(t.source())));
  }
  private void unlinkExtraction(Uri source){
   if(source==null)return;
+  var binding=linkedAudio.remove(source.toString());independentAudio.remove(source.toString());
+  if(binding!=null){var owner=linkedOwner(binding);if(owner!=null&&owner.mute)owner.mute=binding.wasMuted();}
   for(Segment clip:clips)if(source.equals(clip.detached)){
    if(clip.mutedByDetach)clip.mute=false;
    clip.detached=null;clip.mutedByDetach=false;
@@ -1420,8 +1468,8 @@ final class MontageProject extends LinearLayout {
     if(ready==null){message(problem);return;}
     if(full()||rawProjectLength()+ready.meta().ms>MontagePolicy.MAX_MS){ready.file().delete();message("Проект достиг лимита клипов или длительности.");return;}
     Film.Meta meta=ready.meta();
-    checkpoint();clips.add(new Segment(ready.uri(),meta.ms,meta.w,meta.h,meta.audio));
-    selectImported();message("MP4 добавлен в монтаж. Исходник не изменён.");
+    checkpoint();clips.add(new Segment(ready.uri(),meta.ms,meta.w,meta.h,meta.audio));cleanLegacyAudio(false);
+    selectImported();warmImported(List.of(clips.get(clips.size()-1)),ticket);message("MP4 добавлен в монтаж. Исходник не изменён.");
     stripScroll.post(()->stripScroll.fullScroll(View.FOCUS_RIGHT));
    });
   },"andrik-import-mp4").start();
@@ -1465,14 +1513,14 @@ final class MontageProject extends LinearLayout {
      if(audioMs==0){message("Не удалось прочитать файл с одной аудиодорожкой.");return;}
      checkpoint();monitorVideo=false;
      if(!uris.get(0).equals(music)){unlinkExtraction(music);resetAccents();clearLaneWave();musicDelay=0;musicCuts=List.of();visualizer=visualizer.noSpectrum();}
-     music=uris.get(0);musicSourceMs=audioMs;retain(music);updateMusic();rebuildEdit();refresh();persist();message("");if(reopenPunch)showPunch(0);return;
+     music=uris.get(0);musicSourceMs=audioMs;mixOriginal=true;if(StudioPhotoProvider.isExtraction(home,music))independentAudio.add(music.toString());retain(music);updateMusic();rebuildEdit();refresh();persist();message("");if(reopenPunch)showPunch(0);return;
     }
     int beforeGrants=results.size();
     if(gallery)results.removeIf(seg->!retainDurableVideo(seg.uri));
     int noGrant=beforeGrants-results.size();
     if(!results.isEmpty()){
      checkpoint();for(Segment seg:results)if(!gallery&&seg.vpsName==null)retain(seg.uri);
-     clips.addAll(results);selectImported();
+     clips.addAll(results);cleanLegacyAudio(false);selectImported();warmImported(results,ticket);
      stripScroll.post(()->stripScroll.fullScroll(View.FOCUS_RIGHT));
     }
     int skipped=uris.size()-beforeGrants;
@@ -1483,6 +1531,7 @@ final class MontageProject extends LinearLayout {
   },"andrik-montage-file").start();
  }
  void refresh(){
+  if(!restoring)reconcileLinkedAudio();
   long raw=0;boolean valid=!clips.isEmpty();
   int missing=0;for(Segment s:clips)if(!available(s))missing++;
   boolean missingMusic=missingMixSource();
@@ -1582,7 +1631,7 @@ final class MontageProject extends LinearLayout {
   musicShiftClock.setText("Музыка с "+MontagePolicy.clock(at)+" · сдвинь фиолетовую полоску");
  }
  private void shiftMusic(long desired){
-  if(music==null||importing||home.film.busy){refreshShift(projectLength());return;}
+  if(music==null||importing||home.film.busy||!allowIndependentEdit(0)){refreshShift(projectLength());return;}
   long next=TimelineDragPolicy.offset(projectLength(),desired);
   if(next==musicDelay){refreshShift(projectLength());return;}
   checkpoint();cancelAccents();musicDelay=next;accentCoverage=0;releasePreview();monitorVideo=false;refresh();persist();
@@ -1974,6 +2023,7 @@ final class MontageProject extends LinearLayout {
    }).setNegativeButton("Отмена",null).show();
  }
  private void export(boolean fast){
+  reconcileLinkedAudio();cleanLegacyAudio(true);
   if(fast&&(!fastCompatible||checkedFast==null||!checkedFast.equals(fastRequest()))){checkFast();return;}
   if(loading()||home.film.busy||home.reading||home.modelBusy()){message("Сначала заверши обработку.");return;}
   if(clips.stream().anyMatch(s->!available(s))||music!=null&&!available(music)||extraTracks.stream().anyMatch(t->!available(t.source()))||studioAudio.effect()!=null&&!available(studioAudio.effect().uri())){
@@ -2003,6 +2053,13 @@ final class MontageProject extends LinearLayout {
   if(playable==null||sourceSeek==null)return;
   long start=previewStart(playable),end=previewEnd(playable);
   sourceSeek.setMax((int)Math.max(1,end-start));setPlayhead(playhead);
+ }
+ private void warmImported(List<Segment> imported,int ticket){
+  var items=new ArrayList<>(imported);java.util.Collections.reverse(items);
+  long budget=MontagePolicy.MAX_MS;
+  for(var clip:items){if(!clip.audio)continue;long end=Math.min(clip.duration,MontagePolicy.MAX_MS);if(end<350||end>budget)continue;budget-=end;
+   PreviewAudioWarm159.enqueue(home.getApplicationContext(),clip.uri,clip.duration,end,()->fileRequest!=ticket||home.isDestroyed()||home.film.tooHot());
+  }
  }
  private void selectImported(){
   monitorVideo=true;
@@ -2034,7 +2091,7 @@ final class MontageProject extends LinearLayout {
   Segment a=clips.get(selected);
   try{
    if(!MontagePolicy.canSplit(a.begin(),pointer,a.end())||!ClipRatePolicy.valid(pointer-a.begin(),a.rate)||!ClipRatePolicy.valid(a.end()-pointer,a.rate)){message("Поставь указатель внутри клипа: с каждой стороны должно остаться не меньше 0,35 с.");return;}
-   checkpoint();Segment b=a.copy();b.incoming=MontageTransitions.Settings.DEFAULT;
+   checkpoint();Segment b=a.copy();clearCopyBinding(b,a);b.incoming=MontageTransitions.Settings.DEFAULT;
    MontageEdgeMotion.Settings original=a.edgeMotion;
    a.edgeMotion=new MontageEdgeMotion.Settings(original.inStyle(),original.inMs(),0,0);
    b.edgeMotion=new MontageEdgeMotion.Settings(0,0,original.outStyle(),original.outMs());
@@ -2128,7 +2185,7 @@ final class MontageProject extends LinearLayout {
  private void duplicateSegment(){
   if(!validSelection()||importing)return;
   if(full()){message("В проекте уже 12 клипов.");return;}
-  checkpoint();clips.add(selected+1,clips.get(selected).copy());
+  checkpoint();var original=clips.get(selected);var copy=original.copy();clearCopyBinding(copy,original);clips.add(selected+1,copy);
   select(selected+1);message("Фрагмент добавлен повторно без копирования исходника.");
  }
  private void checkpoint(){
@@ -2231,6 +2288,7 @@ final class MontageProject extends LinearLayout {
   wholePreview.show();return true;
  }
  private ProjectPreview makeProjectPreview(boolean original){
+  reconcileLinkedAudio();cleanLegacyAudio(true);
   ArrayList<Film.Clip> sequence=new ArrayList<>();
   try{
    for(Segment seg:clips){
@@ -3490,10 +3548,12 @@ final class MontageProject extends LinearLayout {
    state.putBundle("studioAudio",sound);
   }
   SubtitleStorage.write(state,titles);
+  if(!linkedAudio.isEmpty()||!independentAudio.isEmpty())state.putBundle("linkedAudio157",LinkedClipAudio.save(linkedAudio,independentAudio));
   state.putInt("count",clips.size());
   for(int i=0;i<clips.size();i++){
    Segment seg=clips.get(i);Bundle clip=new Bundle();
    clip.putString("uri",seg.uri.toString());if(seg.vpsName!=null)clip.putString("vpsName",seg.vpsName);clip.putLong("duration",seg.duration);
+   clip.putString("clipId157",seg.clipId);
    if(seg.detached!=null){clip.putString("detached157",seg.detached.toString());clip.putBoolean("mutedByDetach157",seg.mutedByDetach);}
    if(!seg.sceneName.isEmpty())clip.putString("sceneName",seg.sceneName);
    if(!seg.sceneNote.isEmpty())clip.putString("sceneNote",seg.sceneNote);
@@ -3511,7 +3571,9 @@ final class MontageProject extends LinearLayout {
  }
  void restore(Bundle state){
   if(state==null)return;
+  if(state.getInt("count")==0){state=new Bundle();header.showPoster(null);displayedPoster=null;}
   closeInline();++posterRequest;posterSegment=null;
+  LinkedClipAudio.restore(state.getBundle("linkedAudio157"),linkedAudio,independentAudio);
   restoring=true;cancelPartScan();resetAccents();clearLaneWave();clips.clear();music=null;musicDelay=0;musicSourceMs=0;musicCuts=List.of();extraTracks=List.of();
   audioMarks=AccentPolicy.decode(state.getString("audioMarks"));partBank=PartMarkerBank.decode(state.getString("partMarkers131"));titles=List.of();
   requestedTimelineMusic=null;++timelineMusicTicket;audioCursor=0;audioCursorActive=false;monitorVideo=false;
@@ -3548,6 +3610,7 @@ final class MontageProject extends LinearLayout {
    seg.incoming=MontageDecor.read(c,"incoming130",null);
    seg.edgeMotion=MontageDecor.readEdge(c);
    seg.mask=ClipMask.read(c);
+   String id=c.getString("clipId157","");if(id.matches("[a-f0-9]{32}")&&clips.stream().noneMatch(x->id.equals(x.clipId)))seg.clipId=id;
    String detached=c.getString("detached157");
    if(detached!=null&&StudioPhotoProvider.isExtraction(home,Uri.parse(detached))){
     seg.detached=Uri.parse(detached);seg.mutedByDetach=seg.mute&&c.getBoolean("mutedByDetach157");
@@ -3568,7 +3631,16 @@ final class MontageProject extends LinearLayout {
    accentCoverage=Math.max(0,Math.min(MontagePolicy.MAX_MS,state.getInt("accentCoverage")));
    beatGrid=BeatGrid.decode(state.getString("beatGrid"));
   }
-  for(var seg:clips)if(!hasTrack(seg.detached)){seg.detached=null;seg.mutedByDetach=false;}
+  for(var entry:new ArrayList<>(linkedAudio.entrySet())){
+   var b=entry.getValue();var c=linkedOwner(b);if(c!=null&&hasTrack(Uri.parse(entry.getKey()))){c.detached=Uri.parse(entry.getKey());c.mutedByDetach=!b.wasMuted();}
+  }
+  for(var seg:clips){
+   if(!hasTrack(seg.detached)){if(seg.mutedByDetach)seg.mute=false;seg.detached=null;seg.mutedByDetach=false;continue;}
+   String uri=seg.detached.toString();int n=trackOf(uri);
+   if(!linkedAudio.containsKey(uri)&&!independentAudio.contains(uri))try{
+    if(seg.rate==100&&trackSourceLength(n)==seg.end()-seg.begin())linkedAudio.put(uri,new LinkedClipAudio.Binding(seg.clipId,seg.uri.toString(),seg.begin(),seg.end(),!seg.mutedByDetach));
+   }catch(IllegalArgumentException ignored){}
+  }
   // Old detached files might belong to a deleted clip. Let the user hear the video
   // first while keeping the entire existing mix available with a single tap.
   for(int n=0;n<=extraTracks.size();n++)if(validTrack(n)){

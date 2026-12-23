@@ -258,16 +258,14 @@ final class ProjectPreview {
   TimelineMixPolicy.Plan mix=levels.soundtrack();
   // Extra lanes or a music fade do not change which video owns the original sound.
   // Keep the crossfade compositor for actual overlaps, where both clips are audible.
-  boolean nativeMusic=!schedule.active()&&!studioAudio.fades()&&effect==null&&extra.isEmpty();
+  boolean nativeMusic=!schedule.active()&&!studioAudio.fades()&&effect==null&&extra.stream().noneMatch(x->x.track().fadeInMs()!=0||x.track().fadeOutMs()!=0);
   if(music!=null&&!musicCuts.isEmpty())AudioCutTrack.validate(musicCuts,musicUs/1000);
   var nativePlan=PreviewAudioRoute.plan(clips,metas.stream().map(m->m.audio).toList(),schedule,mix,
    nativeMusic?music:null,musicUs/1000,delay,musicCuts);
+  if(nativeMusic)nativePlan=PreviewAudioRoute.withExtras(nativePlan,extra,scaled.gains(),plan.durationMs());
   if(!nativePlan.clips().isEmpty()){
-   java.util.concurrent.atomic.AtomicInteger posted=new java.util.concurrent.atomic.AtomicInteger(-5);
    nativePlan=PreviewAudioCache.materialize(app,nativePlan,clips,metas.stream().map(m->m.ms).toList(),schedule,closed::get,
-    percent->{int prev=posted.get();if(percent>=prev+5||percent==100){posted.set(percent);home.runOnUiThread(()->{
-     if(!closed.get())status("Готовлю звук видео · "+percent+"%");
-    });}},
+    percent->{},
     (uri,from,to,file,stop,progress)->ClipAudioExtract.decodeInto(app,uri,from,to,file,stop,progress));
   }
   boolean nativeRoute=nativePlan.active();
@@ -306,7 +304,7 @@ final class ProjectPreview {
    }
    if(effect!=null)sequences.add(StudioAudio.effect(effect,levels.effectGain(),
     previewGap(app,gaps,effect.cue().offsetMs(),effect.audio()),audioSeekMs));
-   ExtraAudioTracks.appendPreview(app,sequences,gaps,extra,plan.durationMs(),scaled.gains(),audioSeekMs);
+   if(!nativeMusic)ExtraAudioTracks.appendPreview(app,sequences,gaps,extra,plan.durationMs(),scaled.gains(),audioSeekMs);
    Effects visual=MontageDecor.withTransitions(BrandOverlay.append(app,StudioVisualizer.withEffects(ReframeEffect.withTitles(clips,titles,schedule,punch),visualizer,plan.durationMs()),brand,plan.durationMs()),clips,projectTransition,schedule);
    return new CompositionInfo(video,sequences,visual,schedule.cuts(),
     plan.width(),plan.height(),delay,List.copyOf(gaps),metas,mix,schedule,nativePlan);
