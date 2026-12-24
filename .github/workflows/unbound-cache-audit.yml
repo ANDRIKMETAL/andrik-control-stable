@@ -1,4 +1,4 @@
-name: Unbound cache readiness audit
+name: Unbound bounded cache preparation
 on:
   push:
     branches: [diagnostics/unbound-prep-20261224]
@@ -10,7 +10,7 @@ concurrency:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 20
     steps:
       - name: Verify existing radio SSH connection
         env:
@@ -25,36 +25,97 @@ jobs:
           printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
           printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
-      - name: Read current preparation status only
+      - name: Resume only existing Unbound cache encoder when safe
         env:
           HOST: ${{ secrets.RADIO_SSH_HOST }}
           USER: ${{ secrets.RADIO_SSH_USER }}
         run: |
           set -euo pipefail
           ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I -' <<'PY'
-          import json, os, time, subprocess
+          import json, os, time, signal
           from pathlib import Path
           from urllib.request import urlopen
-          def live():
-            with urlopen('http://127.0.0.1:8080/status',timeout=6) as f: s=json.load(f)
-            m=s['runtimeMetricsR1160K']; a=m.get('rotationAudit',{})
-            print(json.dumps({'version':s.get('version'),'healthy':s.get('transportHealthy'),'publisher':m.get('publisherPid'),'current':str(s.get('current',{}).get('title','')),'clips':a.get('clips'),'preparation':a.get('preparation'),'audioBytes':m.get('audioBytesSubmitted'),'videoFrames':m.get('actualVideoFramesSubmitted')},ensure_ascii=False),flush=True)
-            return s,m,a
-          s,m,a=live()
-          root=Path('/var/cache/andrik-radio-r622/clips')
-          for p in root.glob('*'):
-            if 'unbound' in p.name.lower() or 'never-really-bound' in p.name.lower(): print('CACHE',p.name,p.stat().st_size,flush=True)
-          pid=m.get('nodePid')
-          if isinstance(pid,int) and pid>1:
-            print('NODE',pid,flush=True)
-            for p in Path('/proc').iterdir():
-              if not p.name.isdigit():continue
+          TARGET='Unbound'
+          ROOT=Path('/var/cache/andrik-radio-r622/clips')
+          SOURCE=ROOT/'unbound-6a7f152f92.mp4'
+          READY=ROOT/'unbound-6a7f152f92.r787-ready.mp4'
+          def read():
+              with urlopen('http://127.0.0.1:8080/status',timeout=6) as f:s=json.load(f)
+              m=s['runtimeMetricsR1160K'];a=m['rotationAudit'];p=a.get('preparation',{})
+              return s,m,a,p,p.get('current') or {}
+          def identity(pid, parent):
               try:
-                st=(p/'status').read_text();cmd=(p/'cmdline').read_bytes().split(b'\0')
-                if any(b'ffmpeg' in x for x in cmd[:1]) and any(b'unbound' in x.lower() or b'never-really-bound' in x.lower() for x in cmd):
-                  print('TARGET_PROCESS',p.name,next(x for x in st.splitlines() if x.startswith('State:')),flush=True)
-              except (OSError,StopIteration):pass
-          time.sleep(5);live()
+                  proc=Path('/proc')/str(pid)
+                  cmd=(proc/'cmdline').read_bytes().split(b'\0')
+                  st=(proc/'stat').read_text().rsplit(')',1)[1].split()
+                  if len(st)<20 or int(st[1])!=parent or not cmd or not cmd[0].endswith(b'ffmpeg'):return None
+                  if os.fsencode(SOURCE) not in cmd:return None
+                  if not any(x.startswith(os.fsencode(READY)+b'.part-') and x.endswith(b'.mp4') for x in cmd):return None
+                  if not (b'-progress' in cmd and b'pipe:1' in cmd):return None
+                  return st[19],st[0]
+              except (OSError,ValueError,IndexError):return None
+          def locate(parent):
+              rows=[]
+              for p in Path('/proc').iterdir():
+                  if p.name.isdigit():
+                      ident=identity(int(p.name),parent)
+                      if ident:rows.append((int(p.name),ident))
+              return rows[0] if len(rows)==1 else None
+          def stop(sig,frame):raise SystemExit(128+sig)
+          signal.signal(signal.SIGTERM,stop);signal.signal(signal.SIGHUP,stop);signal.signal(signal.SIGINT,stop)
+          deadline=time.monotonic()+1050
+          last=None;last_good=time.monotonic();last_log=0;override=None
+          def restore():
+              global override
+              if not override:return
+              pid,parent,stamp=override
+              ident=identity(pid,parent)
+              if ident and ident[0]==stamp and ident[1]!='T':
+                  try:
+                      s,m,a,p,c=read()
+                      if m.get('nodePid')==parent and c.get('title')==TARGET and c.get('paused') is True:
+                          os.kill(pid,signal.SIGSTOP)
+                          print('Restored current native pause on target process',flush=True)
+                  except Exception:
+                      # Failsafe: return the process to its known native paused state.
+                      if identity(pid,parent) and identity(pid,parent)[0]==stamp:os.kill(pid,signal.SIGSTOP)
+              override=None
+          try:
+              while time.monotonic()<deadline:
+                  s,m,a,p,c=read()
+                  clips=a.get('clips',[])
+                  target=[x for x in clips if x.get('title')==TARGET]
+                  if len(target)!=1:raise RuntimeError('Target not unique in active catalogue')
+                  if target[0].get('ready') is True:
+                      if not READY.is_file() or not Path(str(READY)+'.music-r1135-avsync-zero-pts').is_file():raise RuntimeError('Readiness marker missing')
+                      print('READY',sum(x.get('ready') is True for x in clips),len(clips),'file_bytes',READY.stat().st_size,'transport',s.get('transportHealthy'),flush=True)
+                      print('Native guard configuration unchanged; no service restart.',flush=True)
+                      break
+                  now=time.monotonic()
+                  metrics=(m.get('publisherPid'),m.get('audioBytesSubmitted'),m.get('actualVideoFramesSubmitted'))
+                  if last is None or (metrics[0]==last[0] and isinstance(metrics[1],int) and isinstance(metrics[2],int) and metrics[1]>last[1] and metrics[2]>last[2]):last_good=now
+                  last=metrics
+                  cpu=p.get('cpu');healthy=s.get('transportHealthy') is True and now-last_good<6
+                  parent=m.get('nodePid')
+                  if not isinstance(parent,int) or c.get('title')!=TARGET or c.get('stage')!='encoding':
+                      restore()
+                  else:
+                      row=locate(parent)
+                      if row:
+                          pid,(stamp,st)=row
+                          paused=c.get('paused') is True
+                          if not paused:override=None
+                          # Only a single already-running, nice(19), one-thread clip-cache encoder
+                          # may be resumed. Never change service/guard config, streams or queue.
+                          if paused and healthy and isinstance(cpu,(int,float)) and cpu<90 and st=='T':
+                              os.kill(pid,signal.SIGCONT);override=(pid,parent,stamp)
+                          elif paused and override and (not healthy or not isinstance(cpu,(int,float)) or cpu>=94):
+                              if st!='T':os.kill(pid,signal.SIGSTOP)
+                              override=None
+                      else:restore()
+                  if now-last_log>=15:
+                      print('PROGRESS',json.dumps({'percent':c.get('percent'),'paused':c.get('paused'),'cpu':cpu,'healthy':healthy,'ready':sum(x.get('ready') is True for x in clips),'total':len(clips),'override':bool(override)},ensure_ascii=False),flush=True);last_log=now
+                  time.sleep(2)
+              else:print('Bounded assist window ended; native guard remains enabled.',flush=True)
+          finally:restore()
           PY
-
-# Run scoped read-only readiness check on Dec 24.
