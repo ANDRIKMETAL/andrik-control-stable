@@ -56,3 +56,5 @@ jobs:
               except (OSError,StopIteration):pass
           time.sleep(5);live()
           PY
+
+# Run scoped read-only readiness check on Dec 24.
