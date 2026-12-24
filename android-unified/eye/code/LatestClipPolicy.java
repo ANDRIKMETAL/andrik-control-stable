@@ -12,7 +12,7 @@ final class LatestClipPolicy {
  static boolean repairsRequested(String clean){return clean.contains(" исправь дефекты")||clean.contains(" исправь недочеты");}
 
  static boolean generated(String name){
-  return name!=null&&name.matches("(?i)ANDRIK_[0-9]{13}_[a-f0-9]{8}[.]mp4");
+  return name!=null&&name.matches("(?i)ANDRIK_(?:[0-9]{13}_[a-f0-9]{8}|AGENT_[a-f0-9]{32})[.]mp4");
  }
 
  static boolean video(String type,String name){

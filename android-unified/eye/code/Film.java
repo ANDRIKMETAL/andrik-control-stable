@@ -25,6 +25,13 @@ import java.io.*;
 final class Film {
  final Home ui; Transformer tr; File file; boolean busy,test,ocrOk,audioExport; volatile boolean canceled; final Object publication = new Object(); boolean committed;
  private CrossfadeRender crossfadeRender;
+ private String agentOutputName;
+ // Only the native agent may reserve its uniquely named output; normal exports are unchanged.
+ void renderAgentShort(ShortRecipe recipe,Meta orig,String name,java.util.function.Consumer<Uri> completion){
+  if(busy||agentOutputName!=null||name==null||!name.matches("ANDRIK_AGENT_[a-f0-9]{32}[.]mp4"))throw new IllegalStateException("Invalid agent export");
+  agentOutputName=name;
+  try{renderShort(recipe,orig,completion);}finally{if(!busy)agentOutputName=null;}
+ }
  Film(Home u){ui=u;}
  static class Meta{
   int w,h; long ms;boolean audio;String fps; int bitrate;
@@ -488,9 +495,9 @@ final class Film {
    ui.runOnUiThread(()->{
     busy=false;ui.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     if(ui.exportProgress!=null)ui.exportProgress.clear();
-    if(canceled||requested!=ui.generation||!uiAlive())return;
-    if(wasStopped||!ui.powerReady()){if(wasStopped)ui.msg("Анализ остановлен. Проверь нагрев телефона.");return;}
-    if(failure!=null){ui.msg(failure);editOptions(recipe.source(),orig,0,true,recipe);return;}
+    if(canceled||requested!=ui.generation||!uiAlive()){agentOutputName=null;return;}
+    if(wasStopped||!ui.powerReady()){agentOutputName=null;if(wasStopped)ui.msg("Анализ остановлен. Проверь нагрев телефона.");return;}
+    if(failure!=null){boolean agent=agentOutputName!=null;agentOutputName=null;ui.msg(failure);if(!agent)editOptions(recipe.source(),orig,0,true,recipe);return;}
     // A masked player can be a strong subject even with zero face detections.
     Effect framing=result==null?null:new ShortsAutoFrame(result);
     java.util.function.Consumer<Uri> notify=out->{
@@ -498,6 +505,7 @@ final class Film {
      if(punch&&impact==null&&uiAlive())Toast.makeText(ui,"Сильных акцентов в этом отрезке не найдено: зум не добавлен.",Toast.LENGTH_LONG).show();
     };
     renderPlannedShort(recipe,orig,framing,impact,notify);
+    if(!busy)agentOutputName=null;
    });
   },"eye-short-analysis").start();
  }
@@ -977,7 +985,8 @@ final class Film {
     }
    }
    if(canceled)throw new IOException();
-   String name=(selfTest?"ANDRIK_SELFTEST_":project==null?"ANDRIK_":"ANDRIK_MONTAGE_")+System.currentTimeMillis()+"_"+UUID.randomUUID().toString().substring(0,8)+".mp4";
+   final String agentName=agentOutputName;
+   String name=agentName!=null?agentName:(selfTest?"ANDRIK_SELFTEST_":project==null?"ANDRIK_":"ANDRIK_MONTAGE_")+System.currentTimeMillis()+"_"+UUID.randomUUID().toString().substring(0,8)+".mp4";
    ContentValues v=new ContentValues();
    v.put(MediaStore.MediaColumns.DISPLAY_NAME,name);
    v.put(MediaStore.MediaColumns.RELATIVE_PATH,"Movies/ANDRIK");
@@ -1000,6 +1009,13 @@ final class Film {
     if(!FilmChecks.exportMatches(saved.w,saved.h,targetW,targetH,saved.ms,ms,saved.audio,expectAudio))throw new IOException();
     verifyTimelineAudio(dst,project);
     if(project.fastCut()!=null)FastTrim.verify(ui,dst,saved,project.fastCut());
+   }
+   if(agentName!=null){
+    error="Копия EYE Agent не прошла проверку перед сохранением";
+    Meta saved=new Meta(ui,dst);
+    if(!FilmChecks.exportMatches(saved.w,saved.h,targetW,targetH,saved.ms,ms,saved.audio,expectAudio))throw new IOException();
+    var audio=AudioMetadata.read(ui,dst);
+    if(audio.audioTracks()!=(expectAudio?1:0)||expectAudio&&!audio.sample())throw new IOException();
    }
    error="Android не подтвердил сохранение MP4 в Movies/ANDRIK";
    synchronized(publication){
@@ -1031,8 +1047,8 @@ final class Film {
      if(average!=null)measured+=" · ≈ "+average+" в среднем";
      details="\nКлипов: "+project.clipCount()+" · "+m+measured+(project.replacement()?"\nЗвук заменён"+(project.plan().loopMusic()?" · дорожка повторена.":"."):m.audio?"\nЗвук клипов сохранён там, где он включён." :project.studioEffect()?"":"\nБез звука.")+(project.studioEffect()?"\nЗвуковой эффект добавлен.":"")+"\nИсходники не изменены.";
     }
-    finish("Готово ✓  Movies/ANDRIK/"+name+details);
-    if(uiAlive()){ui.showVideoResult(result,m.ms);if(completion!=null)completion.accept(result);}
+    finish(agentName==null?"Готово ✓  Movies/ANDRIK/"+name+details:"MP4 сохранён. EYE Agent проверяет результат…");
+    if(uiAlive()){if(agentName==null)ui.showVideoResult(result,m.ms);if(completion!=null)completion.accept(result);}
    });
   }catch(Exception e){
    if(dst!=null)try{cr.delete(dst,null,null);}catch(Exception ignored){}
@@ -1058,6 +1074,7 @@ final class Film {
   ui.runOnUiThread(()->{if(file==job&&busy&&!canceled)progress(stage);});
  }
  void finish(String s){
+  agentOutputName=null;
   if(crossfadeRender!=null){crossfadeRender.close();crossfadeRender=null;}
   if(ui.exportProgress!=null)ui.exportProgress.clear();
   if(test)android.util.Log.i("EyeSelfTest",s);test=false;tr=null;busy=false;audioExport=false;if(file!=null)file.delete();file=null;ui.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);ui.msg(s);

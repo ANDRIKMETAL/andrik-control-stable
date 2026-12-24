@@ -304,7 +304,7 @@ public class Home extends Activity {
   hubItem("montage","Монтажный стол","Клипы, кадр и музыка");
   hubItem("exports","Готовые файлы","Сохранённые видео и звук");
   hubItem("video-master","Video Master","Проверка и просмотр видео");
-  hubItem("assistant","ИИ-помощник","Текст и сценарии");
+  hubItem("assistant","ИИ-помощник","EYE Agent · задачи и сценарии");
   hubItem("screen","Управление экраном","CapCut и тест нажатия");
   hubItem("media-library","Медиатека","Видео, поиск и избранное");
   hubItem("files","Файлы","Текст, папки и дубли");
@@ -418,6 +418,7 @@ public class Home extends Activity {
   if("montage".equals(key)&&montage!=null)montage.recheckMedia();
   if("phone".equals(key)&&diagnostics!=null)refreshDiagnostics();
   if("history".equals(key)&&history!=null)history.setText(taskHistory());
+  if("assistant".equals(key)&&eyeAgent!=null)eyeAgent.show();
   dashboard.post(()->dashboard.scrollTo(0,0));
  }
  private void updateMontageChrome(){
@@ -571,6 +572,8 @@ public class Home extends Activity {
   command.setHintTextColor(SUBTLE);command.setBackground(bg(this,CARD));command.setPadding(px(this,14),px(this,12),px(this,14),px(this,12));command.setMinHeight(px(this,50));
   list.addView(command);
   add("Разобрать команду",MAIN_ACTION,this::parse);
+  line("EYE AGENT · локальный планировщик задач",16,ACCENT);
+  eyeAgent=new EyeAgentPanel(this,list);
   add("Мои сценарии",0xff14364e,this::scenarios);
   if(LocalInference.INCLUDED)add("Модель Qwen · эксперимент",0xff0f4654,this::localChat);
 
@@ -669,6 +672,8 @@ public class Home extends Activity {
   });
  }
  LocalInference localModel;
+ EyeAgentPanel eyeAgent;
+ void agentChooseFolder(){chooseLatestFolder(0,false);}
  boolean modelBusy(){return localModel!=null&&localModel.isBusy();}
  SmartShorts smartShorts;
  Film film=new Film(this); Uri last,lastAudio;TextView service;int length=30;boolean reading;
@@ -696,7 +701,7 @@ public class Home extends Activity {
  }
  void msg(String s){if(status!=null&&!isDestroyed()){status.setText(s);status.post(()->status.requestRectangleOnScreen(new Rect(0,0,status.getWidth(),Math.min(status.getHeight(),px(this,96)))));}}
  int generation;
- void stopAll(){if(montage!=null){montage.studio.cancel();montage.photos.cancel();montage.director.cancel();}if(smartShorts!=null)smartShorts.stop();if(mediaLibrary!=null)mediaLibrary.cancel();if(master!=null)master.cancelDiagnosis(true);if(vps!=null)vps.stop("Остановлено.");if(montage!=null)montage.cancelImport();if(resultPlayer!=null)resultPlayer.releaseMedia(true);generation++;inventoryPickerGeneration=-1;if(inventoryCancel!=null)inventoryCancel.cancel();latestAfterFolder=0;latestRepairAfterFolder=false;if(latestCancel!=null)latestCancel.cancel();if(playerDialog!=null)playerDialog.dismiss();if(localModel!=null)localModel.cancel();if(Eye.current!=null)Eye.current.stopEye();if(mic!=null){mic.cancel();mic.destroy();mic=null;}film.stop();recordTask("Остановлено владельцем");msg("Стоп · режим управления выключен");}
+ void stopAll(){if(eyeAgent!=null)eyeAgent.pause();if(montage!=null){montage.studio.cancel();montage.photos.cancel();montage.director.cancel();}if(smartShorts!=null)smartShorts.stop();if(mediaLibrary!=null)mediaLibrary.cancel();if(master!=null)master.cancelDiagnosis(true);if(vps!=null)vps.stop("Остановлено.");if(montage!=null)montage.cancelImport();if(resultPlayer!=null)resultPlayer.releaseMedia(true);generation++;inventoryPickerGeneration=-1;if(inventoryCancel!=null)inventoryCancel.cancel();latestAfterFolder=0;latestRepairAfterFolder=false;if(latestCancel!=null)latestCancel.cancel();if(playerDialog!=null)playerDialog.dismiss();if(localModel!=null)localModel.cancel();if(Eye.current!=null)Eye.current.stopEye();if(mic!=null){mic.cancel();mic.destroy();mic=null;}film.stop();recordTask("Остановлено владельцем");msg("Стоп · режим управления выключен");}
  void selfTest(){
   if(film.busy||reading||modelBusy()||!powerReady())return;
   int token=generation;reading=true;msg("Проверяю команды, OCR и короткий ролик…");
@@ -839,7 +844,7 @@ public class Home extends Activity {
  void recordTask(String event){
   // Call with app-defined event types only.
   switch(event){
-   case "Остановлено владельцем","Клип отправлен на локальную проверку","Проверка клипа не выполнена","Готовый ролик сохранён","Ошибка экспорта","Видео проверено","Текст распознан","OCR не прочитал текст","Звук M4A сохранён","Звук не извлечён","Подобран старт Shorts","Переход для Shorts не подтверждён" -> {}
+   case "EYE Agent: план создан","EYE Agent: результат проверен","Остановлено владельцем","Клип отправлен на локальную проверку","Проверка клипа не выполнена","Готовый ролик сохранён","Ошибка экспорта","Видео проверено","Текст распознан","OCR не прочитал текст","Звук M4A сохранён","Звук не извлечён","Подобран старт Shorts","Переход для Shorts не подтверждён" -> {}
    default -> {return;}
   }
   String stamp=new java.text.SimpleDateFormat("dd.MM HH:mm",Locale.ROOT).format(new Date());
@@ -911,6 +916,7 @@ public class Home extends Activity {
  };
  void parse(){
   String q=command.getText().toString().trim();
+  if(eyeAgent!=null&&EyeAgentPlan.routed(q)){showPanel("assistant");eyeAgent.propose(q);return;}
   Brain.Kind kind=Brain.parse(q);
   if(kind==Brain.Kind.STOP){stopAll();return;}
   if(film.busy||reading){msg("Дождись завершения текущего задания");return;}
@@ -1398,5 +1404,5 @@ public class Home extends Activity {
  }
  @Override protected void onPause(){if(smartShorts!=null)smartShorts.closePreview();if(master!=null)master.releasePreview();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(true);super.onPause();}
  protected void onStop(){if(montage!=null){montage.cancelReverseWork();montage.studio.cancel();if(montage.photos.busy())montage.photos.cancel();montage.director.cancel();montage.flushPending();}if(smartShorts!=null)smartShorts.stop();if(montage!=null){montage.closeProjectPreview();montage.cancelAccents();montage.cancelPartScan();}if(mediaLibrary!=null)mediaLibrary.cancel();if(master!=null)master.cancelDiagnosis(false);if(vps!=null){vps.cancelBiometric();vps.cancelRemoteWork();}if(playerDialog!=null)playerDialog.dismiss();super.onStop();if(localModel!=null)localModel.cancel();}
- protected void onDestroy(){if(readyExports!=null)readyExports.leave();if(montage!=null){montage.stopFileRequests();montage.photos.close();montage.studio.cancel();montage.director.close();}if(smartShorts!=null)smartShorts.close();if(mediaLibrary!=null)mediaLibrary.close();if(master!=null){master.cancelDiagnosis(false);master.closeQc();}if(vps!=null)vps.stop("Остановлено.");activePanel="";syncPanelBack();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(false);if(inventoryCancel!=null)inventoryCancel.cancel();if(latestCancel!=null)latestCancel.cancel();if(localModel!=null)localModel.close();monitor.removeCallbacks(checkPower);film.stop();if(mic!=null)mic.destroy();super.onDestroy();}
+ protected void onDestroy(){if(eyeAgent!=null)eyeAgent.close();if(readyExports!=null)readyExports.leave();if(montage!=null){montage.stopFileRequests();montage.photos.close();montage.studio.cancel();montage.director.close();}if(smartShorts!=null)smartShorts.close();if(mediaLibrary!=null)mediaLibrary.close();if(master!=null){master.cancelDiagnosis(false);master.closeQc();}if(vps!=null)vps.stop("Остановлено.");activePanel="";syncPanelBack();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(false);if(inventoryCancel!=null)inventoryCancel.cancel();if(latestCancel!=null)latestCancel.cancel();if(localModel!=null)localModel.close();monitor.removeCallbacks(checkPower);film.stop();if(mic!=null)mic.destroy();super.onDestroy();}
 }
