@@ -1,0 +1,58 @@
+name: Unbound cache readiness audit
+on:
+  push:
+    branches: [diagnostics/unbound-prep-20261224]
+permissions:
+  contents: read
+concurrency:
+  group: andrik-radio-production
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify existing radio SSH connection
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do test -n "${!v}"; done
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+      - name: Read current preparation status only
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I -' <<'PY'
+          import json, os, time, subprocess
+          from pathlib import Path
+          from urllib.request import urlopen
+          def live():
+            with urlopen('http://127.0.0.1:8080/status',timeout=6) as f: s=json.load(f)
+            m=s['runtimeMetricsR1160K']; a=m.get('rotationAudit',{})
+            print(json.dumps({'version':s.get('version'),'healthy':s.get('transportHealthy'),'publisher':m.get('publisherPid'),'current':str(s.get('current',{}).get('title','')),'clips':a.get('clips'),'preparation':a.get('preparation'),'audioBytes':m.get('audioBytesSubmitted'),'videoFrames':m.get('actualVideoFramesSubmitted')},ensure_ascii=False),flush=True)
+            return s,m,a
+          s,m,a=live()
+          root=Path('/var/cache/andrik-radio-r622/clips')
+          for p in root.glob('*'):
+            if 'unbound' in p.name.lower() or 'never-really-bound' in p.name.lower(): print('CACHE',p.name,p.stat().st_size,flush=True)
+          pid=m.get('nodePid')
+          if isinstance(pid,int) and pid>1:
+            print('NODE',pid,flush=True)
+            for p in Path('/proc').iterdir():
+              if not p.name.isdigit():continue
+              try:
+                st=(p/'status').read_text();cmd=(p/'cmdline').read_bytes().split(b'\0')
+                if any(b'ffmpeg' in x for x in cmd[:1]) and any(b'unbound' in x.lower() or b'never-really-bound' in x.lower() for x in cmd):
+                  print('TARGET_PROCESS',p.name,next(x for x in st.splitlines() if x.startswith('State:')),flush=True)
+              except (OSError,StopIteration):pass
+          time.sleep(5);live()
+          PY
