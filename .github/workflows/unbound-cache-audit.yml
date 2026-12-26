@@ -1,4 +1,4 @@
-name: Ne vyklyuchay target encoder audit
+name: Ne vyklyuchay verified encoder assist
 on:
   push:
     branches: [diagnostics/ne-vyklyuchay-prep-20261226]
@@ -10,7 +10,7 @@ concurrency:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 20
     steps:
       - name: Verify existing radio SSH connection
         env:
@@ -25,33 +25,117 @@ jobs:
           printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
           printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
-      - name: Identify only the current native target cache process
+      - name: Assist only existing target clip encoder when safe
         env:
           HOST: ${{ secrets.RADIO_SSH_HOST }}
           USER: ${{ secrets.RADIO_SSH_USER }}
         run: |
           set -euo pipefail
           ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I -' <<'PY'
-          import json, os, time
+          import json, os, time, signal, re
           from pathlib import Path
           from urllib.request import urlopen
+          TARGET='Не выключай!'
           ROOT=Path('/var/cache/andrik-radio-r622/clips')
-          for _ in range(2):
+          SOURCE=ROOT/'andrik-clip-1798242413760-78779ff339.mp4'
+          def equal_title(t):
+              return isinstance(t,str) and t.strip().casefold()==TARGET.casefold()
+          def read():
               with urlopen('http://127.0.0.1:8080/status',timeout=6) as f:s=json.load(f)
-              m=s['runtimeMetricsR1160K'];a=m['rotationAudit'];p=a.get('preparation',{});c=p.get('current') or {}
-              target=[x for x in a.get('clips',[]) if x.get('title','').strip().casefold()=='не выключай!']
-              print('AUDIT',json.dumps({'target':target,'preparation':p,'nodePid':m.get('nodePid'),'transport':s.get('transportHealthy'),'ready':sum(x.get('ready') is True for x in a.get('clips',[])),'total':len(a.get('clips',[]))},ensure_ascii=False),flush=True)
-              if len(target)==1 and target[0].get('ready') is True:break
-              if c.get('title','').strip().casefold()=='не выключай!':
-                  for q in Path('/proc').iterdir():
-                      if not q.name.isdigit():continue
-                      try:
-                          cmd=(q/'cmdline').read_bytes().split(b'\0')
-                          st=(q/'stat').read_text().rsplit(')',1)[1].split()
-                          if not cmd or not cmd[0].endswith(b'ffmpeg'):continue
-                          paths=[os.fsdecode(x) for x in cmd if x.startswith(os.fsencode(ROOT)+b'/')]
-                          if not paths or not any('.part-' in x for x in paths):continue
-                          print('ENCODER',json.dumps({'pid':q.name,'parent':st[1],'nice':st[16],'state':st[0],'paths':paths,'input_count':cmd.count(b'-i'),'progress':b'-progress' in cmd,'pipe':b'pipe:1' in cmd,'threads':[os.fsdecode(cmd[i+1]) for i,x in enumerate(cmd[:-1]) if x==b'-threads']},ensure_ascii=False),flush=True)
-                      except (OSError,ValueError,IndexError):pass
-              time.sleep(3)
+              m=s['runtimeMetricsR1160K'];a=m['rotationAudit'];p=a.get('preparation',{})
+              return s,m,a,p,p.get('current') or {}
+          def identity(pid,parent):
+              try:
+                  proc=Path('/proc')/str(pid)
+                  cmd=(proc/'cmdline').read_bytes().split(b'\0')
+                  st=(proc/'stat').read_text().rsplit(')',1)[1].split()
+                  if len(st)<20 or int(st[1])!=parent or not cmd or not cmd[0].endswith(b'ffmpeg'):return None
+                  if not (b'-progress' in cmd and b'pipe:1' in cmd):return None
+                  # The native clip preparation child has matching cached input and temporary output.
+                  inputs=[Path(os.fsdecode(cmd[i+1])) for i,x in enumerate(cmd[:-1]) if x==b'-i']
+                  if inputs.count(SOURCE)!=1:return None
+                  src=SOURCE
+                  if src.parent!=ROOT or src.suffix!='.mp4' or '.r787-ready' in src.name or not src.is_file():return None
+                  ready=ROOT/(src.stem+'.r787-ready.mp4')
+                  outs=[x for x in cmd if re.fullmatch(re.escape(os.fsencode(ready))+rb'\.part-[0-9]+-[0-9]+\.mp4',x)]
+                  if len(outs)!=1:return None
+                  if int(st[16])!=19:return None
+                  threads=[cmd[i+1] for i,x in enumerate(cmd[:-1]) if x==b'-threads']
+                  if not threads or any(t!=b'1' for t in threads):return None
+                  return st[19],st[0],src,ready
+              except (OSError,ValueError,IndexError):return None
+          def locate(parent):
+              rows=[]
+              for p in Path('/proc').iterdir():
+                  if p.name.isdigit():
+                      ident=identity(int(p.name),parent)
+                      if ident:rows.append((int(p.name),ident))
+              return rows[0] if len(rows)==1 else None
+          def stop(sig,frame):raise SystemExit(128+sig)
+          signal.signal(signal.SIGTERM,stop);signal.signal(signal.SIGHUP,stop);signal.signal(signal.SIGINT,stop)
+          deadline=time.monotonic()+1050
+          last=None;last_good=0;last_log=0;override=None;bound=None;seen=False
+          def restore():
+              global override
+              if not override:return
+              pid,parent,stamp,src=override
+              ident=identity(pid,parent)
+              if ident and ident[0]==stamp and ident[2]==src and ident[1]!='T':
+                  try:
+                      s,m,a,p,c=read()
+                      if m.get('nodePid')==parent and equal_title(c.get('title')) and c.get('paused') is True:
+                          os.kill(pid,signal.SIGSTOP)
+                          print('Restored native pause on target',flush=True)
+                  except Exception:
+                      ident=identity(pid,parent)
+                      if ident and ident[0]==stamp and ident[2]==src:os.kill(pid,signal.SIGSTOP)
+              override=None
+          try:
+              while time.monotonic()<deadline:
+                  s,m,a,p,c=read()
+                  clips=a.get('clips',[])
+                  target=[x for x in clips if equal_title(x.get('title'))]
+                  if len(target)>1:raise RuntimeError('Target not unique in active catalogue')
+                  if target:
+                      seen=True
+                      if target[0].get('ready') is True:
+                          if bound:
+                              ready=bound[1]
+                              if not ready.is_file() or not Path(str(ready)+'.music-r1135-avsync-zero-pts').is_file():raise RuntimeError('Readiness marker missing')
+                              print('Verified cache file bytes',ready.stat().st_size,flush=True)
+                          print('READY',sum(x.get('ready') is True for x in clips),len(clips),'transport',s.get('transportHealthy'),flush=True)
+                          print('Native guard configuration unchanged; no service restart.',flush=True)
+                          break
+                  now=time.monotonic()
+                  metrics=(m.get('publisherPid'),m.get('audioBytesSubmitted'),m.get('actualVideoFramesSubmitted'))
+                  if last and metrics[0]==last[0] and isinstance(metrics[1],int) and isinstance(metrics[2],int) and metrics[1]>last[1] and metrics[2]>last[2]:last_good=now
+                  last=metrics
+                  cpu=p.get('cpu');healthy=s.get('transportHealthy') is True and now-last_good<5
+                  parent=m.get('nodePid')
+                  if not target or not isinstance(parent,int) or not equal_title(c.get('title')) or c.get('stage')!='encoding':
+                      restore()
+                  else:
+                      row=locate(parent)
+                      if row:
+                          pid,(stamp,st,src,ready)=row
+                          if bound and bound!=(src,ready):raise RuntimeError('Cache source changed')
+                          if not bound:
+                              bound=(src,ready)
+                              print('TARGET_CACHE',src.name,'source_bytes',src.stat().st_size,flush=True)
+                          paused=c.get('paused') is True
+                          reason=c.get('pauseReason')
+                          if not paused:override=None
+                          if paused and reason=='cpu' and healthy and isinstance(cpu,(int,float)) and cpu<90 and st=='T':
+                              # Re-read native state before touching this exact process.
+                              s2,m2,a2,p2,c2=read();i2=identity(pid,parent)
+                              if m2.get('nodePid')==parent and equal_title(c2.get('title')) and c2.get('stage')=='encoding' and c2.get('paused') is True and c2.get('pauseReason')=='cpu' and s2.get('transportHealthy') is True and isinstance(p2.get('cpu'),(int,float)) and p2['cpu']<90 and i2 and i2== (stamp,'T',src,ready):
+                                  os.kill(pid,signal.SIGCONT);override=(pid,parent,stamp,src)
+                          elif paused and override and (reason!='cpu' or not healthy or not isinstance(cpu,(int,float)) or cpu>=94):
+                              restore()
+                      else:restore()
+                  if now-last_log>=15:
+                      print('PROGRESS',json.dumps({'found':seen,'current':c.get('title'),'stage':c.get('stage'),'percent':c.get('percent'),'paused':c.get('paused'),'reason':c.get('pauseReason'),'cpu':cpu,'healthy':healthy,'ready':sum(x.get('ready') is True for x in clips),'total':len(clips),'override':bool(override)},ensure_ascii=False),flush=True);last_log=now
+                  time.sleep(2)
+              else:print('Bounded assist window ended; native guard remains enabled.',flush=True)
+          finally:restore()
           PY
