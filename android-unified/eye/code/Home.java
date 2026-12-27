@@ -885,10 +885,14 @@ public class Home extends Activity {
    box.show();
   }).setNegativeButton("Закрыть",null).show();
  }
- String powerLimit(){
+ String powerLimit(){return powerLimit(true);}
+ // Reading a file's metadata and choosing a source do not start an encoder.
+ // A short playback may run on low battery, but not when the phone is overheated.
+ String previewPowerLimit(){return powerLimit(false);}
+ private String powerLimit(boolean checkCharge){
   Intent b=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-  return Brain.limit(getSystemService(BatteryManager.class).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY),
-    b==null?0:b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,0),getSystemService(PowerManager.class).getCurrentThermalStatus());
+  int percent=checkCharge?getSystemService(BatteryManager.class).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY):-1;
+  return Brain.limit(percent,b==null?0:b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,0),getSystemService(PowerManager.class).getCurrentThermalStatus());
  }
  boolean powerReady(){
   String warning=powerLimit();
@@ -1102,7 +1106,9 @@ public class Home extends Activity {
  }
  void pick(int code,int n){
   if(film.busy||reading||modelBusy()){msg("Уже идёт обработка.");return;}
-  if(code!=11&&code!=PICK_PREVIEW&&!powerReady())return;
+  // Opening Gallery/Files is not rendering. Manual Shorts remains selectable
+  // even when a low charge or thermal limit prevents heavyweight work.
+  if(code!=10&&code!=PICK_SCENE&&code!=11&&code!=PICK_PREVIEW&&!powerReady())return;
   length=n;
   if(code!=12){ClipSourcePicker.show(this,code,code,1,()->{});return;}
   Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
@@ -1297,8 +1303,12 @@ public class Home extends Activity {
    localModel.importModel(uri,LocalModels.forRequest(n),(ok,text)->{if(token==generation&&!isFinishing()&&!isDestroyed())msg(text);});
    return;
   }
-  if(n==10&&!powerReady())return;
-  if(n==10||n==11)film.open(uri,n==10,length);
+  // For manual Shorts, metadata/trim options remain available; the actual
+  // export rechecks the power guard in Film.renderShort.
+  if(n==10||n==11){
+   if(film.busy||reading||modelBusy()){msg("Сначала заверши обработку.");return;}
+   film.open(uri,n==10,length);
+  }
   if(n==12)ocr(uri,null);
   if(n==20){if(!reading&&!modelBusy())film.audioOnly(uri);else msg("Сначала заверши обработку.");}
   if(n==PICK_SCENE){if(!reading&&!modelBusy())film.chooseScene(uri,length);else msg("Сначала заверши обработку.");}

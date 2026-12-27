@@ -71,7 +71,16 @@ final class Film {
  }
  void chooseScene(Uri uri,int seconds){
   final long targetMs=1000L*Math.max(1,Math.min(seconds,ShortsFraming.MAX_SECONDS));
-  if(busy||!ui.powerReady())return;
+  if(busy)return;
+  String warning=ui.powerLimit();
+  if(!warning.isEmpty()){
+   // Keep the user's selected URI available instead of silently abandoning it.
+   new AlertDialog.Builder(ui).setTitle("Подбор по сценам отложен")
+    .setMessage(warning+" Можно выбрать отрезок вручную; экспорт будет доступен после снятия ограничения.")
+    .setPositiveButton("Выбрать вручную",(d,i)->open(uri,true,seconds))
+    .setNegativeButton("Отмена",null).show();
+   return;
+  }
   final int requested=ui.generation;
   busy=true;canceled=false;committed=false;
   ui.msg("Ищу заметную смену кадра в начале клипа…");
@@ -221,6 +230,12 @@ final class Film {
   String summary=m+"\nИсходник не меняется. Результат сохраню в Movies/ANDRIK.";
   CheckBox fit=new CheckBox(ui);fit.setText("Весь кадр с полями");
   if(shorts)formNote(l,summary);
+  TextView powerNote=shorts?formNote(l,""):null;
+  if(powerNote!=null){
+   powerNote.setTextColor(0xffffb48e);
+   powerNote.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
+   updateShortsPowerNote(powerNote,ui.powerLimit());
+  }
   LinearLayout times=new LinearLayout(ui);
   if(shorts)l.addView(times);
   EditText a=shorts?shortBoundary(times,"Начало",previous==null?"0":MontagePolicy.seconds(previous.start())):null;
@@ -229,7 +244,13 @@ final class Film {
   Button review=shorts?Home.button(ui,"Проверить отрезок",Home.CARD,()->{
    if(requested!=ui.generation||!uiAlive())return;
    if(busy||ui.reading||ui.modelBusy()){ui.msg("Сначала заверши обработку.");return;}
-   if(!ui.powerReady())return;
+   String previewWarning=ui.previewPowerLimit();
+   if(!previewWarning.isEmpty()){
+    updateShortsPowerNote(powerNote,previewWarning);
+    Toast.makeText(ui,previewWarning,Toast.LENGTH_LONG).show();
+    return;
+   }
+   updateShortsPowerNote(powerNote,ui.powerLimit());
    try{
     MasterPolicy.Window range=ShortsRange.parse(m.ms,a.getText().toString(),b.getText().toString());
     ui.getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(a.getWindowToken(),0);
@@ -333,7 +354,15 @@ final class Film {
    }
    if(!shorts&&(m.ms>600000||m.w>3840||m.h>3840)){ui.msg("Для полной копии выбери видео до 10 минут и 4K.");return;}
    if(!shorts&&color.getSelectedItemPosition()==0&&!blur.isChecked()){ui.msg("Выбери коррекцию цвета или размытие.");return;}
-   if(!ui.powerReady())return;
+   if(shorts){
+    String warning=ui.powerLimit();
+    updateShortsPowerNote(powerNote,warning);
+    if(!warning.isEmpty()){
+     ui.msg(warning);
+     Toast.makeText(ui,"Экспорт отложен. "+warning,Toast.LENGTH_LONG).show();
+     return; // Stay in the editor: all selections survive until a manual retry.
+    }
+   }else if(!ui.powerReady())return;
    int position=shorts?alignment.getSelectedItemPosition():0;
    dialog.dismiss();
    if(shorts){
@@ -343,6 +372,10 @@ final class Film {
     render(uri,m,start,end,false,false,1,color.getSelectedItemPosition(),blur.isChecked());
    }
   });
+ }
+ private void updateShortsPowerNote(TextView note,String warning){
+  note.setText(warning.isEmpty()?"":"Экспорт отложен. "+warning+" Настройки сохранены в этом окне.");
+  note.setVisibility(warning.isEmpty()?android.view.View.GONE:android.view.View.VISIBLE);
  }
  private TextView formNote(LinearLayout box,String text){
   TextView note=new TextView(ui);note.setText(text);note.setPadding(0,Home.px(ui,5),0,Home.px(ui,7));
