@@ -37,6 +37,15 @@ final class MasterBackend {
  @FunctionalInterface interface Detector {
   MasterContent.Hints detect(File pcm,MasterAnalysis.Result input,BooleanSupplier canceled)throws IOException;
  }
+ interface AlbumTrack {Scan scan();Options options();}
+ Render renderAlbumMaster(AlbumTrack track,String runId,BooleanSupplier canceled,Progress progress)throws Exception{
+  return renderAlbumMaster(track,runId,AlbumTags163.Edit.KEEP,canceled,progress);
+ }
+ Render renderAlbumMaster(AlbumTrack track,String runId,AlbumTags163.Edit edit,BooleanSupplier canceled,Progress progress)throws Exception{
+  if(track==null||track.scan()==null||track.scan().source()==null||track.scan().stats()==null||
+     runId==null||!runId.matches("AM-[0-9]{8}-[0-9]{6}-[a-f0-9]{8}"))throw new IOException("Некорректный план альбома.");
+  return run(track.scan().source(),track.options(),null,Double.NaN,true,canceled,progress,track.scan().stats(),DEST+"ALBUM/"+runId+"/",edit);
+ }
  record Auto(int intensity,MasterAnalysis.Result reference,Detector detector){}
  @FunctionalInterface interface Progress {void at(String stage,double fraction);}
  private record Meta(String title,String artist,String album,String depth,String bitrate,long millis,MasterFormats.Tags tags){}
@@ -101,15 +110,24 @@ final class MasterBackend {
   return gain;
  }
  private Render run(Source src,Options cfg,Auto auto,double albumGain,boolean save,BooleanSupplier canceled,Progress progress)throws Exception{
+  return run(src,cfg,auto,albumGain,save,canceled,progress,null,DEST,null);
+ }
+ private Render run(Source src,Options cfg,Auto auto,double albumGain,boolean save,BooleanSupplier canceled,Progress progress,
+                    MasterAnalysis.Result expected,String destination,AlbumTags163.Edit edit)throws Exception{
   validate(cfg);canceled=thermal(canceled,progress);lock(canceled,progress);
   File raw=null,fx=null,lev=null,encoded=null,mp3wave=null,tagged=null;
   boolean keep=false;
   try{
    sweep();
+   TrackLoudness.check(canceled);
+   final AlbumTags163.Data albumTags=expected==null?null:AlbumTags163.from(app,src.uri(),edit);
    Meta meta=meta(src.uri());
    raw=temp(".pcm");fx=temp(".pcm");lev=temp(".pcm");encoded=temp(cfg.format().ext);
    Scan before=scan(src,meta,raw,canceled,scale(progress,0,.26),"Декодирование и анализ оригинала");
    MasterAnalysis.Result b=before.stats();
+   if(expected!=null&&(b.frames()!=expected.frames()||b.channels()!=expected.channels()||b.rate()!=expected.rate()
+      ||Math.abs(b.lufsI()-expected.lufsI())>.15||Math.abs(b.truePeakDbtp()-expected.truePeakDbtp())>.25))
+    throw new IOException("Источник изменился после анализа. Пересчитай альбом.");
    int nativeRate=b.rate(),channels=b.channels();
    long frames=b.frames();
    int rate=cfg.rate()==0?nativeRate:cfg.rate();
@@ -143,6 +161,9 @@ final class MasterBackend {
     TrackLoudness.check(canceled);
     double gain=album?albumGain:cfg.normalize()?MasterSignal.needed(processed,want):0;
     double requestedGain=gain+correction;
+    // A very peaky track may legitimately finish below target. Do not trade its dynamics
+    // for a green loudness number: limit the amount we ask the peak limiter to catch.
+    if(expected!=null)requestedGain=Math.min(requestedGain,ceiling-processed.peakDb()+1.75);
     level(fx,lev,processed,requestedGain,ceiling,limited,canceled,scale(progress,.48,.66));
     progress.at(attempt==0?"Экспорт "+cfg.format():"Повторная проверка и экспорт",.69);
     if(cfg.format()==Format.MP3){
@@ -172,7 +193,11 @@ final class MasterBackend {
     break;
    }
    if(after==null||!encoded.isFile())throw new IOException("Экспорт не завершён.");
-   if(cfg.format()==Format.MP3&&(meta.title()!=null||meta.artist()!=null||meta.album()!=null)){
+   if(albumTags!=null&&!albumTags.empty()){
+    progress.at("Записываю теги и обложку в копию",.91);
+    tagged=temp(cfg.format().ext);AlbumTags163.write(encoded,tagged,cfg.format(),albumTags,canceled);
+    encoded.delete();encoded=tagged;tagged=null;
+   }else if(expected==null&&cfg.format()==Format.MP3&&(meta.title()!=null||meta.artist()!=null||meta.album()!=null)){
     tagged=temp(".mp3"); id3(encoded,tagged,meta,canceled);
     encoded.delete();encoded=tagged;tagged=null;
    }
@@ -180,7 +205,22 @@ final class MasterBackend {
    Uri saved=null;
    if(save){
     progress.at("Сохранение отдельной копии",.94);
-    saved=publish(src.name(),cfg.format(),encoded,canceled);
+    final MasterAnalysis.Result[] checked={after};
+    final BooleanSupplier checkCancel=canceled;final Format checkFormat=cfg.format();final int checkRate=rate;
+    final double checkCeiling=cfg.ceiling();
+    saved=publish(src.name(),cfg.format(),encoded,destination,canceled,expected==null?null:pending->{
+     var read=scan(new Source(pending,"verified"+checkFormat.ext),meta,null,checkCancel,
+         scale(progress,.95,.995),"Контроль сохранённой копии").stats();
+     verify(read,b,checkRate,checkFormat);
+     if(read.truePeakDbtp()>checkCeiling||read.clippedSamples()>0||Math.abs(read.lufsI()-checked[0].lufsI())>.15)
+      throw new IOException("Сохранённая копия не прошла контроль громкости или пиков.");
+     if(albumTags!=null&&!albumTags.empty())try(var in=app.getContentResolver().openInputStream(pending)){
+      if(in==null)throw new IOException("Не удалось открыть сохранённые теги.");
+      AlbumTags163.verify(in,albumTags);
+     }
+     checked[0]=read;
+    });
+    after=checked[0];
     journal(src,after,cfg.format(),null);
    }
    keep=true;
@@ -259,11 +299,12 @@ final class MasterBackend {
   return new Meta(t,a,al,bd,br,ms,new MasterFormats.Tags(t,a,al));
  }
  private static String tag(String s){return s==null||s.isBlank()?null:s.substring(0,Math.min(300,s.length()));}
- private Uri publish(String name,Format f,File file,BooleanSupplier canceled)throws IOException{
+ @FunctionalInterface interface Readback {void verify(Uri uri)throws IOException;}
+ private Uri publish(String name,Format f,File file,String destination,BooleanSupplier canceled,Readback readback)throws IOException{
   ContentResolver cr=app.getContentResolver();
   ContentValues v=new ContentValues();
   v.put(MediaStore.Audio.Media.DISPLAY_NAME,stem(name)+" · MASTER"+f.ext);
-  v.put(MediaStore.Audio.Media.MIME_TYPE,f.mime);v.put(MediaStore.Audio.Media.RELATIVE_PATH,DEST);
+  v.put(MediaStore.Audio.Media.MIME_TYPE,f.mime);v.put(MediaStore.Audio.Media.RELATIVE_PATH,destination);
   v.put(MediaStore.Audio.Media.IS_PENDING,1);
   Uri u=cr.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),v);
   if(u==null)throw new IOException("Не удалось создать файл в Music/ANDRIK/MASTERING.");
@@ -278,6 +319,7 @@ final class MasterBackend {
      throw new IOException("Размер сохранённого файла не совпадает.");
    }
    TrackLoudness.check(canceled);
+   if(readback!=null){readback.verify(u);TrackLoudness.check(canceled);}
    v.clear();v.put(MediaStore.Audio.Media.IS_PENDING,0);
    if(cr.update(u,v,null,null)!=1)throw new IOException("Не удалось опубликовать готовую копию.");
    ok=true;return u;

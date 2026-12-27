@@ -47,14 +47,14 @@ import java.util.function.Consumer;
 
 /** Phone UI for offline ANDRIK mastering; decoding, DSP and export live in MasterBackend. */
 public final class MasteringActivity extends Activity {
- private static final int PICK_AUDIO=101, PICK_ALBUM=102, PICK_REFERENCE=103, PICK_AND_MASTER=104;
+ private static final int PICK_AUDIO=101, PICK_ALBUM=102, PICK_REFERENCE=103, PICK_AND_MASTER=104, PICK_ALBUM_MASTER=105, PICK_ALBUM_COVER=106, PICK_TRACK_COVER=107;
  private static final int[] RATES={0,44100,48000,96000};
  private static final int[] BITRATES={128,192,256,320};
  private static final double[] TARGETS={-9,-10,-12,-14,-16};
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
  private final List<View> controls=new ArrayList<>();
  private static final String[] TABS={"Плеер","Авто","Профи","Ещё"};
- private final LinearLayout[] pages=new LinearLayout[5];
+ private final LinearLayout[] pages=new LinearLayout[6];
  private final Button[] tabs=new Button[4];
  private int pageIndex=-1;
  private ScrollView scroll,railScroll;
@@ -83,9 +83,25 @@ public final class MasteringActivity extends Activity {
  private List<MasterBackend.Source> album=List.of();
  private Uri albumUri;
  private File compareFile;
+ private List<MasterBackend.Source> albumMasterItems=List.of();
+ private Spinner albumMasterTarget,albumMasterPeak,albumMasterFormat;
+ private CheckBox albumMasterContrast;
+ private TextView albumMasterSelection,albumMasterReport,albumCoverLabel,albumTrackLabel;
+ private Spinner albumTrackChoice;
+ private EditText albumArtist,albumName,albumYear,albumGenre;
+ private CheckBox albumAutoNumbers;
+ private CoverChoice albumCover;
+ private Uri pendingTrackCover;
+ private final java.util.Map<Uri,CoverChoice> trackCovers=new java.util.HashMap<>();
+ private final java.util.Map<Uri,Integer> trackNumbers=new java.util.HashMap<>();
+ private record CoverChoice(String name,Uri uri,String mime,int width,int height,android.graphics.Bitmap preview){}
+ private android.widget.ImageView albumCoverPreview,albumTrackCoverPreview;
+ private static final double[] ALBUM_TARGETS={-12,-14,-15,-16,-18};
+ private static final double[] ALBUM_PEAKS={-1,-1.5,-2};
+ private static final MasterBackend.Format[] ALBUM_FORMATS={MasterBackend.Format.WAV24,MasterBackend.Format.FLAC,MasterBackend.Format.MP3,MasterBackend.Format.WAV16};
  private AtomicBoolean active;
  private long started, lastProgress;
- private boolean spinnerChanging, destroyed;
+ private boolean spinnerChanging, destroyed, albumMasterJob;
  private SharedPreferences prefs;
 
  @Override protected void onCreate(Bundle state){
@@ -156,6 +172,7 @@ public final class MasteringActivity extends Activity {
   button(load,"Выбрать трек",Home.MAIN_ACTION,()->pick(PICK_AUDIO),true);
   button(load,"Микшер партий · разделить песню",Home.CARD,this::openStemMixer,true);
   button(load,"Настроить автомастеринг",Home.CARD,()->showPage(1),true);
+  button(load,"ANDRIK ALBUM MASTER",Home.MAIN_ACTION,()->showPage(5),true);
   button(load,"Выбрать папку с треками",Home.CARD,()->pick(PICK_ALBUM),true);
   sourceLabel=text(load,"Трек не выбран.",15,Home.SUBTLE);
   tracks=spinner(load,null,new String[0]);tracks.setVisibility(View.GONE);
@@ -270,6 +287,8 @@ public final class MasteringActivity extends Activity {
   text(exporting,"Журнал текущей сессии",16,Home.ACCENT);
   log=text(exporting,prefs.getString("lastLog","Пока нет обработанных файлов."),14,Home.SUBTLE);
 
+  setupAlbumMaster(pages[5]);
+
   int index=Math.max(0,Math.min(MasterPresets.NAMES.length-1,prefs.getInt("slot",0)));
   preset.setSelection(index);loadPreset(index);
   preset.setOnItemSelectedListener(selected(i->{
@@ -319,6 +338,234 @@ public final class MasteringActivity extends Activity {
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);
   lp.setMargins(Home.px(this,2),0,Home.px(this,2),0);row.addView(t,lp);return t;
  }
+ private void setupAlbumMaster(LinearLayout page){
+  text(page,"ANDRIK ALBUM MASTER",23,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
+  text(page,"Signature · Сбалансированный",18,Home.ACCENT).setTypeface(Typeface.DEFAULT_BOLD);
+  text(page,"Сначала измеряем весь альбом, затем корректируем каждый трек относительно общего баланса. Оригиналы не изменяются.",15,Home.SUBTLE);
+  button(page,"Выбрать папку альбома",Home.CARD,()->pick(PICK_ALBUM_MASTER),true);
+  albumMasterSelection=text(page,"Папка альбома не выбрана.",14,Home.SUBTLE);
+  albumMasterTarget=spinner(page,"Цель альбома",new String[]{"−12 LUFS","−14 LUFS","−15 LUFS","−16 LUFS","−18 LUFS"});
+  albumMasterTarget.setSelection(Math.max(0,Math.min(ALBUM_TARGETS.length-1,prefs.getInt("album163.target",1))));
+  albumMasterTarget.setOnItemSelectedListener(selected(i->prefs.edit().putInt("album163.target",i).apply()));
+  albumMasterPeak=spinner(page,"Потолок True Peak альбома",new String[]{"−1 dBTP","−1,5 dBTP","−2 dBTP"});
+  albumMasterPeak.setSelection(Math.max(0,Math.min(ALBUM_PEAKS.length-1,prefs.getInt("album163.peak",1))));
+  albumMasterPeak.setOnItemSelectedListener(selected(i->prefs.edit().putInt("album163.peak",i).apply()));
+  albumMasterContrast=check(page,"Сохранить естественную разницу громкости песен",prefs.getBoolean("album163.contrast",true));
+  albumMasterContrast.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean("album163.contrast",on).apply());
+  text(page,"При включении тихие композиции сохраняют более мягкую подачу. При выключении все треки стремятся к одной выбранной цели. Защита пиков имеет приоритет.",14,Home.SUBTLE);
+  albumMasterFormat=spinner(page,"Формат альбома",new String[]{"WAV 24 бит · мастер","FLAC · без потерь","MP3 320 кбит/с","WAV 16 бит"});
+  albumMasterFormat.setSelection(Math.max(0,Math.min(ALBUM_FORMATS.length-1,prefs.getInt("album163.format",0))));
+  albumMasterFormat.setOnItemSelectedListener(selected(i->prefs.edit().putInt("album163.format",i).apply()));
+  text(page,"Исходная частота дискретизации; MP3 — до 48 кГц. Отдельная папка для каждой обработки.",14,Home.SUBTLE);
+  LinearLayout tags=section(page,"Теги и обложки альбома",false);
+  text(tags,"Пустое поле сохраняет поддерживаемый исходный тег. Общая обложка встраивается во все треки, индивидуальная имеет приоритет. MP3/FLAC лучше всего поддерживают теги; у WAV показ обложки зависит от плеера.",14,Home.SUBTLE);
+  albumArtist=albumTagField(tags,"Исполнитель","ANDRIK");
+  albumName=albumTagField(tags,"Название альбома","Оставить исходное");
+  albumYear=albumTagField(tags,"Год выпуска","Например 2027");
+  albumYear.setInputType(InputType.TYPE_CLASS_NUMBER);
+  albumGenre=albumTagField(tags,"Жанр","Например Melodic Metal");
+  albumCoverPreview=albumArtPreview(tags);
+  albumCoverLabel=text(tags,"Общая обложка: исходные изображения сохраняются",14,Home.SUBTLE);
+  button(tags,"Выбрать обложку альбома",Home.CARD,()->pick(PICK_ALBUM_COVER),true);
+  button(tags,"Убрать общую обложку",Home.CARD,()->{albumCover=null;updateAlbumTags();},true);
+  albumAutoNumbers=check(tags,"Пронумеровать песни по порядку списка",false);
+  albumAutoNumbers.setOnCheckedChangeListener((b,on)->updateAlbumTags());
+  albumTrackChoice=spinner(tags,"Отдельная песня",new String[]{"Сначала выбери папку"});
+  albumTrackChoice.setOnItemSelectedListener(selected(i->updateAlbumTags()));
+  albumTrackCoverPreview=albumArtPreview(tags);
+  albumTrackLabel=text(tags,"Выбери папку альбома.",14,Home.SUBTLE);
+  button(tags,"Индивидуальная обложка песни",Home.CARD,()->{
+   var selected=albumTrack();if(selected==null){alert("Выбери папку альбома","Сначала выбери альбом.");return;}
+   pendingTrackCover=selected.uri();pick(PICK_TRACK_COVER);
+  },true);
+  button(tags,"Убрать индивидуальную обложку",Home.CARD,()->{
+   var selected=albumTrack();if(selected!=null){trackCovers.remove(selected.uri());updateAlbumTags();}
+  },true);
+  button(tags,"Номер выбранной песни",Home.CARD,this::editAlbumTrackNumber,true);
+  text(tags,"True Peak — расчётное измерение. Максимум контролируется после записи готовой копии.",13,Home.SUBTLE);
+  button(page,"Проанализировать весь альбом",Home.CARD,()->runAlbumMaster(false),true);
+  button(page,"Обработать весь альбом",Home.MAIN_ACTION,()->runAlbumMaster(true),true);
+  text(page,"Отчёт · до / после",19,Home.ACCENT).setTypeface(Typeface.DEFAULT_BOLD);
+  albumMasterReport=text(page,prefs.getString("album163.report","Будут показаны показатели каждого трека и результат контрольного измерения."),15,Color.WHITE);
+  albumMasterReport.setTextIsSelectable(true);
+  button(page,"Скопировать отчёт",Home.CARD,()->{
+   android.content.ClipboardManager c=getSystemService(android.content.ClipboardManager.class);
+   if(c!=null){c.setPrimaryClip(android.content.ClipData.newPlainText("ANDRIK Album Master",albumMasterReport.getText()));status.setText("Отчёт скопирован.");}
+  },true);
+ }
+ private android.widget.ImageView albumArtPreview(LinearLayout parent){
+  var image=new android.widget.ImageView(this);image.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+  image.setContentDescription("Предпросмотр выбранной обложки");
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(Home.px(this,152),Home.px(this,152));
+  lp.gravity=android.view.Gravity.CENTER_HORIZONTAL;parent.addView(image,lp);image.setVisibility(View.GONE);return image;
+ }
+ private static void setArtPreview(android.widget.ImageView view,CoverChoice art){
+  if(view==null)return;view.setImageBitmap(art==null?null:art.preview());view.setVisibility(art==null?View.GONE:View.VISIBLE);
+ }
+ private EditText albumTagField(LinearLayout parent,String title,String hint){
+  text(parent,title,14,Home.SUBTLE);
+  EditText e=new EditText(this);e.setSingleLine(true);e.setTextColor(Color.WHITE);
+  e.setHintTextColor(Home.SUBTLE);e.setHint(hint);e.setContentDescription(title);
+  e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+  e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(250)});
+  parent.addView(e,new LinearLayout.LayoutParams(-1,-2));controls.add(e);return e;
+ }
+ private MasterBackend.Source albumTrack(){
+  if(albumTrackChoice==null||albumMasterItems.isEmpty())return null;
+  int i=albumTrackChoice.getSelectedItemPosition();
+  return i>=0&&i<albumMasterItems.size()?albumMasterItems.get(i):null;
+ }
+ private void updateAlbumTags(){
+  if(albumCoverLabel!=null)albumCoverLabel.setText(albumCover==null?"Общая обложка: исходные изображения сохраняются":"Общая обложка: "+albumCover.name()+" · "+albumCover.width()+"×"+albumCover.height());
+  setArtPreview(albumCoverPreview,albumCover);
+  if(albumTrackLabel==null)return;
+  var item=albumTrack();if(item==null){albumTrackLabel.setText("Выбери папку альбома.");setArtPreview(albumTrackCoverPreview,null);return;}
+  CoverChoice art=trackCovers.get(item.uri());Integer no=trackNumbers.get(item.uri());
+  setArtPreview(albumTrackCoverPreview,art==null?albumCover:art);
+  albumTrackLabel.setText("Обложка: "+(art!=null?art.name():albumCover!=null?"общая для альбома":"исходная")
+    +"\nНомер: "+(no!=null?no.toString():albumAutoNumbers.isChecked()?Integer.toString(position(albumTrackChoice)+1):"исходный"));
+ }
+ private void editAlbumTrackNumber(){
+  var item=albumTrack();if(item==null){alert("Выбери папку альбома","Сначала выбери альбом.");return;}
+  EditText number=new EditText(this);number.setSingleLine(true);number.setHint("Пусто = по общему правилу");
+  number.setInputType(InputType.TYPE_CLASS_NUMBER);
+  Integer old=trackNumbers.get(item.uri());if(old!=null)number.setText(Integer.toString(old));
+  var d=new AlertDialog.Builder(this).setTitle("Номер · "+item.name()).setView(number)
+    .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
+  d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+   String raw=number.getText().toString().strip();
+   if(raw.isEmpty())trackNumbers.remove(item.uri());
+   else try{int n=Integer.parseInt(raw);if(n<1||n>9999)throw new NumberFormatException();trackNumbers.put(item.uri(),n);}
+   catch(NumberFormatException e){number.setError("Номер от 1 до 9999");return;}
+   updateAlbumTags();d.dismiss();
+  }));d.show();
+ }
+ private CoverChoice readAlbumCover(Uri uri,AtomicBoolean ct)throws java.io.IOException{
+  String name="Обложка";
+  try(android.database.Cursor c=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
+   if(c!=null&&c.moveToFirst()&&c.getString(0)!=null)name=c.getString(0);
+  }catch(RuntimeException ignored){}
+  byte[] bytes;
+  try(java.io.InputStream in=getContentResolver().openInputStream(uri)){
+   if(in==null)throw new java.io.IOException("Не удалось открыть обложку.");
+   java.io.ByteArrayOutputStream data=new java.io.ByteArrayOutputStream();
+   byte[] buffer=new byte[65536];int n;
+   while((n=in.read(buffer))!=-1){TrackLoudness.check(ct::get);if(data.size()+n>8*1024*1024)throw new java.io.IOException("Обложка больше 8 МБ.");data.write(buffer,0,n);}
+   bytes=data.toByteArray();
+  }
+  android.graphics.BitmapFactory.Options info=new android.graphics.BitmapFactory.Options();info.inJustDecodeBounds=true;
+  android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,info);
+  if(!("image/jpeg".equals(info.outMimeType)||"image/png".equals(info.outMimeType))||info.outWidth<1||info.outHeight<1||
+      info.outWidth>8000||info.outHeight>8000||(long)info.outWidth*info.outHeight>36_000_000L)
+   throw new java.io.IOException("Выбери корректную обложку JPG или PNG (до 8 МБ и 36 Мп).");
+  android.graphics.BitmapFactory.Options small=new android.graphics.BitmapFactory.Options();
+  small.inSampleSize=1;while(Math.max(info.outWidth,info.outHeight)/small.inSampleSize>512)small.inSampleSize*=2;
+  android.graphics.Bitmap preview=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,small);
+  if(preview==null)throw new java.io.IOException("Обложка не читается.");
+  return new CoverChoice(name,uri,info.outMimeType,info.outWidth,info.outHeight,preview);
+ }
+ static int albumNameOrder(String a,String b){
+  var pattern=java.util.regex.Pattern.compile("^([0-9]+)");
+  var x=pattern.matcher(a);var y=pattern.matcher(b);boolean xn=x.find(),yn=y.find();
+  if(xn!=yn)return xn?-1:1;
+  if(xn){int c=new java.math.BigInteger(x.group(1)).compareTo(new java.math.BigInteger(y.group(1)));if(c!=0)return c;}
+  return String.CASE_INSENSITIVE_ORDER.compare(a,b);
+ }
+ private static String tagText(EditText e){String x=e.getText().toString().strip();return x.isEmpty()?null:x;}
+ private void runAlbumMaster(boolean export){
+  if(active!=null)return;
+  if(albumMasterItems.size()<2){pick(PICK_ALBUM_MASTER);return;}
+  List<MasterBackend.Source> items=List.copyOf(albumMasterItems);
+  double target=ALBUM_TARGETS[position(albumMasterTarget)],peak=ALBUM_PEAKS[position(albumMasterPeak)];
+  boolean contrast=albumMasterContrast.isChecked();
+  MasterBackend.Format output=ALBUM_FORMATS[position(albumMasterFormat)];
+  String artist=tagText(albumArtist),name=tagText(albumName),year=tagText(albumYear),genre=tagText(albumGenre);
+  if(export&&year!=null&&!year.matches("[1-9][0-9]{3}")){albumYear.setError("Год: 4 цифры");alert("Проверь год","Укажи четырёхзначный год или оставь поле пустым.");return;}
+  List<AlbumTags163.Edit> edits=new ArrayList<>();
+  for(int i=0;i<items.size();i++){
+   Uri uri=items.get(i).uri();CoverChoice art=trackCovers.getOrDefault(uri,albumCover);
+   Integer override=trackNumbers.get(uri);
+   String no=override!=null?override.toString():albumAutoNumbers.isChecked()?(i+1)+"/"+items.size():null;
+   edits.add(new AlbumTags163.Edit(null,artist,name,year,genre,no,art==null?null:art.uri()));
+  }
+  String id=export?AlbumMaster.runId():null;
+  String heading="ANDRIK Signature · Сбалансированный"
+    +"\nЦентр "+metric(target," LUFS")+" · потолок "+metric(peak," dBTP")
+    +" · "+(contrast?"с контрастом":"одинаковая цель")+" · "+output
+    +(export?"\nMusic/ANDRIK/MASTERING/ALBUM/"+id+"/":"")
+    +(export?"\nТеги: "+(artist!=null?artist+" · ":"")+(name!=null?name+" · ":"")+(year!=null?year+" · ":"")+(genre!=null?genre+" · ":"")+"остальные поддерживаемые поля сохраняются."
+      +(albumCover!=null?"\nОбщая обложка: "+albumCover.name():""):"");
+  albumMasterJob=true;
+  albumReport(heading+"\n\nАнализ начинается…");
+  work("Анализирую весь альбом",(ct,p)->{
+   List<MasterBackend.Scan> baseline=new ArrayList<>();
+   List<Integer> positions=new ArrayList<>();
+   List<String> rows=new ArrayList<>();
+   for(int i=0;i<items.size();i++)rows.add((i+1)+". "+items.get(i).name()+"\nОжидает анализа.");
+   int total=items.size();int failed=0,saved=0,limited=0;
+   double scanPart=export?.4:1;
+   for(int i=0;i<total;i++){
+    TrackLoudness.check(ct::get);
+    final int index=i;
+    MasterBackend.Source item=items.get(i);
+    try{
+     MasterBackend.Scan x=backend.analyze(item,ct::get,(stage,f)->p.at(
+       "Альбом · анализ "+(index+1)+"/"+total+" · "+stage,f<0?-1:scanPart*(index+f)/total));
+     if(!Double.isFinite(x.stats().lufsI())||!Double.isFinite(x.stats().truePeakDbtp()))throw new java.io.IOException("Нет измеримой громкости.");
+     baseline.add(x);positions.add(i);rows.set(i,albumRow(i,item.name(),x.stats(),Double.NaN,null,"Измерен."));
+    }catch(CancellationException stop){throw stop;}
+     catch(Exception error){failed++;rows.set(i,(i+1)+". "+item.name()+"\nОшибка анализа: "+reason(error));}
+    String snapshot=albumTable(heading,rows,"Анализ: "+(i+1)+"/"+total);
+    main(()->albumReport(snapshot));
+   }
+   if(baseline.size()<2)return new AlbumMasterUiResult(albumTable(heading,rows,"Нужны минимум две измеримые композиции. Экспорт не выполнялся."),"Альбом не обработан: недостаточно измеримых треков.");
+   List<AlbumMaster.Track> plan=AlbumMaster.plan(baseline,target,peak,contrast,output);
+   for(int i=0;i<plan.size();i++){
+    AlbumMaster.Track track=plan.get(i);int index=positions.get(i);
+    rows.set(index,albumRow(index,track.scan().source().name(),track.scan().stats(),track.options().target(),null,"Готов к обработке. "+toneSummary(track.options().dsp())));
+   }
+   String measured=albumTable(heading,rows,"Сравнительный анализ: "+baseline.size()+"/"+total+". "+(failed>0?"Ошибок: "+failed+". ":"")+"Индивидуальные цели рассчитаны.");
+   main(()->albumReport(measured));
+   if(!export)return new AlbumMasterUiResult(measured,"Анализ альбома готов: "+baseline.size()+"/"+total+".");
+   for(int i=0;i<plan.size();i++){
+    TrackLoudness.check(ct::get);
+    final int sequence=i,index=positions.get(i);
+    AlbumMaster.Track track=plan.get(i);MasterBackend.Render result=null;
+    try{
+     result=backend.renderAlbumMaster(track,id,edits.get(index),ct::get,(stage,f)->p.at(
+       "Альбом · мастер "+(sequence+1)+"/"+plan.size()+" · "+stage,
+       f<0?-1:scanPart+(1-scanPart)*(sequence+f)/plan.size()));
+     if(result.saved()==null)throw new java.io.IOException("Нет сохранённой копии.");
+     saved++;
+     boolean reached=Math.abs(result.after().lufsI()-track.options().target())<=.5;
+     if(!reached)limited++;
+     String verdict=reached?"Сохранён · цель достигнута.":"Сохранён · цель не достигнута, измеренный уровень указан.";
+     rows.set(index,albumRow(index,track.scan().source().name(),result.before().stats(),track.options().target(),result.after(),verdict+" "+toneSummary(result.applied().dsp())));
+    }catch(CancellationException stop){throw stop;}
+     catch(Exception error){failed++;rows.set(index,albumRow(index,track.scan().source().name(),track.scan().stats(),track.options().target(),null,"Ошибка экспорта: "+reason(error)));}
+    finally{deleteTemp(result);}
+    String snapshot=albumTable(heading,rows,"Сохранено "+saved+"/"+total+" · ошибок "+failed+" · отклонений цели "+limited);
+    main(()->albumReport(snapshot));
+   }
+   String result="Сохранено "+saved+" из "+total+" · ошибок "+failed+" · отклонений цели "+limited+".";
+   return new AlbumMasterUiResult(albumTable(heading,rows,result),result);
+  },done->{albumMasterJob=false;albumReport(done.report());status.setText(done.status());appendLog(done.status());});
+ }
+ private record AlbumMasterUiResult(String report,String status){}
+ private static String albumTable(String heading,List<String> rows,String summary){
+  return heading+"\n\n"+summary+"\n\n"+String.join("\n\n",rows);
+ }
+ private static String albumRow(int index,String name,MasterAnalysis.Result before,double target,MasterAnalysis.Result after,String state){
+  return (index+1)+". "+name
+   +"\nLUFS-I: "+metric(before.lufsI(),"")+" → "+(after==null?"—":metric(after.lufsI(),""))+(Double.isFinite(target)?"  (цель "+metric(target,"")+")":"")
+   +"\ndBTP: "+metric(before.truePeakDbtp(),"")+" → "+(after==null?"—":metric(after.truePeakDbtp(),""))
+   +"\nLRA: "+metric(before.lra(),"")+" → "+(after==null?"—":metric(after.lra(),""))
+   +"\n"+state;
+ }
+ private void albumReport(String value){
+  albumMasterReport.setText(value);
+  prefs.edit().putString("album163.report",value).apply();
+ }
  private void showPage(int page){
   if(pageIndex==page)return;
   pageIndex=page;
@@ -329,7 +576,7 @@ public final class MasteringActivity extends Activity {
    var bg=Home.bg(this,on?Home.MAIN_ACTION:Home.CARD);
    if(on)bg.setStroke(Home.px(this,2),Home.ACCENT);b.setBackground(bg);
   }
-  exportNav.setVisibility(page==4?View.GONE:View.VISIBLE);
+  exportNav.setVisibility(page>=4?View.GONE:View.VISIBLE);
   if(page==4)folderAuto.setVisibility(!album.isEmpty()&&position(mode)==0?View.VISIBLE:View.GONE);
   scroll.scrollTo(0,0);
   // Marshal the scroll after layout as hidden pages may have had a different height.
@@ -565,8 +812,12 @@ public final class MasteringActivity extends Activity {
  }
  private void pick(int kind){
   if(active!=null)return;
-  Intent i=new Intent(kind==PICK_ALBUM?Intent.ACTION_OPEN_DOCUMENT_TREE:Intent.ACTION_OPEN_DOCUMENT);
-  if(kind!=PICK_ALBUM){i.setType("audio/*");i.addCategory(Intent.CATEGORY_OPENABLE);}
+  boolean folder=kind==PICK_ALBUM||kind==PICK_ALBUM_MASTER;
+  Intent i=new Intent(folder?Intent.ACTION_OPEN_DOCUMENT_TREE:Intent.ACTION_OPEN_DOCUMENT);
+  if(!folder){boolean cover=kind==PICK_ALBUM_COVER||kind==PICK_TRACK_COVER;
+   i.setType(cover?"image/*":"audio/*");i.addCategory(Intent.CATEGORY_OPENABLE);
+   if(cover)i.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/jpeg","image/png"});
+  }
   i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
   try{startActivityForResult(i,kind);}
   catch(ActivityNotFoundException e){alert("Не удалось открыть «Файлы»","Выбор аудио недоступен на этом устройстве.");}
@@ -586,6 +837,26 @@ public final class MasteringActivity extends Activity {
    spinnerChanging=true;spinnerItems(tracks,names);tracks.setSelection(0);tracks.setVisibility(View.VISIBLE);spinnerChanging=false;
    analyze();
   });
+  if(request==PICK_ALBUM_MASTER)work("Читаю папку альбома",(ct,p)->backend.folder(uri,ct::get),items->{
+   if(items.size()<2){alert("Нужны минимум две композиции","Выбери папку с альбомом. Поддерживаются MP3, WAV, FLAC и другие аудиофайлы.");return;}
+   List<MasterBackend.Source> ordered=new ArrayList<>(items);
+   ordered.sort((a,b)->albumNameOrder(a.name(),b.name()));
+   albumMasterItems=List.copyOf(ordered);trackCovers.clear();trackNumbers.clear();pendingTrackCover=null;
+   String[] namesForTags=new String[ordered.size()];for(int j=0;j<ordered.size();j++)namesForTags[j]=(j+1)+". "+ordered.get(j).name();
+   spinnerItems(albumTrackChoice,namesForTags);albumTrackChoice.setSelection(0);updateAlbumTags();
+   StringBuilder names=new StringBuilder("Выбрано: "+items.size()+" треков");
+   for(int j=0;j<ordered.size();j++)names.append("\n").append(j+1).append(". ").append(ordered.get(j).name());
+   albumMasterSelection.setText(names.toString());
+   status.setText("Альбом выбран. Можно начать анализ.");showPage(5);
+  });
+  if(request==PICK_ALBUM_COVER||request==PICK_TRACK_COVER){
+   Uri track=pendingTrackCover;pendingTrackCover=null;
+   work("Открываю обложку",(ct,p)->readAlbumCover(uri,ct),art->{
+    if(request==PICK_ALBUM_COVER)albumCover=art;
+    else if(track!=null&&albumMasterItems.stream().anyMatch(x->x.uri().equals(track)))trackCovers.put(track,art);
+    updateAlbumTags();status.setText("Обложка выбрана.");
+   });
+  }
   if(request==PICK_REFERENCE)work("Анализирую эталон",(ct,p)->backend.analyze(backend.source(uri),ct::get,p),r->{
    reference=r;showReference();status.setText("Эталон готов: "+r.source().name());
   });
@@ -886,6 +1157,7 @@ public final class MasteringActivity extends Activity {
  private void finishFailure(AtomicBoolean token,Exception error,boolean canceled){
   if(active!=token)return;
   active=null;setWorking(false);
+  if(albumMasterJob){albumMasterJob=false;albumReport((canceled?"Остановлено · готовые копии сохранены.":"Обработка прервана: "+reason(error))+"\n\n"+albumMasterReport.getText());}
   if(canceled){status.setText("Остановлено. Уже сохранённые копии остались.");appendLog("Обработка остановлена.");return;}
   String line="Ошибка: "+reason(error);status.setText(line);appendLog(line);alert("Не удалось обработать",reason(error));
  }
