@@ -25078,6 +25078,43 @@ async function awakeningDelivery(request,env){
   return new Response(null,{status:410,headers:{'cache-control':'private, no-store','x-robots-tag':'noindex, nofollow, noarchive','x-andrik-retired':done?.value?'confirmed':'pending'}});
 }
 
+const STUDIO_RELEASE_164=Object.freeze({
+  'ANDRIK-STUDIO-164-BETA.apk':{size:89213694,sha:'9ddefdadd5463596e9d736f414f9616fdb8ad79bf2cca977cd0f73ab58f87521',type:'application/vnd.android.package-archive'},
+  'ANDRIK-STUDIO-164-licenses.zip':{size:1547904,sha:'aa3b8fd0255be16a9b8f612cb81f616267bbb9de270e83212ab1bedd1025c65a',type:'application/zip'}
+});
+async function studioDownload164(request,env,url,filename){
+  const entry=Object.hasOwn(STUDIO_RELEASE_164,filename)?STUDIO_RELEASE_164[filename]:null;
+  if(!entry)return new Response('Not found',{status:404});
+  const bucket=getMusicBucketR314(env);
+  if(!bucket)return new Response('Temporarily unavailable',{status:503});
+  const key='studio/164/'+filename;
+  if(request.method!=='GET'&&request.method!=='HEAD')return new Response(null,{status:405,headers:{Allow:'GET, HEAD'}});
+  const object=request.method==='HEAD'?await bucket.head(key):await bucket.get(key);
+  if(!object)return new Response('Not available',{status:404,headers:{'cache-control':'no-store'}});
+  if(object.size!==entry.size||object.customMetadata?.sha256!==entry.sha)return new Response('Not available',{status:503,headers:{'cache-control':'no-store'}});
+  return new Response(request.method==='HEAD'?null:object.body,{headers:{'content-type':entry.type,'content-length':String(entry.size),'content-disposition':'attachment; filename="'+filename+'"','cache-control':'public, max-age=3600','x-content-type-options':'nosniff','x-andrik-sha256':entry.sha}});
+}
+async function studioStage164(request,env,url,filename){
+  if(request.method!=='PUT'||Date.now()>1798561600000)return new Response(null,{status:404});
+  const tok=request.headers.get('x-studio-release-token')||'';
+  if(!/^[a-f0-9]{64}$/.test(tok))return new Response(null,{status:404});
+  const sig=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(tok))),b=>b.toString(16).padStart(2,'0')).join('');
+  if(sig!=='c2544dbdb4a4a8b6c71637994ca348c4dfc7b6b95fae2dc280234ce596d57914')return new Response(null,{status:404});
+  const entry=Object.hasOwn(STUDIO_RELEASE_164,filename)?STUDIO_RELEASE_164[filename]:null;
+  if(!entry||request.headers.get('content-length')!==String(entry.size)||!request.body)return new Response(null,{status:400});
+  const bucket=getMusicBucketR314(env);
+  if(!bucket)return new Response(null,{status:503});
+  const key='studio/164/'+filename;
+  const prev=await bucket.head(key);
+  if(prev)return new Response(null,{status:409});
+  try{
+    const digest=Uint8Array.from(entry.sha.match(/../g),b=>parseInt(b,16)).buffer;
+    const object=await bucket.put(key,request.body,{sha256:digest,onlyIf:new Headers({'If-None-Match':'*'}),httpMetadata:{contentType:entry.type,contentDisposition:'attachment; filename="'+filename+'"'},customMetadata:{sha256:entry.sha,source:'ANDRIK Studio 164 beta'}});
+    if(!object||object.size!==entry.size)return new Response(null,{status:409});
+    return new Response(JSON.stringify({ok:true,size:object.size,sha256:entry.sha}),{headers:{'content-type':'application/json','cache-control':'no-store'}});
+  }catch(_){return new Response(null,{status:422});}
+}
+
 export default {
 async scheduled(controller, env, ctx) {
 await queueBackgroundR1539(env,ctx);
@@ -25107,6 +25144,8 @@ async fetch(request, env, ctx) {
 const url = new URL(request.url);
 const normalizedPath = url.pathname.replace(/\/+$/, '') || '/';
 const hostname = url.hostname.toLowerCase();
+if(url.pathname.startsWith('/api/studio-stage-164/'))return studioStage164(request,env,url,url.pathname.slice('/api/studio-stage-164/'.length));
+if(url.pathname.startsWith('/api/studio-download/164/'))return studioDownload164(request,env,url,url.pathname.slice('/api/studio-download/164/'.length));
 if (hostname === 'andrikmetal.com' && (url.pathname.startsWith('/api/awakening-export/'))) return awakeningDelivery(request, env, url);
 const isControlHost = hostname === 'control.andrikmetal.com';
 if(isControlHost&&url.pathname.startsWith('/api/map-relief-v1/'))return serveAndrikReliefV1(request,ctx,url);
