@@ -225,7 +225,7 @@ if(n===null)return'';
 return `<div class="control-platform-metric-r509"><strong>${escapeHtml(prefix)}${escapeHtml(number(n))}</strong><small>${escapeHtml(label)}</small></div>`;
 }
 function platformCardR509({key,title,icon,scope,href,metrics=[]}){
-const cells=metrics.filter(Boolean).slice(0,4).join('');
+const cells=metrics.filter(Boolean).slice(0,key==='youtube'?5:4).join('');
 const body=cells||'<div class="control-platform-nochange-r509">Нет новых значимых данных</div>';
 const tag=href?'a':'article';
 const link=href?` href="${escapeHtml(href)}"`:'';
@@ -263,7 +263,8 @@ platformCardR509({key:'youtube',title:'YouTube',icon:'▶',scope:archive?(data.p
 platformMetricR509(ytViews,'просмотры'),
 platformMetricR509(ytSubs,'подписчики','+'),
 platformMetricR509(ytLikes,'лайки'),
-platformMetricR509(ytComments,'комментарии')
+platformMetricR509(ytComments,'комментарии'),
+archive && Number.isSafeInteger(s.youtubeUnsubscribers) && s.youtubeUnsubscribers >= 0 ? `<div class="control-platform-metric-r509"><strong>${escapeHtml(number(s.youtubeUnsubscribers))}</strong><small>отписки (зафикс.)</small></div>` : ''
 ]}),
 platformCardR509({key:'instagram',title:'Instagram',icon:'◎',scope:archive?'нет архивного среза':'свежий срез · 28 дней',href:'/instagram-admin.html?source=summary&v=55.00-r536',metrics:archive?[]:[
 platformMetricR509(ig.reach,'охват'),

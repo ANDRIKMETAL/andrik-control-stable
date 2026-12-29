@@ -14,7 +14,7 @@ return {maybeSendDailyOwnerSummary, getBratislavaSummaryWindow, getBratislavaCom
   getBratislavaSummaryWindowByKeyR271, getBratislavaClock, dailyOwnerSummarySlot,
   youtubeDutyStateR1501, recordYoutubeObservedLikeBatchR469, collectDailyOwnerSummaryFallback,
   handleControlHome, handleDailySummaryArchiveDayR442, getSiteWindowMetrics, completedYoutubeMetrics,
-  recoverOneSignalRetriesR1505, setPushState, queueSummaryAtSix, classifySiteTrafficR932};
+  recoverOneSignalRetriesR1505, setPushState, queueSummaryAtSix, classifySiteTrafficR932, buildDailyOwnerSummaryLines, parseDailySummaryMessageMetrics, sumYoutubeUnsubscriberHistoryDeltas};
 `);
 function setup() {
   let now=Date.parse('2026-12-14T05:00:00Z');
@@ -26,7 +26,7 @@ function setup() {
   db.exec(`
     CREATE TABLE push_state(key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
     CREATE TABLE push_history(id TEXT,type TEXT,source TEXT,status TEXT,details_json TEXT,created_at TEXT,
-      message TEXT,title TEXT,video_id TEXT,video_title TEXT,audience TEXT,url TEXT);
+      message TEXT,title TEXT,video_id TEXT,video_title TEXT,audience TEXT,url TEXT,onesignal_id TEXT);
     CREATE TABLE push_subscribers(status TEXT,source TEXT,city TEXT,region TEXT,country TEXT,created_at TEXT,last_seen_at TEXT);
     CREATE TABLE comments(status TEXT,created_at TEXT);
     CREATE TABLE release_history(video_id TEXT,published_at TEXT);
@@ -103,7 +103,16 @@ test('Closed period and archive span exactly 24 elapsed hours across both clock 
   }
 });
 test('Concurrent triggers send one complete human-only report with bounded YouTube counters',async()=>{
-  const {api,env,binding,at,sent,request}=setup();
+  const {api,env,binding,at,sent,request,db}=setup();
+  const insert=db.prepare('INSERT INTO push_history(id,type,source,status,details_json,created_at,title,onesignal_id) VALUES (?,?,?,?,?,?,?,?)');
+  const add=(id,type,delta,stamp,status='sent',provider=id,title='')=>insert.run(id,type,'YouTube',status,JSON.stringify({delta}),stamp,title,provider);
+  add('old','youtube-unsubscriber',-9,'2026-12-13 04:59:59');
+  add('gain','youtube-subscriber-count',3,'2026-12-13 05:00:00');
+  add('loss1','youtube-unsubscriber',-2,'2026-12-13 05:00:00');
+  add('repeat','youtube-unsubscriber',-2,'2026-12-13 06:00:00','sent','loss1');
+  add('loss2','youtube-unsubscriber',-1,'2026-12-14 04:59:59');
+  add('failed','youtube-unsubscriber',-7,'2026-12-13 18:00:00','failed');
+  add('next','youtube-unsubscriber',-8,'2026-12-14 05:00:00');
   for(const [i,likes] of [10,11,10,11].entries()){
     const data=await api.recordYoutubeObservedLikeBatchR469(binding,[{videoId:'video01',likes}],'2026-12-13T12:0'+i+':00Z');
     if(i===3)assert.equal(data.likes,1);
@@ -124,6 +133,10 @@ test('Concurrent triggers send one complete human-only report with bounded YouTu
   assert.equal(metrics.windowEndAt,window.endAt);
   assert.equal(metrics.youtubeViewDelta,31);
   assert.equal(metrics.youtubeLikes,1);
+  assert.equal(metrics.youtubeSubscribers,3);
+  assert.equal(metrics.youtubeUnsubscribers,3);
+  assert.match(event.message,/🔻 3 отписки \(зафикс\.\)/u);
+  assert.match(event.message,/👤 \+3 подписчика/u);
   assert.equal(metrics.siteUsers,2);
   assert.equal(metrics.siteViews,3);
   assert.equal(metrics.pendingComments,1);
@@ -150,6 +163,7 @@ test('Concurrent triggers send one complete human-only report with bounded YouTu
     assert.equal(value.summary.websiteViews,3);
     assert.equal(value.summary.youtubeViewDelta,31);
     assert.equal(value.summary.youtubeLikes,1);
+    assert.equal(value.summary.youtubeUnsubscribers,3);
     assert.deepEqual(value.cityActivity.map(row=>row.city),['Bratislava','Ashburn']);
     assert.equal(value.siteVerification.technicalViews,4);
   }
@@ -167,6 +181,7 @@ test('The fallback and open counters also ignore technical traffic',async()=>{
   assert.equal(m.siteUsers,2);
   assert.equal(m.siteViews,3);
   assert.equal(m.partial,true);
+  assert.equal(m.youtubeUnsubscribers,0);
   const open=await api.getSiteWindowMetrics(binding,window.startAt);
   assert.equal(open.users,3);
   assert.equal(open.views,4);
@@ -228,4 +243,21 @@ test('Archive recalculates website fields without overwriting the sent YouTube s
  assert.equal(report.summary.youtubeViewDelta,31);
  assert.equal(report.summary.youtubeLikes,8);
  assert.deepEqual(report.cityActivity.map(x=>x.city),['Bratislava','Ashburn']);
+});
+
+test('Recorded losses are separate from gains: zero, legacy minus, unknown and fallback',async()=>{
+  const {api,env,db}=setup();
+  const line=api.buildDailyOwnerSummaryLines({youtubeUnsubscribers:0});
+  assert.deepEqual(line,['  YouTube:','🔻 0 отписок (зафикс.)']);
+  assert.match(api.buildDailyOwnerSummaryLines({youtubeUnsubscribers:null}).join('\n'),/Отписки: нет данных/);
+  assert.deepEqual(api.parseDailySummaryMessageMetrics({message:'YouTube:\n👤 +5 подписчиков\n🔻 2 отписки (зафикс.)'}),{youtubeSubscribers:5,youtubeUnsubscribers:2});
+  assert.equal(api.sumYoutubeUnsubscriberHistoryDeltas([{type:'youtube-unsubscriber',title:'🔻 −4 подписчика YouTube'}]),4);
+  assert.equal(api.sumYoutubeUnsubscriberHistoryDeltas([{type:'youtube-unsubscriber',title:'unknown'}]),null);
+  const row=db.prepare('INSERT INTO push_history(id,type,source,status,details_json,created_at) VALUES (?,?,?,?,?,?)');
+  row.run('one','youtube-unsubscriber','YouTube','sent','{"delta":-4}','2026-12-13 05:00:00');
+  row.run('gain','youtube-subscriber-count','YouTube','sent','{"delta":2}','2026-12-13 06:00:00');
+  const window=api.getBratislavaCompletedSummaryWindow();
+  const metrics=await api.collectDailyOwnerSummaryFallback(env,window,'offline');
+  assert.equal(metrics.youtubeUnsubscribers,4);
+  assert.equal(metrics.youtubeSubscribers,2);
 });
