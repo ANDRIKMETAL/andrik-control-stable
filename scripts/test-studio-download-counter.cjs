@@ -79,6 +79,6 @@ test('all four homepages are compact and link to separate localized studio pages
   assert.ok(studio.includes('name="song" value="andrik-studio"'));assert.ok(studio.includes('data-comments-form'));
   assert.ok(studio.includes('method="post" action="/api/comments"'));assert.ok(studio.includes('data-turnstile-wrap'));
   assert.ok(studio.includes('comments-auth-v52.js'));assert.ok(studio.includes('/'+prefix+'comments.html?song=andrik-studio#page-top'));
-  assert.ok(studio.includes('ANDRIK-STUDIO-164-BETA.apk?count=1'));assert.ok(studio.includes('data-studio-download-count'));
+  assert.ok(studio.includes('ANDRIK-STUDIO-164-BETA.apk?count=studio-165b'));assert.ok(studio.includes('data-studio-download-count'));
  }
 });
