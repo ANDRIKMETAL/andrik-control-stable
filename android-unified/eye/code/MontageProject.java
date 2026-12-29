@@ -256,7 +256,7 @@ final class MontageProject extends LinearLayout {
    @Override public void join(int track,int index){editAudio(track,index,pieces->AudioCutTrack.join(pieces,index),index);}
    @Override public void scanWave(int track){scanLaneWave(track);}
    @Override public void openTitles(int index){
-    var visible=titles.stream().filter(c->c.from()<projectLength()).collect(java.util.stream.Collectors.toUnmodifiableList());
+    var visible=titles.stream().filter(c->c.from()<projectLength()).collect(Compat166.immutableList());
     editTitle(index>=0&&index<visible.size()?visible.get(index):null);
    }
    @Override public void openEffects(int index){showEffectTools();}
@@ -397,7 +397,7 @@ final class MontageProject extends LinearLayout {
   for(long length:schedule.visible()){
    int index=videoRows.size();
    String clipName=index<clips.size()?clips.get(index).sceneName:"";
-   videoRows.add(new AudioCutLane.Span(at,at+length,clipName.isBlank()?"Клип "+(index+1):clipName));
+   videoRows.add(new AudioCutLane.Span(at,at+length,Compat166.blank(clipName)?"Клип "+(index+1):clipName));
    if(index<clips.size()){
     Segment clip=clips.get(index);
     if(clip.videoFx!=0)effectsRows.add(new AudioCutLane.Span(at,at+length,MontageVideoFxPolicy.name(clip.videoFx)));
@@ -1026,7 +1026,7 @@ final class MontageProject extends LinearLayout {
     var next=AudioCutTrack.trim(original,index,a,b,trackSourceLength(track));
     if(track==0){if(!next.equals(original))storeAudio(track,next,index);}
     else {
-     long at=MontagePolicy.milliseconds(offset.getText().toString());int volume=Integer.parseInt(gain.getText().toString().strip());
+     long at=MontagePolicy.milliseconds(offset.getText().toString());int volume=Integer.parseInt(Compat166.strip(gain.getText().toString()));
      if(at>=projectLength()||volume<0||volume>100)throw new IllegalArgumentException("Проверь начало дорожки и громкость от 0 до 100%.");
      var before=extraTracks.get(track-1);var after=before.withCuts(next).withOffset(at).withGain(volume);
      if(!before.equals(after)){
@@ -1207,7 +1207,7 @@ final class MontageProject extends LinearLayout {
    return quickEffectSample(List.of(sample),in?0:Math.max(0,length-2200),in?Math.min(length,2200):length);
   },(motion,all)->{
    if(!studioIdle()||!clips.contains(clip))return;
-   var targets=all?clips.stream().filter(s->!s.sceneLocked).collect(java.util.stream.Collectors.toUnmodifiableList()):List.of(clip);
+   var targets=all?clips.stream().filter(s->!s.sceneLocked).collect(Compat166.immutableList()):List.of(clip);
    if(targets.isEmpty()){message("Все сцены закреплены.");return;}
    if(targets.stream().noneMatch(s->!s.edgeMotion.equals(motion)))return;
    checkpoint();releasePreview();for(Segment s:targets)s.edgeMotion=motion;
@@ -1228,7 +1228,7 @@ final class MontageProject extends LinearLayout {
    return quickEffectSample(List.of(sample),start,Math.min(length,start+2200));
   },(mode,strength,all)->{
    if(!studioIdle()||!clips.contains(clip))return;
-   var targets=all?clips.stream().filter(s->!s.sceneLocked).collect(java.util.stream.Collectors.toUnmodifiableList()):List.of(clip);
+   var targets=all?clips.stream().filter(s->!s.sceneLocked).collect(Compat166.immutableList()):List.of(clip);
    if(targets.isEmpty()){message("Все сцены закреплены.");return;}
    if(targets.stream().noneMatch(s->s.videoFx!=mode||s.fxIntensity!=strength))return;
    checkpoint();releasePreview();
@@ -1742,7 +1742,7 @@ final class MontageProject extends LinearLayout {
   var next=new ArrayList<>(clips);
   next.add(to,next.remove(from));
   try{
-   var sequence=next.stream().map(Segment::filmClip).collect(java.util.stream.Collectors.toUnmodifiableList());
+   var sequence=next.stream().map(Segment::filmClip).collect(Compat166.immutableList());
    MontageDecor.checkCrossfade(sequence,MontageDecor.crossfade(sequence,defaultTransition));
   }catch(IllegalArgumentException problem){
    message(problem.getMessage()==null?"Проверь границы и переходы клипов.":problem.getMessage());return;
@@ -2516,7 +2516,7 @@ final class MontageProject extends LinearLayout {
      if(cursor!=null&&cursor.moveToFirst())name=cursor.getString(0);
     }catch(Exception ignored){}
    }catch(Exception ignored){}
-   Film.Meta meta=candidate;String fileName=name==null?"":name.replaceAll("[\\p{Cntrl}\\p{Cf}]"," ").strip();
+   Film.Meta meta=candidate;String fileName=name==null?"":Compat166.strip(name.replaceAll("[\\p{Cntrl}\\p{Cf}]"," "));
    relinkReading.set(false);
    home.runOnUiThread(()->{
     timer.removeCallbacks(timeout);if(relinkTimeout==timeout)relinkTimeout=null;
@@ -3197,7 +3197,7 @@ final class MontageProject extends LinearLayout {
     if(!studioIdle()||!titles.equals(original))return;
     List<TitleTrackPolicy.Cue> result=original.stream().map(t->TitleTrackPolicy.checked(t.text(),t.from(),t.to(),t.position(),
      MontagePolicy.MAX_MS,animation.getSelectedItemPosition(),t.speed(),t.strength(),t.direction(),color.getSelectedItemPosition(),
-     font.getSelectedItemPosition(),look.getSelectedItemPosition())).collect(java.util.stream.Collectors.toUnmodifiableList());
+     font.getSelectedItemPosition(),look.getSelectedItemPosition())).collect(Compat166.immutableList());
     if(!result.equals(original)){checkpoint();releasePreview();titles=result;refresh();persist();}
    }).show();
  }
@@ -3482,7 +3482,7 @@ final class MontageProject extends LinearLayout {
   d.show();
   d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
    if(!projectIdle())return;
-   String name=input.getText().toString().strip();
+   String name=Compat166.strip(input.getText().toString());
    if(name.isEmpty()){error.setText("Введи название.");return;}
    try{
     if(action==1){library.rename(entry.id(),name);projectHeading();}

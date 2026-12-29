@@ -23,7 +23,7 @@ final class ReframeEffect implements MatrixTransformation {
   Effects overlays=TimedTitleOverlay.effects(titles);
   boolean manual=clips.stream().anyMatch(c->!c.reframes().isEmpty());
   if(!manual&&punch.hits().isEmpty())return overlays;
-  var spans=clips.stream().map(c->new ReframePolicy.Span(c.startMs(),c.endMs(),c.rate(),c.reframes())).collect(java.util.stream.Collectors.toUnmodifiableList());
+  var spans=clips.stream().map(c->new ReframePolicy.Span(c.startMs(),c.endMs(),c.rate(),c.reframes())).collect(Compat166.immutableList());
   ArrayList<Effect> video=new ArrayList<>();
   if(manual)video.add(new ReframeEffect(us->{
    if(schedule==null||!schedule.active())return ReframePolicy.frame(spans,us);

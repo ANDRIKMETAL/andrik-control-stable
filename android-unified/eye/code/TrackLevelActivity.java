@@ -180,7 +180,7 @@ public final class TrackLevelActivity extends Activity {
  }
  private static String reason(Exception e){
   String message=e.getLocalizedMessage();
-  return message==null||message.isBlank()?"файл не читается или его формат не поддерживается":message;
+  return message==null||Compat166.blank(message)?"файл не читается или его формат не поддерживается":message;
  }
  private void ui(Runnable r){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())r.run();});}
  private void finishBatch(int saved,int reached,int errors,String note,TrackLoudness.Goal goal){

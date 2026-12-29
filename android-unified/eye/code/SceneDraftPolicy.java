@@ -9,13 +9,13 @@ final class SceneDraftPolicy {
  static String name(String raw){return validate(raw,NAME_LIMIT,false);}
  static String note(String raw){return validate(raw,NOTE_LIMIT,true);}
  private static String validate(String raw,int limit,boolean lines){
-  String value=raw==null?"":raw.strip();
+  String value=raw==null?"":Compat166.strip(raw);
   if(value.length()>limit||value.codePoints().anyMatch(c->(Character.isISOControl(c)&&!(lines&&c=='\n'))||c==0x2028||c==0x2029))
    throw new IllegalArgumentException("Проверь текст сцены: максимум "+limit+" символов.");
   return value;
  }
  static String modelLines(String raw){
-  List<String> lines=(raw==null?"":raw).lines().map(String::strip).filter(s->!s.isEmpty()).collect(java.util.stream.Collectors.toUnmodifiableList());
+  List<String> lines=Compat166.lines(raw==null?"":raw).map(Compat166::strip).filter(s->!s.isEmpty()).collect(Compat166.immutableList());
   if(lines.size()!=4||lines.stream().anyMatch(s->s.length()>60||s.startsWith("```")||s.startsWith("#")
       ||s.startsWith("- ")||s.matches("^[0-9]{1,2}[.):].*")))
    throw new IllegalArgumentException("Не получены четыре короткие строки. Попробуй другое описание или введи текст вручную.");
@@ -23,7 +23,7 @@ final class SceneDraftPolicy {
  }
  static List<TitleTrackPolicy.Cue> distribute(String raw,long total,int motion){
   if(raw==null||raw.length()>2048)throw new IllegalArgumentException("Вставь до 8 строк титров.");
-  List<String> lines=raw.lines().map(String::strip).filter(s->!s.isEmpty()).collect(java.util.stream.Collectors.toUnmodifiableList());
+  List<String> lines=Compat166.lines(raw).map(Compat166::strip).filter(s->!s.isEmpty()).collect(Compat166.immutableList());
   if(lines.isEmpty()||lines.size()>TitleTrackPolicy.LYRIC_CAP)
    throw new IllegalArgumentException("Нужно от 1 до 8 непустых строк.");
   if(total>MontagePolicy.MAX_MS||total<lines.size()*MontagePolicy.MIN_MS)

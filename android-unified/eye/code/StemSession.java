@@ -214,7 +214,7 @@ final class StemSession {
  }
  private boolean legacyCandidate(Lane[] active){
   if(StemLibrary.validKey(activeKey())||prefs.getBoolean("legacy_archived",false))return false;Set<File> files=new HashSet<>();long bytes=-1;String previousName=active[AUTO[0]].name();
-  if(previousName.isBlank())return false;
+  if(Compat166.blank(previousName))return false;
   for(int i:AUTO){Lane lane=active[i];if(lane.file()==null||!previousName.equals(lane.name())||!files.add(lane.file()))return false;
    if(bytes<0)bytes=lane.file().length();else if(bytes!=lane.file().length())return false;}
   return bytes>0;
@@ -246,7 +246,7 @@ final class StemSession {
  boolean split(Uri source,BooleanSupplier cancel,Status st)throws Exception{
   st.set("Ищу сохранённые партии…");ensureLegacySaved();String key=fingerprint(source,cancel);StemMix.check(cancel);
   if(openSaved(key))return true;
-  String name=title(context,source);saveWorking();var legacy=library.list().stream().filter(e->StemLibrary.legacyKey(e.key())).collect(java.util.stream.Collectors.toUnmodifiableList());
+  String name=title(context,source);saveWorking();var legacy=library.list().stream().filter(e->StemLibrary.legacyKey(e.key())).collect(Compat166.immutableList());
   File stereo=null;File[] out={fresh(),fresh(),fresh(),fresh()};boolean keep=false;
   try{
    long frames=0;

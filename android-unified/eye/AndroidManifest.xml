@@ -3,7 +3,7 @@
 <uses-permission android:name="android.permission.INTERNET" tools:node="remove"/>
 <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove"/>
 <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>
-<application android:usesCleartextTraffic="false" android:allowBackup="false" android:icon="@drawable/mark" android:label="ANDRIK STUDIO 165" android:theme="@style/AndrikTheme">
+<application android:usesCleartextTraffic="false" android:allowBackup="false" android:icon="@drawable/mark" android:label="ANDRIK STUDIO 166" android:theme="@style/AndrikTheme">
 <activity android:name=".Home" android:enableOnBackInvokedCallback="true" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden" android:launchMode="singleTop" android:exported="true">
 <intent-filter android:label="ANDRIK STUDIO · В монтаж"><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="video/*"/></intent-filter>
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>

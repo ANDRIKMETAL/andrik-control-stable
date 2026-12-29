@@ -15,8 +15,8 @@ final class TitleTrackPolicy {
   return checked(raw,from,to,position,total,motion,speed,strength,direction,color,0,0);
  }
  static Cue checked(String raw,long from,long to,int position,long total,int motion,int speed,int strength,int direction,int color,int font,int look){
-  String text=raw==null?"":raw.strip();
-  if(text.isEmpty()||text.length()>TEXT_LIMIT||text.lines().count()>3||
+  String text=raw==null?"":Compat166.strip(raw);
+  if(text.isEmpty()||text.length()>TEXT_LIMIT||Compat166.lines(text).count()>3||
      text.codePoints().anyMatch(c->c!='\n'&&(Character.isISOControl(c)||c==0x2028||c==0x2029)))
    throw new IllegalArgumentException("Напиши до 140 символов, максимум три строки.");
   if(from<0||to-from<MontagePolicy.MIN_MS||to>Math.min(total,MontagePolicy.MAX_MS))

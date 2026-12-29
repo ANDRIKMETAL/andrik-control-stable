@@ -56,7 +56,7 @@ final class MontageDecor {
   return withTransitions(base,clips,project,crossfade(clips,project));
  }
  static CrossfadeTimeline.Plan crossfade(List<Film.Clip> clips,MontageTransitions.Settings project){
-  List<Long> lengths=clips.stream().map(c->ClipRatePolicy.duration(c.endMs()-c.startMs(),c.rate())).collect(java.util.stream.Collectors.toUnmodifiableList());
+  List<Long> lengths=clips.stream().map(c->ClipRatePolicy.duration(c.endMs()-c.startMs(),c.rate())).collect(Compat166.immutableList());
   return CrossfadeTimeline.plan(lengths,joins(clips,project));
  }
  static void checkCrossfade(List<Film.Clip> clips,CrossfadeTimeline.Plan schedule){

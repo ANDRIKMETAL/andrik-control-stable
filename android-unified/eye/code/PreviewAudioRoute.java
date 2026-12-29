@@ -20,7 +20,7 @@ final class PreviewAudioRoute {
  record Plan(List<Piece> clips,List<Piece> music,List<Piece> videoSources,List<List<Piece>> extras){
   Plan(List<Piece> clips,List<Piece> music){this(clips,music,List.of(),List.of());}
   Plan(List<Piece> clips,List<Piece> music,List<Piece> sources){this(clips,music,sources,List.of());}
-  Plan{clips=List.copyOf(clips);music=List.copyOf(music);videoSources=List.copyOf(videoSources);extras=extras.stream().map(List::copyOf).collect(java.util.stream.Collectors.toUnmodifiableList());}
+  Plan{clips=List.copyOf(clips);music=List.copyOf(music);videoSources=List.copyOf(videoSources);extras=extras.stream().map(List::copyOf).collect(Compat166.immutableList());}
   boolean active(){return !clips.isEmpty()||!music.isEmpty()||extras.stream().anyMatch(x->!x.isEmpty());}
  }
  static Plan plan(List<Film.Clip> clips,List<Boolean> hasAudio,CrossfadeTimeline.Plan schedule,
@@ -54,7 +54,7 @@ final class PreviewAudioRoute {
  private final Lane music;private final List<Lane> extras;
  PreviewAudioRoute(Context context,Plan plan,Consumer<String> error){
   original=new Lane(context,plan.clips,plan.videoSources,error);
-  music=new Lane(context,plan.music,List.of(),error);extras=plan.extras.stream().map(p->new Lane(context,p,List.of(),error)).collect(java.util.stream.Collectors.toUnmodifiableList());
+  music=new Lane(context,plan.music,List.of(),error);extras=plan.extras.stream().map(p->new Lane(context,p,List.of(),error)).collect(Compat166.immutableList());
  }
  void sync(long at,boolean playing,boolean force){
   if(original.closed)return;

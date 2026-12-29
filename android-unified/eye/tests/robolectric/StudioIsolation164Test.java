@@ -15,12 +15,12 @@ import static org.junit.Assert.*;
 
 /** Check the merged manifest and launcher rather than an allowlist detached from the product. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk={33,34},qualifiers="w360dp-h800dp-port")
+@Config(sdk={30,31,32,33,34},qualifiers="w360dp-h800dp-port")
 public final class StudioIsolation164Test {
  @Test public void opensLocalStudioOnSupportedAndroidWithoutPrivilegedPermissions() throws Exception {
   try(var controller=Robolectric.buildActivity(Home.class).setup()){
    var h=controller.get();
-   assertEquals("com.andrikmetal.studio.beta.next",h.getPackageName());
+   assertEquals("com.andrikmetal.studio.beta.compat",h.getPackageName());
    var p=h.getPackageManager();
    var info=p.getPackageInfo(h.getPackageName(),PackageManager.GET_PERMISSIONS|PackageManager.GET_SERVICES);
    var permissions=info.requestedPermissions==null?Set.of():Set.copyOf(Arrays.asList(info.requestedPermissions));

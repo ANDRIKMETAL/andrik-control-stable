@@ -71,7 +71,7 @@ final class LocalMediaScan {
   return Math.max(-1,c.getLong(column));
  }
  private static boolean video(String type,String name){
-  if(type==null||name==null||name.isBlank())return false;
+  if(type==null||name==null||Compat166.blank(name))return false;
   String mime=type.toLowerCase(Locale.ROOT);
   String n=name.toLowerCase(Locale.ROOT);
   return mime.startsWith("video/")&&mime.length()>6||("application/octet-stream".equals(mime)&&
@@ -84,6 +84,6 @@ final class LocalMediaScan {
    if(Character.isISOControl(ch)||ch==0x2028||ch==0x2029||ch>=0x202a&&ch<=0x202e||ch>=0x2066&&ch<=0x2069)continue;
    out.appendCodePoint(ch);kept++;
   }
-  return out.toString().strip();
+  return Compat166.strip(out.toString());
  }
 }

@@ -92,8 +92,8 @@ final class BrandOverlay {
    settings=s;
    total=Math.min(600_000,Math.max(0,durationMs))*1000;
    List<String> title=new ArrayList<>();
-   if(s.showTitles()&&!s.song().isBlank())title.add(s.song());
-   if(s.showTitles()&&!s.album().isBlank())title.add(s.album());
+   if(s.showTitles()&&!Compat166.blank(s.song()))title.add(s.song());
+   if(s.showTitles()&&!Compat166.blank(s.album()))title.add(s.album());
    start=s.intro()?List.copyOf(title):List.of();
    if(s.showLinks())title.addAll(s.links());
    finish=s.outro()?List.copyOf(title):List.of();

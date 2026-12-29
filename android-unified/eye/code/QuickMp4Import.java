@@ -25,7 +25,9 @@ final class QuickMp4Import {
   try{
    var data=intent.getClipData();
    if(data!=null&&data.getItemCount()!=1)return null;
-   Uri extra=intent.getParcelableExtra(Intent.EXTRA_STREAM,Uri.class);
+   Object item=android.os.Build.VERSION.SDK_INT>=33?intent.getParcelableExtra(Intent.EXTRA_STREAM,Uri.class):intent.getParcelableExtra(Intent.EXTRA_STREAM);
+   if(item!=null&&!(item instanceof Uri))return null;
+   Uri extra=(Uri)item;
    Uri clip=data==null?null:data.getItemAt(0).getUri();
    if(extra!=null&&clip!=null&&!extra.equals(clip))return null;
    return source(extra!=null?extra:clip);

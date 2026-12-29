@@ -136,7 +136,7 @@ final class MasterFormats {
   out.write(s.getBytes(StandardCharsets.US_ASCII));
  }
  private static byte[] utf8(String value){
-  if(value==null||value.isBlank())return new byte[0];
+  if(value==null||Compat166.blank(value))return new byte[0];
   return value.replace("\u0000","").codePoints().limit(512)
    .collect(StringBuilder::new,StringBuilder::appendCodePoint,StringBuilder::append)
    .toString().getBytes(StandardCharsets.UTF_8);

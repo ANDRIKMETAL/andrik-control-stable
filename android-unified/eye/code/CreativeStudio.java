@@ -145,7 +145,7 @@ final class CreativeStudio {
     var kept=lockedCues(base,originalStarts[piece.source()],originalStarts[piece.source()+1],at);
     for(Bundle cue:kept){if(cap==TitleTrackPolicy.CAP)break;out.putBundle("title."+cap++,cue);}
     lockedCaptions-=kept.size();
-   }else if(!piece.caption().isBlank()&&cap+lockedCaptions<TitleTrackPolicy.CAP){
+   }else if(!Compat166.blank(piece.caption())&&cap+lockedCaptions<TitleTrackPolicy.CAP){
     var cue=TitleTrackPolicy.checked(piece.caption(),at,at+ms,0,MontagePolicy.MAX_MS,piece.motion(),1,1,0,0);
     Bundle title=new Bundle();title.putString("text",cue.text());title.putInt("from",cue.from());title.putInt("to",cue.to());
     title.putInt("position",cue.position());title.putInt("motion",cue.motion());out.putBundle("title."+cap++,title);

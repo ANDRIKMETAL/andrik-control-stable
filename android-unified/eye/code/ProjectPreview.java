@@ -260,11 +260,11 @@ final class ProjectPreview {
   // Keep the crossfade compositor for actual overlaps, where both clips are audible.
   boolean nativeMusic=!schedule.active()&&!studioAudio.fades()&&effect==null&&extra.stream().noneMatch(x->x.track().fadeInMs()!=0||x.track().fadeOutMs()!=0);
   if(music!=null&&!musicCuts.isEmpty())AudioCutTrack.validate(musicCuts,musicUs/1000);
-  var nativePlan=PreviewAudioRoute.plan(clips,metas.stream().map(m->m.audio).collect(java.util.stream.Collectors.toUnmodifiableList()),schedule,mix,
+  var nativePlan=PreviewAudioRoute.plan(clips,metas.stream().map(m->m.audio).collect(Compat166.immutableList()),schedule,mix,
    nativeMusic?music:null,musicUs/1000,delay,musicCuts);
   if(nativeMusic)nativePlan=PreviewAudioRoute.withExtras(nativePlan,extra,scaled.gains(),plan.durationMs());
   if(!nativePlan.clips().isEmpty()){
-   nativePlan=PreviewAudioCache.materialize(app,nativePlan,clips,metas.stream().map(m->m.ms).collect(java.util.stream.Collectors.toUnmodifiableList()),schedule,closed::get,
+   nativePlan=PreviewAudioCache.materialize(app,nativePlan,clips,metas.stream().map(m->m.ms).collect(Compat166.immutableList()),schedule,closed::get,
     percent->{},
     (uri,from,to,file,stop,progress)->ClipAudioExtract.decodeInto(app,uri,from,to,file,stop,progress));
   }

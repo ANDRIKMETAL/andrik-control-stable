@@ -27,7 +27,7 @@ import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk=35,qualifiers="w393dp-h760dp-port")
+@Config(sdk={30,35},qualifiers="w393dp-h760dp-port")
 public final class AlbumMaster163UiTest {
  @Test public void opensDedicatedModeWithSeparateAlbumDefaultsAndPicker(){
   var prefs=RuntimeEnvironment.getApplication().getSharedPreferences("andrik_mastering",Context.MODE_PRIVATE);

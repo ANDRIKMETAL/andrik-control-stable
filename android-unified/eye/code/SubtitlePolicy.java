@@ -10,7 +10,7 @@ final class SubtitlePolicy {
   ArrayList<TitleTrackPolicy.Cue> out=new ArrayList<>();
   StringBuilder line=new StringBuilder();long start=0,end=0,previousEnd=0;
   for(Word w:words){
-   String text=w.text==null?"":w.text.strip();
+   String text=w.text==null?"":Compat166.strip(w.text);
    if(text.isEmpty()||text.length()>45||text.codePoints().anyMatch(Character::isISOControl)||w.from<0||w.to<=w.from||w.from>=sourceLength)continue;
    long a=offset+Math.round(w.from*100.0/rate),b=Math.min(total,offset+Math.round(Math.min(w.to,sourceLength)*100.0/rate));
    if(a<previousEnd||a>=b)continue;
@@ -34,7 +34,7 @@ final class SubtitlePolicy {
   }
  }
  static List<TitleTrackPolicy.Cue> replace(List<TitleTrackPolicy.Cue> existing,List<TitleTrackPolicy.Cue> fresh,long start,long end){
-  List<TitleTrackPolicy.Cue> out=existing.stream().filter(c->c.to()<=start||c.from()>=end).collect(java.util.stream.Collectors.toUnmodifiableList());
+  List<TitleTrackPolicy.Cue> out=existing.stream().filter(c->c.to()<=start||c.from()>=end).collect(Compat166.immutableList());
   for(var c:fresh)out=TitleTrackPolicy.edit(out,null,c);
   return out;
  }

@@ -24,10 +24,10 @@ final class AlbumTags163 {
   final ArrayList<Raw> extraFrames=new ArrayList<>();
   int version=4;boolean nativeRead;
   void add(String k,String v){
-   if(k==null||v==null||v.isBlank()||k.isBlank()||k.length()>128)return;
-   k=switch(k.strip().toUpperCase(Locale.ROOT)){
+   if(k==null||v==null||Compat166.blank(v)||Compat166.blank(k)||k.length()>128)return;
+   k=switch(Compat166.strip(k).toUpperCase(Locale.ROOT)){
     case "YEAR"->"DATE";case "TRACK","TRACKNUM"->"TRACKNUMBER";case "DISC","DISCNUM"->"DISCNUMBER";
-    case "ALBUM ARTIST","ALBUM_ARTIST"->"ALBUMARTIST";case "TOTALTRACKS"->"TRACKTOTAL";default->k.strip().toUpperCase(Locale.ROOT);};
+    case "ALBUM ARTIST","ALBUM_ARTIST"->"ALBUMARTIST";case "TOTALTRACKS"->"TRACKTOTAL";default->Compat166.strip(k).toUpperCase(Locale.ROOT);};
    if(technical(k))return;
    var list=values.computeIfAbsent(k,z->new ArrayList<>());if(!list.contains(v))list.add(v);
   }
@@ -59,7 +59,7 @@ final class AlbumTags163 {
  private static void len24(DataOutputStream d,int n)throws IOException{check(n,0xffffff);d.writeByte(n>>>16);d.writeShort(n);}
  private static byte[] readBlock(InputStream i,int n,int max)throws IOException{return take(i,check(n,max));}
  private static byte[] pictureBytes(InputStream i)throws IOException{
-  byte[] b=i.readNBytes(MAX_ART+1);
+  byte[] b=Compat166.readNBytes(i,MAX_ART+1);
   if(b.length==0||b.length>MAX_ART)throw new IOException("Обложка должна быть JPEG или PNG не более 8 МиБ.");return b;
  }
  static void checkCover(Context app,Uri u)throws IOException{loadCover(app,u);}
@@ -104,8 +104,8 @@ final class AlbumTags163 {
  static Data apply(Data d,Edit edits,Picture replacement)throws IOException{
   Edit e=edits==null?Edit.KEEP:edits;
   String[] vals={e.title,e.artist,e.album,e.year,e.genre,e.track};
-  for(int i=0;i<vals.length;i++)if(vals[i]!=null&&!vals[i].isBlank()){
-   String x=vals[i].strip();if(x.length()>1024||x.indexOf(0)>=0)throw new IOException("Проверь длину и символы тегов.");
+  for(int i=0;i<vals.length;i++)if(vals[i]!=null&&!Compat166.blank(vals[i])){
+   String x=Compat166.strip(vals[i]);if(x.length()>1024||x.indexOf(0)>=0)throw new IOException("Проверь длину и символы тегов.");
    d.values.remove(KEYS[i]);d.add(KEYS[i],x);
    if(i==5&&x.indexOf('/')>=0)d.values.remove("TRACKTOTAL");
   }
@@ -113,7 +113,7 @@ final class AlbumTags163 {
   return d;
  }
  static Data parse(InputStream src)throws IOException{
-  Data d=new Data();DataInputStream i=new DataInputStream(new BufferedInputStream(src,32768));byte[] h=i.readNBytes(4);
+  Data d=new Data();DataInputStream i=new DataInputStream(new BufferedInputStream(src,32768));byte[] h=Compat166.readNBytes(i,4);
   if(h.length<4)return d;String magic=ascii(h,0,4);
   if(magic.equals("fLaC")){flacRead(d,i);d.nativeRead=true;}
   else if(magic.startsWith("ID3")){id3Header(d,i,h[3]&255);d.nativeRead=true;}
@@ -251,7 +251,7 @@ final class AlbumTags163 {
   stop(cancel);
   if(fmt==MasterBackend.Format.WAV16||fmt==MasterBackend.Format.WAV24||fmt==MasterBackend.Format.WAV32){wavWrite(input,dest,d,cancel);return;}
   try(var i=new DataInputStream(new BufferedInputStream(new FileInputStream(input),65536));var o=new DataOutputStream(new BufferedOutputStream(new FileOutputStream(dest),65536))){
-   if(fmt==MasterBackend.Format.MP3){o.write(id3(d));i.mark(10);byte[] h=i.readNBytes(10);
+   if(fmt==MasterBackend.Format.MP3){o.write(id3(d));i.mark(10);byte[] h=Compat166.readNBytes(i,10);
     if(h.length==10&&ascii(h,0,3).equals("ID3"))skip(i,syn(h,6)+((h[3]==4&&(h[5]&16)!=0)?10:0));else i.reset();
    }else if(fmt==MasterBackend.Format.FLAC){
     if(!ascii(take(i,4),0,4).equals("fLaC"))throw invalid();asc(o,"fLaC");int t=i.readUnsignedByte(),n=u24(i);

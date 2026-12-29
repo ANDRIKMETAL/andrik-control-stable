@@ -19,7 +19,7 @@ import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk=34)
+@Config(sdk={30,31,32,34})
 public final class QuickMp4ImportTest {
  private static final Uri VIDEO=Uri.parse("content://fixture/a");
  private static Intent share(Uri value){

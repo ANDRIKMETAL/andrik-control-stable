@@ -17,7 +17,7 @@ final class SubtitlePreviewView extends View {
   super(home);background=image;setContentDescription("Предпросмотр оформления субтитров");
  }
  void update(String text,int place,int motion,int speed,int strength,int direction,int color,int font,int look){
-  String sample=text==null||text.isBlank()?"Здесь появятся субтитры":text;
+  String sample=text==null||Compat166.blank(text)?"Здесь появятся субтитры":text;
   try{cue=TitleTrackPolicy.checked(sample,0,3200,place,3200,motion,speed,strength,direction,color,font,look);}
   catch(IllegalArgumentException ex){cue=TitleTrackPolicy.checked("Здесь появятся субтитры",0,3200,place,3200,motion,speed,strength,direction,color,font,look);}
   dispose();

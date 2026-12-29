@@ -9,7 +9,7 @@ final class ShortsRange {
  }
  static MasterPolicy.Window parse(long sourceMs,String from,String to){
   if(sourceMs<MasterPolicy.MIN_MS)throw new IllegalArgumentException("Клип короче 0,35 с.");
-  if(from.isBlank()||to.isBlank())throw new IllegalArgumentException("Укажи начало и конец в секундах.");
+  if(Compat166.blank(from)||Compat166.blank(to))throw new IllegalArgumentException("Укажи начало и конец в секундах.");
   long a=position(from),b=position(to);
   if(a<0||b>sourceMs)throw new IllegalArgumentException("Укажи границы от 0 до "+MontagePolicy.seconds(sourceMs)+" с.");
   if(b<=a)throw new IllegalArgumentException("Конец должен быть позже начала.");

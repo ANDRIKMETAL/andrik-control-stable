@@ -71,8 +71,8 @@ public final class StemMixerActivity extends Activity {
  private void setSimple(boolean value){simple=value;getSharedPreferences("stemMixerView152",0).edit().putBoolean("simple",value).apply();}
  private void switchView(boolean value){if(job!=null||simple==value)return;if(transport.running)cursor=transport.frame;setSimple(value);scrubbing=false;buildConsole(0);}
  private String songTitle(){String key=session.prefs.getString("source_key","");StemLibrary.Entry entry=StemLibrary.validKey(key)?session.library.get(key):null;
-  if(entry!=null&&!entry.title().isBlank())return entry.title();
-  String first="";int n=0;for(int i=0;i<6;i++)if(hasLane(i)){n++;if(first.isEmpty()&&!lanes[i].name().isBlank())first=lanes[i].name();}
+  if(entry!=null&&!Compat166.blank(entry.title()))return entry.title();
+  String first="";int n=0;for(int i=0;i<6;i++)if(hasLane(i)){n++;if(first.isEmpty()&&!Compat166.blank(lanes[i].name()))first=lanes[i].name();}
   if(n==0)return "Выбери песню";if(first.isEmpty())return "Микс из фрагментов";return n==1||session.hasAutomaticMix()?first:first+"  +"+(n-1);
  }
  private void resetFaders(){if(job!=null||end<=0)return;new AlertDialog.Builder(this).setTitle("Сбросить уровни?")
@@ -453,7 +453,7 @@ public final class StemMixerActivity extends Activity {
   work.execute(()->{String result;boolean ok=false;boolean lock=false;
    try{lock=StemSession.JOB.tryLock();if(!lock)throw new IOException("Другой микшер уже обрабатывает файл.");session.sweep();StemMix.check(flag::get);
     result=task.execute(flag);ok=true;}catch(CancellationException e){result="Отменено. Оригиналы сохранены.";}
-   catch(Exception|LinkageError|OutOfMemoryError e){String m=e.getLocalizedMessage();result=m==null||m.isBlank()?"Не удалось обработать файл. Проверь свободную память.":m;}
+   catch(Exception|LinkageError|OutOfMemoryError e){String m=e.getLocalizedMessage();result=m==null||Compat166.blank(m)?"Не удалось обработать файл. Проверь свободную память.":m;}
    finally{if(lock)StemSession.JOB.unlock();}
    final String out=result;final boolean success=ok;h.post(()->{if(dead)return;if(job==flag)job=null;if(reset&&success){setSimple(true);manualLanes=false;solo=-1;cursor=0;span=Long.MAX_VALUE;origin=0;active=0;markA=markB=-1;copied=null;}refresh();msg.setText(out);});
   });

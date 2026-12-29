@@ -148,7 +148,7 @@ final class MontageLibrary {
  }
  private static String normalName(String source)throws JSONException{
   if(source==null)throw error("Введи название проекта.");
-  String title=source.strip();
+  String title=Compat166.strip(source);
   if(title.isEmpty()||title.length()>NAME_MAX||title.codePoints().anyMatch(ch->Character.isISOControl(ch)||ch==0x2028||ch==0x2029))
    throw error("Название должно содержать от 1 до "+NAME_MAX+" символов, без переноса строки.");
   return title;

@@ -30,7 +30,7 @@ final class MasterWav {
      if(type==0xfffe){
       if(len<40||le2(s)<22)throw new IOException("Некорректный расширенный WAV.");
       validBits=le2(s);le4(s);long format=le4(s);
-      byte[] guid=s.readNBytes(12);
+      byte[] guid=Compat166.readNBytes(s,12);
       if(guid.length!=12||!java.util.Arrays.equals(guid,new byte[]{0,0,16,0,(byte)128,0,0,(byte)170,0,56,(byte)155,113}))
        throw new Unsupported("Неизвестный формат WAV.");
       type=(int)format;skipFully(s,len-40);

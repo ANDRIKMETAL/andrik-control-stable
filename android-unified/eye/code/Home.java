@@ -174,7 +174,13 @@ public class Home extends Activity {
  // At the hub Android keeps its normal return-to-previous-app behavior.
  String activePanel="";
  boolean panelBackRegistered;
- final android.window.OnBackInvokedCallback panelBack=this::backInside;
+ private BackApi33 panelBack;
+ @android.annotation.TargetApi(33) private static final class BackApi33 {
+  final android.window.OnBackInvokedCallback callback;
+  BackApi33(Home h){callback=h::backInside;}
+  void set(Home h,boolean inside){if(inside)h.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,callback);else h.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(callback);}
+ }
+ @SuppressWarnings("deprecation") @Override public void onBackPressed(){if(!activePanel.isEmpty())backInside();else super.onBackPressed();}
  void backInside(){
   if("montage".equals(activePanel)&&film.busy){
    new AlertDialog.Builder(this).setTitle("Экспорт ещё идёт").setMessage("Монтажный стол можно свернуть без остановки экспорта. Проект останется в приложении.")
@@ -189,8 +195,7 @@ public class Home extends Activity {
  void syncPanelBack(){
   boolean inside=!activePanel.isEmpty();
   if(inside==panelBackRegistered)return;
-  if(inside)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,panelBack);
-  else getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(panelBack);
+  if(Build.VERSION.SDK_INT>=33){if(panelBack==null)panelBack=new BackApi33(this);panelBack.set(this,inside);}
   panelBackRegistered=inside;
  }
  TextView capacity;
@@ -730,7 +735,7 @@ public class Home extends Activity {
   catch(ActivityNotFoundException e){latestAfterFolder=0;msg("Не удалось открыть приложение «Файлы».");}
  }
  String safeDisplay(String name){
-  String text=name.replaceAll("[\\p{Cc}\\p{Cf}]","").strip();
+  String text=Compat166.strip(name.replaceAll("[\\p{Cc}\\p{Cf}]",""));
   return text.codePointCount(0,text.length())>100?
    text.substring(0,text.offsetByCodePoints(0,100))+"…":text;
  }

@@ -9,17 +9,19 @@ android {
  compileSdk 35
  packaging { resources { excludes += ['META-INF/versions/**','META-INF/*.SF','META-INF/*.RSA','META-INF/*.DSA'] } }
  defaultConfig {
-  applicationId 'com.andrikmetal.studio.beta.next'
-  minSdk 33
+  applicationId 'com.andrikmetal.studio.beta.compat'
+  minSdk 30
   targetSdk 35
-  versionCode 165
-  versionName '1.1-beta.165'
+  versionCode 166
+  versionName '1.2-beta.166'
   ndk { abiFilters 'arm64-v8a', 'x86_64' }
  }
+ lint { checkOnly 'NewApi','InlinedApi'; error 'NewApi','InlinedApi'; abortOnError true; checkReleaseBuilds true }
  sourceSets { main { manifest.srcFile 'AndroidManifest.xml'; java.srcDirs=['code']; res.srcDirs=['res']; assets.srcDirs=[layout.buildDirectory.dir('standaloneAssets')]; jniLibs.srcDirs=['jni-libs'] } }
- compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+ compileOptions { coreLibraryDesugaringEnabled true; sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
+ coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
  implementation 'androidx.media3:media3-transformer:1.6.1'
  implementation 'androidx.media3:media3-effect:1.6.1'
  implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.23.2' // Local SCNet CPU stem separation.

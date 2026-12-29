@@ -51,7 +51,7 @@ final class MontagePunch {
   return List.copyOf(out);
  }
  static List<Range> coverage(List<Piece> pieces){
-  var sorted=pieces.stream().map(p->new Range(p.from,p.to)).sorted(Comparator.comparingLong(Range::from)).collect(java.util.stream.Collectors.toUnmodifiableList());
+  var sorted=pieces.stream().map(p->new Range(p.from,p.to)).sorted(Comparator.comparingLong(Range::from)).collect(Compat166.immutableList());
   ArrayList<Range> result=new ArrayList<>();
   for(var r:sorted){
    if(result.isEmpty()||r.from>result.get(result.size()-1).to)result.add(r);

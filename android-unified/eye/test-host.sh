@@ -6,6 +6,8 @@ trap 'rm -rf "$out"' EXIT
 jdk=${JAVA_HOME:+$JAVA_HOME/bin/}
 # Pure Java DSP, timeline, cueing and export policy: no private command agent / device integrations.
 sources=(
+  code/Compat166.java
+  tests/Compat166Test.java
   code/AudioCutTrack.java
   tests/AudioCutTrackTest.java
   code/PartMarkerBank.java
@@ -113,6 +115,7 @@ sources=(
 )
 "${jdk}javac" --release 17 -encoding UTF-8 -d "$out" "${sources[@]}"
 tests=(
+  Compat166Test
   SubtitlePolicyTest
   CrossfadeTimelineTest
   MontageEdgeMotionTest

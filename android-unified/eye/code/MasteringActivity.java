@@ -455,7 +455,7 @@ public final class MasteringActivity extends Activity {
   var d=new AlertDialog.Builder(this).setTitle("Номер · "+item.name()).setView(number)
     .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
   d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-   String raw=number.getText().toString().strip();
+   String raw=Compat166.strip(number.getText().toString());
    if(raw.isEmpty())trackNumbers.remove(item.uri());
    else try{int n=Integer.parseInt(raw);if(n<1||n>9999)throw new NumberFormatException();trackNumbers.put(item.uri(),n);}
    catch(NumberFormatException e){number.setError("Номер от 1 до 9999");return;}
@@ -493,7 +493,7 @@ public final class MasteringActivity extends Activity {
   if(xn){int c=new java.math.BigInteger(x.group(1)).compareTo(new java.math.BigInteger(y.group(1)));if(c!=0)return c;}
   return String.CASE_INSENSITIVE_ORDER.compare(a,b);
  }
- private static String tagText(EditText e){String x=e.getText().toString().strip();return x.isEmpty()?null:x;}
+ private static String tagText(EditText e){String x=Compat166.strip(e.getText().toString());return x.isEmpty()?null:x;}
  private void runAlbumMaster(boolean export){
   if(active!=null)return;
   if(albumMasterItems.size()<2){pick(PICK_ALBUM_MASTER);return;}
@@ -676,7 +676,7 @@ public final class MasteringActivity extends Activity {
   void put(double value){input.setText(numberText(value));}
   double read(){
    try{
-    double value=Double.parseDouble(input.getText().toString().strip().replace(',','.'));
+    double value=Double.parseDouble(Compat166.strip(input.getText().toString()).replace(',','.'));
     if(Double.isFinite(value)&&value>=spec.min&&value<=spec.max)return value;
    }catch(NumberFormatException ignored){}
    String range="От "+numberText(spec.min)+" до "+numberText(spec.max);
@@ -726,7 +726,7 @@ public final class MasteringActivity extends Activity {
  }
  private double graphValue(NumberField field,double fallback){
   try{
-   double value=Double.parseDouble(field.input.getText().toString().strip().replace(',','.'));
+   double value=Double.parseDouble(Compat166.strip(field.input.getText().toString()).replace(',','.'));
    return Double.isFinite(value)?value:fallback;
   }catch(NumberFormatException ignored){return fallback;}
  }
@@ -1180,7 +1180,7 @@ public final class MasteringActivity extends Activity {
      if(remaining>=1&&remaining<36000)tail+=" · ≈ "+clock((long)Math.ceil(remaining));
     }
    }
-   status.setText((stage==null||stage.isBlank()?"Обрабатываю…":stage)+tail);
+   status.setText((stage==null||Compat166.blank(stage)?"Обрабатываю…":stage)+tail);
   });
  }
  private static String clock(long seconds){return String.format(Locale.ROOT,"%d:%02d",seconds/60,seconds%60);}
@@ -1193,7 +1193,7 @@ public final class MasteringActivity extends Activity {
  }
  private static String reason(Exception error){
   String text=error==null?null:error.getLocalizedMessage();
-  return text==null||text.isBlank()?"Файл недоступен, не читается или его формат не поддерживается.":text;
+  return text==null||Compat166.blank(text)?"Файл недоступен, не читается или его формат не поддерживается.":text;
  }
  private void setWorking(boolean working){
   for(View view:controls)view.setEnabled(!working);

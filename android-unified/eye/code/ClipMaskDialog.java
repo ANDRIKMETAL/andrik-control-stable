@@ -6,7 +6,6 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.graphics.RuntimeShader;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.view.View;
@@ -100,8 +99,27 @@ final class ClipMaskDialog {
   private final boolean crop;
   private final Paint image=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
   private final Paint shade=new Paint();
-  private RuntimeShader shader;
-  private boolean shadeUnsupported;
+  private Bitmap shadeBitmap;
+  private ClipMask.Settings shadeState;
+  private int shadeW,shadeH;
+  private final int[] shadePixels=new int[480*480];
+  private void updateShade(float w,float h){
+   float factor=Math.min(1f,480f/Math.max(w,h));
+   int bw=Math.max(1,Math.round(w*factor)),bh=Math.max(1,Math.round(h*factor));
+   if(state.equals(shadeState)&&shadeW==bw&&shadeH==bh&&shadeBitmap!=null)return;
+   if(shadeBitmap==null||shadeW!=bw||shadeH!=bh){
+    if(shadeBitmap!=null)shadeBitmap.recycle();
+    shadeBitmap=Bitmap.createBitmap(bw,bh,Bitmap.Config.ARGB_8888);
+   }
+   for(int y=0;y<bh;y++)for(int x=0;x<bw;x++)
+    shadePixels[y*bw+x]=ClipMaskPreview166.blackAlpha(state,(x+.5f)/bw,(y+.5f)/bh,w,h)<<24;
+   shadeBitmap.setPixels(shadePixels,0,bw,0,0,bw,bh);
+   shadeW=bw;shadeH=bh;shadeState=state;
+  }
+  @Override protected void onDetachedFromWindow(){
+   super.onDetachedFromWindow();if(shadeBitmap!=null){shadeBitmap.recycle();shadeBitmap=null;}
+   if(bitmap!=null){bitmap.recycle();bitmap=null;}
+  }
   Bitmap bitmap;
   ClipMask.Settings state=ClipMask.Settings.NONE;
   Frame(Context c,int turn,float ratio,boolean crop){
@@ -123,20 +141,10 @@ final class ClipMaskDialog {
     float hw=scale*bw/2,hh=scale*bh/2;
     c.drawBitmap(bitmap,null,new RectF(-hw,-hh,hw,hh),image);c.restore();
    }
-   if(state.active()&&c.isHardwareAccelerated()&&!shadeUnsupported){
-    try{
-     if(shader==null){
-      String code=ClipMask.UNIFORMS.replace("vec2","float2")+"uniform float2 uBounds;\n"
-       +"float keep(float2 uv){\n"+ClipMask.GEOMETRY.replace("vec2","float2")+"}\n"
-       +"half4 main(float2 p){return half4(0.0,0.0,0.0,1.0-keep(p/uBounds));}";
-      shader=new RuntimeShader(code);shade.setShader(shader);
-     }
-     float side=Math.min(w,h);
-     shader.setFloatUniform("uBounds",w,h);shader.setFloatUniform("uAspect",w/side,h/side);
-     shader.setFloatUniform("uCenter",state.x()/100f,state.y()/100f);shader.setFloatUniform("uShape",state.shape());
-     shader.setFloatUniform("uSize",state.size()/100f);shader.setFloatUniform("uFeather",Math.max(1f/side,state.feather()/100f));
-     shader.setFloatUniform("uInvert",state.invert()?1f:0f);c.drawRect(0,0,w,h,shade);
-    }catch(IllegalArgumentException ex){shadeUnsupported=true;}
+   if(state.active()){
+    updateShade(w,h);
+    shade.setFilterBitmap(true);
+    c.drawBitmap(shadeBitmap,null,new RectF(0,0,w,h),shade);
    }
    c.restore();
   }

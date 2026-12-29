@@ -15,8 +15,8 @@ final class MediaLibraryOrder {
  }
  static <T> List<Item<T>> filter(List<Item<T>> items,String query,Sort sort,boolean favoriteOnly,Set<String> favorites,
                                 MediaTags.Filter tagFilter,java.util.function.Function<Item<T>,List<String>> findTags){
-  String text=MediaTags.searchText(query).strip();
-  String exact=text.startsWith("#")?text.substring(1).strip().replaceAll(" +"," "):null;
+  String text=Compat166.strip(MediaTags.searchText(query));
+  String exact=text.startsWith("#")?Compat166.strip(text.substring(1)).replaceAll(" +"," "):null;
   String[] words=text.split("\\s+");
   Comparator<Item<T>> names=Comparator.<Item<T>,String>comparing(i->normalize(i.name())).thenComparing(Item::key);
   Comparator<Item<T>> order=switch(sort){
@@ -30,7 +30,7 @@ final class MediaLibraryOrder {
    List<String> tags=findTags.apply(item);
    if((tagFilter==MediaTags.Filter.TAGGED&&tags.isEmpty())||(tagFilter==MediaTags.Filter.UNTAGGED&&!tags.isEmpty()))continue;
    String name=MediaTags.searchText(item.name());
-   List<String> normalizedTags=tags.stream().map(MediaTags::searchText).collect(java.util.stream.Collectors.toUnmodifiableList());
+   List<String> normalizedTags=tags.stream().map(MediaTags::searchText).collect(Compat166.immutableList());
    if(exact!=null){
     if(exact.isEmpty()||!normalizedTags.contains(exact))continue;
    }else for(String word:words)

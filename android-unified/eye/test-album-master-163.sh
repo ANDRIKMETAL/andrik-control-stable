@@ -11,7 +11,7 @@ done
 orig=$(sha256sum "$T"/[12].pcm)
 cc -shared -fPIC -O2 -Wall -Wextra -Werror -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" -I"$LAME_INCLUDE" native/andrik_mp3_jni.c "$LAME_HOST_LIBRARY" -o "$T/libandrik_mp3.so"
 j="$ANDROID_HOME/platforms/android-35/android.jar"
-"$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$j" -d "$T" code/{AlbumMaster,MasterWav,MasterSignal,MasterBackend,AlbumTags163,MasterPresets,MasterAnalysis,MasterDsp,MasterFormats,MasterContent,AudioMarkerResampler,TrackLoudness,TrackMp3,TrackLevelBatch,TrackLevelDecoder}.java tests/AlbumMaster163Files.java
+"$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$j" -d "$T" code/Compat166.java code/{AlbumMaster,MasterWav,MasterSignal,MasterBackend,AlbumTags163,MasterPresets,MasterAnalysis,MasterDsp,MasterFormats,MasterContent,AudioMarkerResampler,TrackLoudness,TrackMp3,TrackLevelBatch,TrackLevelDecoder}.java tests/AlbumMaster163Files.java
 "$JAVA_HOME/bin/java" -Djava.library.path="$T" -cp "$T:$j" com.andrikmetal.eyelocal.AlbumMaster163Files "$T"
 for f in "$T"/[12].{mp3,flac}; do
  read -r l p < <(ffmpeg -hide_banner -nostdin -i "$f" -af ebur128=peak=true -f null - 2>&1 | sed -n '/Summary:/,$p' | awk '/I: +[-.0-9]+ LUFS/{l=$2} /Peak: +[-.0-9]+ dBFS/{p=$2} END{print l,p}')

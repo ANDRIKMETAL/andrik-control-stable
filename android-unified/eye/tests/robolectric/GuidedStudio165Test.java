@@ -21,7 +21,7 @@ import static com.andrikmetal.eyelocal.GalleryHome144Test.find;
 
 /** User's first-run path on a modest portrait screen, plus access to every advanced path. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk=34,qualifiers="w360dp-h800dp-port-xhdpi")
+@Config(sdk={30,31,32,34},qualifiers="w360dp-h800dp-port-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public final class GuidedStudio165Test {
  private static Button visibleButton(View v,String label){

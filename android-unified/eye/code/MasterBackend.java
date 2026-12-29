@@ -68,7 +68,7 @@ final class MasterBackend {
   try(Cursor c=app.getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
    if(c!=null&&c.moveToFirst())name=c.getString(0);
   }
-  return new Source(uri,name==null||name.isBlank()?"Композиция":name);
+  return new Source(uri,name==null||Compat166.blank(name)?"Композиция":name);
  }
  List<Source> folder(Uri uri,BooleanSupplier canceled)throws IOException{
   ArrayList<Source> out=new ArrayList<>();
@@ -290,7 +290,7 @@ final class MasterBackend {
    t=tag(m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE));
    a=tag(m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST));
    al=tag(m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM));
-   bd=m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITS_PER_SAMPLE);
+   if(android.os.Build.VERSION.SDK_INT>=31)bd=m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITS_PER_SAMPLE);
    String b=m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE);
    if(b!=null)br=Long.toString(Math.round(Long.parseLong(b)/1000d));
    String d=m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
@@ -298,7 +298,7 @@ final class MasterBackend {
   }catch(Exception ignored){}
   return new Meta(t,a,al,bd,br,ms,new MasterFormats.Tags(t,a,al));
  }
- private static String tag(String s){return s==null||s.isBlank()?null:s.substring(0,Math.min(300,s.length()));}
+ private static String tag(String s){return s==null||Compat166.blank(s)?null:s.substring(0,Math.min(300,s.length()));}
  @FunctionalInterface interface Readback {void verify(Uri uri)throws IOException;}
  private Uri publish(String name,Format f,File file,String destination,BooleanSupplier canceled,Readback readback)throws IOException{
   ContentResolver cr=app.getContentResolver();
@@ -327,7 +327,7 @@ final class MasterBackend {
  }
  private static String stem(String s){
   int dot=s.lastIndexOf('.');if(dot>0)s=s.substring(0,dot);
-  s=s.replaceAll("[/\\\\:*?\"<>|\\p{Cntrl}]","_").strip();
+  s=Compat166.strip(s.replaceAll("[/\\\\:*?\"<>|\\p{Cntrl}]","_"));
   if(s.isEmpty()||s.equals(".")||s.equals(".."))s="Композиция";
   return s.substring(0,s.offsetByCodePoints(0,Math.min(56,s.codePointCount(0,s.length()))));
  }

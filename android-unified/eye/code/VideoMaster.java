@@ -421,7 +421,7 @@ final class VideoMaster extends LinearLayout {
  void resumeQcThumbs(){
   if(playback!=null||qcLoading!=null||qcRows==null||qcSource==null||!qcSource.equals(input)||
     !"video-master".equals(home.activePanel)||!valid()||qcWorker.isShutdown())return;
-  List<QcThumb> pending=qcThumbs.stream().filter(t->t.view().getDrawable()==null).collect(java.util.stream.Collectors.toUnmodifiableList());
+  List<QcThumb> pending=qcThumbs.stream().filter(t->t.view().getDrawable()==null).collect(Compat166.immutableList());
   if(pending.isEmpty())return;
   Uri original=qcSource;
   CancellationSignal token=new CancellationSignal();qcLoading=token;

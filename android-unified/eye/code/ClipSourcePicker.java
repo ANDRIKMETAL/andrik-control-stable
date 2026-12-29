@@ -13,6 +13,7 @@ import android.widget.TextView;
 final class ClipSourcePicker {
  private ClipSourcePicker(){}
  static Intent gallery(int slots){
+  if(android.os.Build.VERSION.SDK_INT<33)return files(slots);
   Intent i=new Intent(MediaStore.ACTION_PICK_IMAGES).setType("video/*")
    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
   if(slots>1){
@@ -32,7 +33,7 @@ final class ClipSourcePicker {
   int gap=Home.px(home,10);box.setPadding(gap*2,gap,gap*2,0);
   var row=new LinearLayout(home);row.setGravity(Gravity.CENTER);box.addView(row,new LinearLayout.LayoutParams(-1,-2));
   var note=new TextView(home);note.setPadding(0,gap,0,0);
-  note.setText(slots>1?"Выбери до "+slots+" видео.":"Выбери одно видео.");box.addView(note);
+  note.setText((slots>1?"Выбери до "+slots+" видео.":"Выбери одно видео.")+(android.os.Build.VERSION.SDK_INT<33?" На этой версии Android галерея открывается через системный выбор файлов.":""));box.addView(note);
   var dialog=new AlertDialog.Builder(home).setTitle("Откуда добавить видео?").setView(box)
     .setNegativeButton("Отмена",(d,n)->cancel.run()).create();
   dialog.setOnCancelListener(d->cancel.run());
@@ -40,7 +41,8 @@ final class ClipSourcePicker {
    String label=fromGallery?"Галерея":"Файлы";
    Button button=Home.button(home,label,fromGallery?Home.MAIN_ACTION:Home.CARD,()->{
     try{
-     home.startActivityForResult(fromGallery?gallery(slots):files(slots),fromGallery?galleryCode:filesCode);
+     boolean nativeGallery=fromGallery&&android.os.Build.VERSION.SDK_INT>=33;
+     home.startActivityForResult(nativeGallery?gallery(slots):files(slots),nativeGallery?galleryCode:filesCode);
      dialog.dismiss();
     }catch(ActivityNotFoundException|SecurityException ex){
      note.setText(fromGallery?"Галерея недоступна на этом устройстве. Нажми «Файлы».":"Файлы недоступны на этом устройстве. Нажми «Галерея».");

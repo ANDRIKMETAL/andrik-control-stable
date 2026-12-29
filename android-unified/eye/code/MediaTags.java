@@ -20,7 +20,7 @@ final class MediaTags {
   if(value==null||value.length()>MAX_INPUT)throw new IllegalArgumentException("Список тегов слишком длинный.");
   LinkedHashMap<String,String> words=new LinkedHashMap<>();
   for(String raw:Normalizer.normalize(value,Normalizer.Form.NFKC).split("[,;\n]+")){
-   String name=raw.strip().replaceAll(" +"," ");
+   String name=Compat166.strip(raw).replaceAll(" +"," ");
    if(name.isEmpty())continue;
    if(name.codePointCount(0,name.length())>MAX_TAG_LENGTH||
       name.codePoints().anyMatch(c->Character.isISOControl(c)||Character.getType(c)==Character.FORMAT||

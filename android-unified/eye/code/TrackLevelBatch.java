@@ -98,7 +98,7 @@ final class TrackLevelBatch {
  private static String outputName(String name,Kind kind,TrackLoudness.Result result){
   int dot=name.lastIndexOf('.');
   if(dot>0)name=name.substring(0,dot);
-  name=name.replaceAll("[/\\\\:*?\"<>|\\p{Cntrl}]","_").strip();
+  name=Compat166.strip(name.replaceAll("[/\\\\:*?\"<>|\\p{Cntrl}]","_"));
   if(name.isEmpty()||name.equals(".")||name.equals(".."))name="Трек";
   if(name.codePointCount(0,name.length())>48)name=name.substring(0,name.offsetByCodePoints(0,48));
   return name+String.format(Locale.ROOT," [%.1f LUFS]%s",result.after(),kind.extension);

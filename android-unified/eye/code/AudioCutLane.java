@@ -629,7 +629,7 @@ final class AudioCutLane extends LinearLayout {
     p.setColor(HIT);p.setStrokeWidth(dp(3));c.drawLine(at,top+dp(2),at,end-dp(2),p);
     c.drawCircle(at,top+dp(4),dp(3),p);
    }
-   String caption=picked.label().isBlank()?(dragRow==VIDEO_ROW?"Клип ":"Аудио ")+(dragging+1):picked.label();
+   String caption=Compat166.blank(picked.label())?(dragRow==VIDEO_ROW?"Клип ":"Аудио ")+(dragging+1):picked.label();
    p.setTextSize(dp(11));p.setTypeface(Typeface.DEFAULT_BOLD);
    caption=android.text.TextUtils.ellipsize(caption,new android.text.TextPaint(p),dp(94),
     android.text.TextUtils.TruncateAt.END).toString();
@@ -746,7 +746,7 @@ final class AudioCutLane extends LinearLayout {
    if(b-a<dp(14))return;
    c.save();c.clipRect(Math.max(a+dp(3),left),top+cap,Math.min(b-dp(3),right),top+height-cap);
    p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextSize(dp(11));p.setColor(MontageUi.INK);
-   String label=s.label().isBlank()?(sound?"Аудио ":row==-2?"Титр ":row==-3?"Эффект ":"Клип ")+(index+1):s.label();
+   String label=Compat166.blank(s.label())?(sound?"Аудио ":row==-2?"Титр ":row==-3?"Эффект ":"Клип ")+(index+1):s.label();
    if(sound&&monitorVideo){label="Только в миксе";p.setColor(MontageUi.SUB);}
    float lx=Math.max(a+dp(5),left+dp(3));
    if(bmp!=null){p.setColor(0xbc081321);c.drawRoundRect(lx-dp(2),top+height-dp(19),

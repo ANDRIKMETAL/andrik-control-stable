@@ -15,7 +15,7 @@ import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk=34,qualifiers="w393dp-h760dp-port")
+@Config(sdk={30,31,32,34},qualifiers="w393dp-h760dp-port")
 public final class MasteringActivityTest {
  @Test public void autoIsReadyOnFirstVisitAndCanPickTrackDirectly(){
   var prefs=RuntimeEnvironment.getApplication().getSharedPreferences("andrik_mastering",Context.MODE_PRIVATE);

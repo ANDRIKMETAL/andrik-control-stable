@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-"${JAVA_HOME:+$JAVA_HOME/bin/}javac" -encoding UTF-8 -d "$tmp" code/MasterFormats.java tests/MasterFormatsTest.java
+"${JAVA_HOME:+$JAVA_HOME/bin/}javac" -encoding UTF-8 -d "$tmp" code/Compat166.java code/MasterFormats.java tests/MasterFormatsTest.java
 "${JAVA_HOME:+$JAVA_HOME/bin/}java" -cp "$tmp" com.andrikmetal.eyelocal.MasterFormatsTest "$tmp"
 for channels in stereo mono; do
   wav=reference.wav; [[ $channels == stereo ]] || wav=mono.wav

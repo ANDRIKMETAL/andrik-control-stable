@@ -10,15 +10,15 @@ final class BrandPolicy {
  static int bound(int n,int min,int max){return Math.max(min,Math.min(max,n));}
  static String clean(String s,int max){
   if(s==null)return "";
-  String v=s.replaceAll("[\\p{Cc}\\p{Zl}\\p{Zp}]"," ").strip();
+  String v=Compat166.strip(s.replaceAll("[\\p{Cc}\\p{Zl}\\p{Zp}]"," "));
   if(v.length()<=max)return v;
   int i=Character.isHighSurrogate(v.charAt(max-1))?max-1:max;
-  return v.substring(0,i).stripTrailing();
+  return Compat166.stripTrailing(v.substring(0,i));
  }
  static List<String> links(String input){
   if(input==null||input.length()>600)return List.of();
   ArrayList<String> values=new ArrayList<>(MAX_LINKS);
-  input.lines().map(s->clean(s,LINK_LIMIT)).filter(s->!s.isEmpty()).distinct().limit(MAX_LINKS).forEach(values::add);
+  Compat166.lines(input).map(s->clean(s,LINK_LIMIT)).filter(s->!s.isEmpty()).distinct().limit(MAX_LINKS).forEach(values::add);
   return List.copyOf(values);
  }
  static long windowUs(long durationMs,int seconds,boolean intro,boolean outro){

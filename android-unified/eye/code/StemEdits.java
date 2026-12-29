@@ -38,7 +38,7 @@ final class StemEdits {
   boolean affects(int lane){for(Region r:regions)if(r.lane==lane)return true;for(Placed c:clips)if(c.lane==lane)return true;return false;}
   Plan region(Region r){var next=new ArrayList<>(regions);if(next.contains(r)){if(r.kind!=Kind.MUTE)return this;next.remove(r);}else next.add(r);return new Plan(next,clips);}
   Plan paste(Placed p){var next=new ArrayList<>(clips);next.add(p);return new Plan(regions,next);}
-  Plan withoutLane(int lane){return new Plan(regions.stream().filter(r->r.lane!=lane).collect(java.util.stream.Collectors.toUnmodifiableList()),clips.stream().filter(p->p.lane!=lane).collect(java.util.stream.Collectors.toUnmodifiableList()));}
+  Plan withoutLane(int lane){return new Plan(regions.stream().filter(r->r.lane!=lane).collect(Compat166.immutableList()),clips.stream().filter(p->p.lane!=lane).collect(Compat166.immutableList()));}
   long laneEnd(int lane,long base){for(Placed p:clips)if(p.lane==lane)base=Math.max(base,p.at+p.clip.length);return base;}
   long end(long base){for(Placed p:clips)base=Math.max(base,p.at+p.clip.length);return base;}
   Set<File> refs(){Set<File> files=new HashSet<>();for(Placed p:clips)files.add(p.clip.file);return files;}

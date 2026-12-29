@@ -7,7 +7,7 @@ import org.robolectric.annotation.Config;import org.robolectric.shadows.ShadowCo
 import java.io.*;import java.nio.file.Files;import java.util.*;
 import static org.junit.Assert.*;
 
-@RunWith(RobolectricTestRunner.class) @Config(sdk=35)
+@RunWith(RobolectricTestRunner.class) @Config(sdk={30,31,32,35})
 public class AlbumMaster163CoreTest {
  static final int RATE=32000,N=4*RATE;
  static File wav(File dst,double amplitude,double warmth)throws Exception{

@@ -81,7 +81,7 @@ final class CreativeStoryboard {
     int index=pieces.size();
     var beatLine=text.isEmpty()?new BeatLine("",""):text.get(Math.min(text.size()-1,index));
     String line=beatLine.action();
-    String name=src.locked()?src.title():beatLine.section().isBlank()?name(mode,index):shorten(beatLine.section(),SceneDraftPolicy.NAME_LIMIT);
+    String name=src.locked()?src.title():Compat166.blank(beatLine.section())?name(mode,index):shorten(beatLine.section(),SceneDraftPolicy.NAME_LIMIT);
     String note=src.locked()?src.note():note(mode,index,variant,line);
     boolean show=mode==Mode.LYRICS||mode==Mode.SLIDES||mode==Mode.TRAILER||mode==Mode.AD||mode==Mode.SHORT;
     String caption=show&&!src.locked()&&index<8&&index<text.size()?shorten(line,100):"";
@@ -94,14 +94,14 @@ final class CreativeStoryboard {
   return new Plan(mode,aspect,pos,List.copyOf(pieces),variant);
  }
  private static List<BeatLine> lines(String raw){
-  if(raw==null||raw.isBlank())return List.of();
+  if(raw==null||Compat166.blank(raw))return List.of();
   if(raw.length()>6000)throw new IllegalArgumentException("Максимум 6000 символов.");
   List<BeatLine> parsed=new ArrayList<>();String section="";
-  for(String rawLine:raw.strip().lines().collect(java.util.stream.Collectors.toUnmodifiableList())){
-   String line=rawLine.strip();if(line.isEmpty())continue;
+  for(String rawLine:Compat166.lines(Compat166.strip(raw)).collect(Compat166.immutableList())){
+   String line=Compat166.strip(rawLine);if(line.isEmpty())continue;
    if(line.startsWith("[")&&line.indexOf(']')>1){
-    int close=line.indexOf(']');section=line.substring(1,close).strip();
-    line=line.substring(close+1).strip();if(line.isEmpty())continue;
+    int close=line.indexOf(']');section=Compat166.strip(line.substring(1,close));
+    line=Compat166.strip(line.substring(close+1));if(line.isEmpty())continue;
    }
    parsed.add(new BeatLine(section,line));
    if(parsed.size()==24)break;
@@ -120,13 +120,13 @@ final class CreativeStoryboard {
  }
  static String note(Mode mode,int index,int variant,String line){
   String action=mode==Mode.SONG||mode==Mode.LYRICS?new String[]{"Исполнитель","Сюжет","Группа","Сюжет","Исполнитель","Группа"}[index%6]:"Сцена";
-  return shorten(action+" · "+CAM[(index+variant)%CAM.length]+(line.isBlank()?"":"\n"+line),SceneDraftPolicy.NOTE_LIMIT);
+  return shorten(action+" · "+CAM[(index+variant)%CAM.length]+(Compat166.blank(line)?"":"\n"+line),SceneDraftPolicy.NOTE_LIMIT);
  }
  static String shorten(String text,int max){
-  String clean=text.replaceAll("[\\p{Cc}&&[^\\n]]|[\\u2028\\u2029]"," ").strip();
+  String clean=Compat166.strip(text.replaceAll("[\\p{Cc}&&[^\\n]]|[\\u2028\\u2029]"," "));
   if(clean.length()<=max)return clean;
   int end=max-1;if(Character.isHighSurrogate(clean.charAt(end-1)))end--;
-  return clean.substring(0,end).stripTrailing()+"…";
+  return Compat166.stripTrailing(clean.substring(0,end))+"…";
  }
  static String prompts(Plan plan){
   StringBuilder out=new StringBuilder(plan.mode().label).append(" · ").append(MontagePolicy.seconds(plan.length())).append(" с\n")
@@ -135,7 +135,7 @@ final class CreativeStoryboard {
   for(Piece s:plan.pieces()){
    long end=time+s.length();
    out.append("\n").append(MontagePolicy.clock(time)).append(" → ").append(MontagePolicy.clock(end))
-    .append(" · ").append(s.name().isBlank()?"Сцена":s.name()).append('\n').append(s.note())
+    .append(" · ").append(Compat166.blank(s.name())?"Сцена":s.name()).append('\n').append(s.note())
     .append("\nПромпт Kling / Flow: используй выбранный референс; сохрани внешность, одежду и свет; ")
     .append(s.note().replace('\n',' ')).append(". Плавное естественное движение. Без надписей, логотипов и водяных знаков.\n");
    time=end;

@@ -18,7 +18,7 @@ for dst in mp3 flac; do
 done
 orig=$(sha256sum "$T"/in.*)
 j="$ANDROID_HOME/platforms/android-35/android.jar"
-"$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$j" -d "$T" code/{AlbumMaster,MasterWav,MasterSignal,MasterBackend,AlbumTags163,MasterPresets,MasterAnalysis,MasterDsp,MasterFormats,MasterContent,AudioMarkerResampler,TrackLoudness,TrackMp3,TrackLevelBatch,TrackLevelDecoder}.java tests/AlbumTags163Files.java
+"$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$j" -d "$T" code/Compat166.java code/{AlbumMaster,MasterWav,MasterSignal,MasterBackend,AlbumTags163,MasterPresets,MasterAnalysis,MasterDsp,MasterFormats,MasterContent,AudioMarkerResampler,TrackLoudness,TrackMp3,TrackLevelBatch,TrackLevelDecoder}.java tests/AlbumTags163Files.java
 "$JAVA_HOME/bin/java" -cp "$T:$j" com.andrikmetal.eyelocal.AlbumTags163Files "$T"
 python3 - "$T" <<'PY'
 import json,pathlib,subprocess,sys
