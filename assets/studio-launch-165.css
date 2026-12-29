@@ -111,3 +111,14 @@
   .studio-teaser-copy strong {font-size:14px}
   .studio-teaser .studio-teaser-button svg {display:none}
 }
+
+/* Release history: compact, native disclosure, keyboard accessible. */
+.studio-changelog {margin-top:14px;border:1px solid #53c4ce48;border-radius:12px;background:linear-gradient(125deg,#0d1d2b,#10151d 74%);overflow:hidden}
+.studio-changelog summary {padding:16px clamp(18px,3vw,34px);cursor:pointer;color:#a8e8ec;font-size:clamp(16px,2vw,20px);font-weight:700;min-height:52px}
+.studio-changelog summary:focus-visible {outline:2px solid #6bd8dc;outline-offset:-4px;border-radius:9px}
+.studio-changelog[open] summary {border-bottom:1px solid #53c4ce48}
+.studio-changelog-content {padding:18px clamp(18px,3vw,34px);color:#c5d6e0;line-height:1.55}
+.studio-changelog-content h3 {font-size:17px;color:#e5f7fb;margin:0 0 6px}
+.studio-changelog-content ul {margin:0 0 16px;padding-inline-start:22px}
+.studio-changelog-content p {margin:0 0 16px}
+.studio-changelog-content p:last-child {margin-bottom:0}

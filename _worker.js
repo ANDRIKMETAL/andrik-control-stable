@@ -25135,26 +25135,6 @@ async function studioDownload164(request,env,url,filename,ctx,version='164'){
   return new Response(body,{headers:{'content-type':entry.type,'content-length':String(entry.size),'content-disposition':'attachment; filename="'+filename+'"','cache-control':apk?'no-store':'public, max-age=3600','x-content-type-options':'nosniff','x-andrik-sha256':entry.sha}});
 }
 
-async function studioStage166(request,env,url,filename){
-  if(request.method!=='PUT'||Date.now()>1798573946049)return new Response(null,{status:404});
-  const tok=request.headers.get('x-studio-release-token')||'';
-  if(!/^[a-f0-9]{64}$/.test(tok))return new Response(null,{status:404});
-  const sig=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(tok))),b=>b.toString(16).padStart(2,'0')).join('');
-  if(sig!=='0cfd5ade3e617f1a82f4735e4e66755e0a993f71ddb16d1d07e4e3ee1b6350fb')return new Response(null,{status:404});
-  const entry=Object.hasOwn(STUDIO_RELEASE_166,filename)?STUDIO_RELEASE_166[filename]:null;
-  if(!entry||request.headers.get('content-length')!==String(entry.size)||!request.body)return new Response(null,{status:400});
-  const bucket=getMusicBucketR314(env);
-  if(!bucket)return new Response(null,{status:503});
-  const key='studio/166/'+filename;
-  if(await bucket.head(key))return new Response(null,{status:409});
-  try{
-    const digest=Uint8Array.from(entry.sha.match(/../g),b=>parseInt(b,16)).buffer;
-    const object=await bucket.put(key,request.body,{sha256:digest,onlyIf:new Headers({'If-None-Match':'*'}),httpMetadata:{contentType:entry.type,contentDisposition:'attachment; filename="'+filename+'"'},customMetadata:{sha256:entry.sha,source:'ANDRIK Studio 166 beta'}});
-    if(!object||object.size!==entry.size)return new Response(null,{status:409});
-    return new Response(JSON.stringify({ok:true,size:object.size,sha256:entry.sha}),{headers:{'content-type':'application/json','cache-control':'no-store'}});
-  }catch(_){return new Response(null,{status:422});}
-}
-
 export default {
 async scheduled(controller, env, ctx) {
 await queueBackgroundR1539(env,ctx);
@@ -25188,7 +25168,6 @@ if(url.pathname==='/api/studio-download-count')return studioDownloadCount(reques
 if(url.pathname.startsWith('/api/studio-download/164/'))return studioDownload164(request,env,url,url.pathname.slice('/api/studio-download/164/'.length),ctx);
 if(url.pathname.startsWith('/api/studio-download/165/'))return studioDownload164(request,env,url,url.pathname.slice('/api/studio-download/165/'.length),ctx,'165');
 if(url.pathname.startsWith('/api/studio-download/166/'))return studioDownload164(request,env,url,url.pathname.slice('/api/studio-download/166/'.length),ctx,'166');
-if(hostname==='andrikmetal.com'&&url.pathname==='/api/studio-stage/166/ANDRIK-STUDIO-166-BETA.apk')return studioStage166(request,env,url,'ANDRIK-STUDIO-166-BETA.apk');
 if (hostname === 'andrikmetal.com' && (url.pathname.startsWith('/api/awakening-export/'))) return awakeningDelivery(request, env, url);
 const isControlHost = hostname === 'control.andrikmetal.com';
 if(isControlHost&&url.pathname.startsWith('/api/map-relief-v1/'))return serveAndrikReliefV1(request,ctx,url);

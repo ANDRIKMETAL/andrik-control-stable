@@ -9,13 +9,13 @@
 <link rel="canonical" href="https://andrikmetal.com/en/studio.html">
 <link rel="alternate" hreflang="ru" href="https://andrikmetal.com/studio.html"><link rel="alternate" hreflang="en" href="https://andrikmetal.com/en/studio.html"><link rel="alternate" hreflang="uk" href="https://andrikmetal.com/uk/studio.html"><link rel="alternate" hreflang="sk" href="https://andrikmetal.com/sk/studio.html"><link rel="alternate" hreflang="x-default" href="https://andrikmetal.com/studio.html">
 <meta property="og:type" content="website">
-<meta property="og:title" content="ANDRIK STUDIO 1.1 BETA (165)">
+<meta property="og:title" content="ANDRIK STUDIO 1.2 BETA (166)">
 <meta property="og:description" content="Download the new beta, explore features and leave a review.">
 <meta property="og:url" content="https://andrikmetal.com/en/studio.html">
 <meta property="og:image" content="https://andrikmetal.com/assets/andrik-studio-165-preview.jpg">
 <link rel="icon" href="/favicon.ico">
 <link rel="stylesheet" href="/assets/home-steel-r1623.css?v=release-motion-2">
-<link rel="stylesheet" href="/assets/studio-launch-165.css?rev=165b">
+<link rel="stylesheet" href="/assets/studio-launch-165.css?rev=166c">
 
 </head>
 <body class="studio-page-body">
@@ -29,19 +29,20 @@
 <main id="content" class="wrap studio-page">
     <section id="studio" class="studio-launch h-section" aria-labelledby="studio-title">
       <div class="studio-copy">
-        <span class="h-eyebrow studio-label">Version 1.1 BETA · build 165</span>
+        <span class="h-eyebrow studio-label">Version 1.2 BETA · build 166</span>
         <h1 id="studio-title">ANDRIK STUDIO</h1>
         <p class="studio-lead">My first video editing and audio mastering app</p>
-        <p class="studio-description">New version: three main actions — create a clip, make Shorts and improve audio. Choose a file, process it, preview the result and save. Advanced controls are still available in additional menus. Local analysis and mastering without the cloud.</p>
+        <p class="studio-description">Now supports Android 11 and 12. Three main actions: create a clip, make Shorts and improve audio. Choose a file, process it, preview the result and save. Advanced controls remain in additional menus. Local analysis and mastering without the cloud.</p>
         <ul class="studio-features"><li>Video editing</li><li>Smart Shorts</li><li>Album mastering</li><li>MP3 · WAV · FLAC</li></ul>
         <div class="studio-links">
-          <a class="h-button studio-download" href="/api/studio-download/165/ANDRIK-STUDIO-165-BETA.apk?count=studio-165-guided">
-            <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Download ANDRIK STUDIO 165 (APK)
+          <a class="h-button studio-download" href="/api/studio-download/166/ANDRIK-STUDIO-166-BETA.apk?count=studio-166-compat">
+            <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Download ANDRIK STUDIO 166 (APK)
           </a>
           <span class="studio-counter" title="Complete APK transfers by the server since the counter launched; not unique users.">APK downloads <output data-studio-download-count aria-live="polite">—</output></span>
         </div>
-        <p class="studio-meta">Android 13+ · 64-bit devices · 89 MB · beta release. Open the downloaded APK to install. Some features require separate local models.</p>
-        <p class="studio-meta"><strong>Installs separately from build 164. Keep the older app: its projects and settings are not automatically transferred.</strong></p>
+        <p class="studio-meta">Android 11+ · 64-bit devices · 89 MB · beta release. Open the downloaded APK to install. Some features require separate local models.</p>
+        <p class="studio-meta"><strong>166 installs separately from 164 and 165. Keep the older apps: projects and settings are not automatically transferred.</strong></p>
+        <a class="studio-license" href="/api/studio-download/165/ANDRIK-STUDIO-165-BETA.apk?count=studio-165-retained">Previous build 165 (APK)</a><br>
         <a class="studio-license" href="/api/studio-download/164/ANDRIK-STUDIO-164-BETA.apk?count=studio-164-retained">Previous build 164 (APK)</a><br>
         <a class="studio-license" href="/api/studio-download/164/ANDRIK-STUDIO-164-licenses.zip">Licences and LAME source</a>
       </div>
@@ -49,6 +50,14 @@
         <img src="/assets/andrik-studio-165-preview.jpg" alt="Preview of the new ANDRIK STUDIO interface" width="720" height="1600" loading="lazy" decoding="async">
       </a>
     </section>
+    <details class="studio-changelog" id="studio-changelog">
+      <summary>What’s new · release history</summary>
+      <div class="studio-changelog-content">
+        <h3>166 BETA · 1.2</h3><ul><li>Android 11 and 12 support on 64-bit devices.</li><li>Compatible system video/file picker and back navigation on older Android versions.</li><li>Mask preview adapted for older graphics APIs; editing, Shorts and mastering are retained.</li><li>221 Android tests on API 30–35 and 51 core checks passed. MP3, FLAC, tags and artwork checked. Real video export on an Android 11 phone has not yet been verified.</li></ul>
+        <h3>165 BETA · 1.1</h3><p>Simpler interface with three main actions, step-by-step workflows and optional professional tools.</p>
+        <h3>164 BETA · 1.0</h3><p>First standalone beta: video editing, Shorts and local audio and album mastering without VPS or cloud.</p>
+      </div>
+    </details>
     <section id="studio-review" class="studio-review" aria-labelledby="studio-review-title">
       <header class="studio-review-head">
         <div><h2 id="studio-review-title">Leave a review</h2><p>Tell me what works well, what is missing or what problems you encountered. No registration required.</p></div>
@@ -96,14 +105,13 @@
   document.addEventListener('visibilitychange',refresh);
   window.addEventListener('pageshow',refresh);
   setInterval(refresh,45000);
-  const download=document.querySelector('.studio-download');
-  download?.addEventListener('click',()=>{
+  document.querySelectorAll('a[href*="/api/studio-download/"][href*=".apk"]').forEach(download=>download.addEventListener('click',()=>{
     // Each actual click gets a fresh URL so legacy CDN entries cannot hide a download.
     const u=new URL(download.href);
     u.searchParams.set('count',Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,12));
     download.href=u.toString();
     setTimeout(refresh,20000);
-  });
+  }));
 })();
 </script>
 <script defer src="/assets/site-live-r438.js?v=55.00-r1156"></script>
