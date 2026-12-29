@@ -11,12 +11,12 @@ class FixedLengthStreamMock {
   constructor(expected){let seen=0; const t=new TransformStream({transform(chunk,c){seen+=chunk.byteLength;if(seen>expected)throw new Error('overflow');c.enqueue(chunk)},flush(){if(seen!==expected)throw new Error('truncated')}});this.readable=t.readable;this.writable=t.writable;}
 }
 const sandbox={Object,Number,Response,Request,Headers,FixedLengthStream:FixedLengthStreamMock,getMusicBucketR314:e=>e.MUSIC_BUCKET,getPushState:(d,key)=>d.prepare('SELECT value FROM push_state WHERE key=?').bind(key).first(),json:(v,status=200)=>Response.json(v,{status,headers:{'cache-control':'no-store'}})};
-vm.createContext(sandbox);vm.runInContext(code+';globalThis.f={recordStudioDownload,studioDownloadCount,studioDownload164,STUDIO_RELEASE_164}',sandbox);
-const {recordStudioDownload,studioDownloadCount,studioDownload164,STUDIO_RELEASE_164}=sandbox.f;
+vm.createContext(sandbox);vm.runInContext(code+';globalThis.f={recordStudioDownload,studioDownloadCount,studioDownload164,STUDIO_RELEASE_164,STUDIO_RELEASE_165}',sandbox);
+const {recordStudioDownload,studioDownloadCount,studioDownload164,STUDIO_RELEASE_164,STUDIO_RELEASE_165}=sandbox.f;
 const apk='ANDRIK-STUDIO-164-BETA.apk',zip='ANDRIK-STUDIO-164-licenses.zip',url=new URL('https://example.test/api/studio-download/164/'+apk);
 function streamOf(size,truncate=0){let remainder=size-truncate;return new ReadableStream({pull(c){if(!remainder){c.close();return}let n=Math.min(remainder,65536);remainder-=n;c.enqueue(new Uint8Array(n))}})}
 let bad=false,truncated=false;
-const bucket={async head(k){const f=k.split('/').pop(),e=STUDIO_RELEASE_164[f];return {size:e.size,customMetadata:{sha256:bad?'bad':e.sha}}},async get(k){const h=await this.head(k);return {...h,body:streamOf(h.size,truncated?1:0)}}};
+const bucket={async head(k){const [_,v,f]=k.split('/'),e=(v==='165'?STUDIO_RELEASE_165:STUDIO_RELEASE_164)[f];return {size:e.size,customMetadata:{sha256:bad?'bad':e.sha}}},async get(k){const h=await this.head(k);return {...h,body:streamOf(h.size,truncated?1:0)}}};
 const env={COMMENTS_DB:realD1,MUSIC_BUCKET:bucket};
 const ctx=()=>({tasks:[],waitUntil(p){this.tasks.push(p)}});
 const getCount=async(e=env)=>{const r=await studioDownloadCount(new Request('https://example.test/counter'),e);return {status:r.status,...await r.json()}};
@@ -79,6 +79,17 @@ test('all four homepages are compact and link to separate localized studio pages
   assert.ok(studio.includes('name="song" value="andrik-studio"'));assert.ok(studio.includes('data-comments-form'));
   assert.ok(studio.includes('method="post" action="/api/comments"'));assert.ok(studio.includes('data-turnstile-wrap'));
   assert.ok(studio.includes('comments-auth-v52.js'));assert.ok(studio.includes('/'+prefix+'comments.html?song=andrik-studio#page-top'));
-  assert.ok(studio.includes('ANDRIK-STUDIO-164-BETA.apk?count=studio-165b'));assert.ok(studio.includes('data-studio-download-count'));
+  assert.ok(studio.includes('ANDRIK-STUDIO-165-BETA.apk?count=studio-165-guided'));assert.ok(studio.includes('data-studio-download-count'));
  }
+});
+
+test('both releases share the counter; 165 reads the exact new R2 key and older version remains available',async()=>{
+ const name='ANDRIK-STUDIO-165-BETA.apk',u=new URL('https://example.test/api/studio-download/165/'+name);
+ const old=(await getCount()).count;let c=ctx(),r=await studioDownload164(new Request(u),env,u,name,c,'165');
+ assert.equal(r.status,200);assert.equal(r.headers.get('x-andrik-sha256'),STUDIO_RELEASE_165[name].sha);
+ assert.equal(await drain(r),STUDIO_RELEASE_165[name].size);await Promise.all(c.tasks);
+ assert.equal((await getCount()).count,old+1);
+ c=ctx();r=await studioDownload164(new Request(url,{method:'HEAD'}),env,url,apk,c);
+ assert.equal(r.status,200);assert.equal(c.tasks.length,0);
+ r=await studioDownload164(new Request(u),env,u,apk,c,'165');assert.equal(r.status,404);
 });
