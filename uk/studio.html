@@ -15,7 +15,7 @@
 <meta property="og:image" content="https://andrikmetal.com/assets/andrik-studio-164-preview.jpg">
 <link rel="icon" href="/favicon.ico">
 <link rel="stylesheet" href="/assets/home-steel-r1623.css?v=release-motion-2">
-<link rel="stylesheet" href="/assets/studio-launch-165.css">
+<link rel="stylesheet" href="/assets/studio-launch-165.css?rev=165b">
 
 </head>
 <body class="studio-page-body">
@@ -35,7 +35,7 @@
         <p class="studio-description">Монтаж, Shorts та обробка цілих альбомів. Локальний ШІ допомагає аналізувати звук і розставляти автоматичні мітки; адаптивний мастеринг працює прямо на телефоні. Без хмари та обов’язкового підключення до інтернету.</p>
         <ul class="studio-features"><li>Монтаж відео</li><li>Smart Shorts</li><li>Мастеринг альбомів</li><li>MP3 · WAV · FLAC</li></ul>
         <div class="studio-links">
-          <a class="h-button studio-download" href="/api/studio-download/164/ANDRIK-STUDIO-164-BETA.apk?count=1">
+          <a class="h-button studio-download" href="/api/studio-download/164/ANDRIK-STUDIO-164-BETA.apk?count=studio-165b">
             <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Завантажити застосунок (APK)
           </a>
           <span class="studio-counter" title="Кількість повних передач APK сервером від запуску лічильника; не унікальні користувачі.">Завантажень APK <output data-studio-download-count aria-live="polite">—</output></span>
@@ -67,7 +67,43 @@
 <footer class="footer"><div class="wrap">ANDRIK © <span data-year>2026</span> ANDRIK Records.</div></footer>
 <script defer src="/assets/v50.js?v=54.42"></script>
 <script defer src="/assets/comments-auth-v52.js?v=52.13"></script>
-<script defer src="/assets/studio-counter-165.js"></script>
+<script>
+(function(){
+  const teaser=document.querySelector('[data-studio-page]');
+  if(teaser&&location.hash==='#studio'){
+    location.replace(teaser.href);
+    return;
+  }
+  const output=document.querySelector('[data-studio-download-count]');
+  if(!output)return;
+  const number=new Intl.NumberFormat(document.documentElement.lang||'ru');
+  let visible=false,pending=false,last=0,retries=0;
+  async function refresh(){
+    if(!visible||document.hidden||pending||Date.now()-last<15000)return;
+    pending=true;last=Date.now();
+    try{
+      const response=await fetch('/api/studio-download-count?read='+Date.now(),{cache:'no-store',headers:{accept:'application/json'}});
+      const data=await response.json();
+      if(!response.ok||!data.ok||!Number.isSafeInteger(data.count)||data.count<0)throw new Error('unavailable');
+      output.textContent=number.format(data.count);retries=0;
+    }catch(_){if(retries++<2){last=0;setTimeout(refresh,5000)}}finally{pending=false}
+  }
+  if('IntersectionObserver' in window){
+    new IntersectionObserver(records=>{visible=records.some(r=>r.isIntersecting);if(visible)refresh()},{threshold:0.1}).observe(output);
+  }else{visible=true;refresh()}
+  document.addEventListener('visibilitychange',refresh);
+  window.addEventListener('pageshow',refresh);
+  setInterval(refresh,45000);
+  const download=document.querySelector('.studio-download');
+  download?.addEventListener('click',()=>{
+    // Each actual click gets a fresh URL so legacy CDN entries cannot hide a download.
+    const u=new URL(download.href);
+    u.searchParams.set('count',Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,12));
+    download.href=u.toString();
+    setTimeout(refresh,20000);
+  });
+})();
+</script>
 <script defer src="/assets/site-live-r438.js?v=55.00-r1156"></script>
 </body>
 </html>
