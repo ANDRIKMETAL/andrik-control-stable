@@ -1,6 +1,6 @@
-ANDRIK Mastering Studio — Spleeter 5 stems (optional local download)
+ANDRIK Mastering Studio — Spleeter 5 stems (optional offline file import)
 
-Five separated sources: drums, bass, other, vocals and piano. This model does not extract a separate guitar stem; guitar normally remains under other. Only the five model files are downloaded. User audio is not sent.
+Five separated sources: drums, bass, other, vocals and piano. This model does not extract a separate guitar stem; guitar normally remains under other. The five pinned model files must be imported manually. Neither models nor audio are transferred over the network by the studio.
 Original Spleeter weights: Copyright (c) 2019-present Deezer SA, MIT License.
 Original code: https://github.com/deezer/spleeter
 Hennequin, Khlif, Voituret & Moussallam, Spleeter: a fast and efficient music source separation tool with pre-trained models, JOSS 5(50), 2154 (2020). https://doi.org/10.21105/joss.02154

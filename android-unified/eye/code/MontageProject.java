@@ -171,7 +171,6 @@ final class MontageProject extends LinearLayout {
  };
  static final class Segment {
   final Uri uri; final long duration; final int width,height; final boolean audio;
-  String vpsName;
   String clipId=java.util.UUID.randomUUID().toString().replace("-", "");
   Uri detached;
   boolean mutedByDetach;
@@ -188,7 +187,7 @@ final class MontageProject extends LinearLayout {
   }
   Segment copy(){
    Segment c=new Segment(uri,duration,width,height,audio);c.detached=detached;c.mutedByDetach=mutedByDetach;
-   c.vpsName=vpsName;c.from=from;c.to=to;c.turn=turn;c.color=color;c.gain=gain;c.rate=rate;c.mute=mute;c.reframes=reframes;c.sceneName=sceneName;c.sceneNote=sceneNote;c.sceneLocked=sceneLocked;c.videoFx=videoFx;c.fxIntensity=fxIntensity;c.incoming=incoming;c.edgeMotion=edgeMotion;c.mask=mask;return c;
+   c.from=from;c.to=to;c.turn=turn;c.color=color;c.gain=gain;c.rate=rate;c.mute=mute;c.reframes=reframes;c.sceneName=sceneName;c.sceneNote=sceneNote;c.sceneLocked=sceneLocked;c.videoFx=videoFx;c.fxIntensity=fxIntensity;c.incoming=incoming;c.edgeMotion=edgeMotion;c.mask=mask;return c;
   }
   long begin(){return MontagePolicy.milliseconds(from);}
   long end(){long a=begin(),b=MontagePolicy.milliseconds(to);if(b>duration||!ClipRatePolicy.valid(b-a,rate))throw new IllegalArgumentException();return b;}
@@ -234,7 +233,7 @@ final class MontageProject extends LinearLayout {
    @Override public void join(int track,int index){editAudio(track,index,pieces->AudioCutTrack.join(pieces,index),index);}
    @Override public void scanWave(int track){scanLaneWave(track);}
    @Override public void openTitles(int index){
-    var visible=titles.stream().filter(c->c.from()<projectLength()).toList();
+    var visible=titles.stream().filter(c->c.from()<projectLength()).collect(java.util.stream.Collectors.toUnmodifiableList());
     editTitle(index>=0&&index<visible.size()?visible.get(index):null);
    }
    @Override public void openEffects(int index){showEffectTools();}
@@ -1182,7 +1181,7 @@ final class MontageProject extends LinearLayout {
    return quickEffectSample(List.of(sample),in?0:Math.max(0,length-2200),in?Math.min(length,2200):length);
   },(motion,all)->{
    if(!studioIdle()||!clips.contains(clip))return;
-   var targets=all?clips.stream().filter(s->!s.sceneLocked).toList():List.of(clip);
+   var targets=all?clips.stream().filter(s->!s.sceneLocked).collect(java.util.stream.Collectors.toUnmodifiableList()):List.of(clip);
    if(targets.isEmpty()){message("Все сцены закреплены.");return;}
    if(targets.stream().noneMatch(s->!s.edgeMotion.equals(motion)))return;
    checkpoint();releasePreview();for(Segment s:targets)s.edgeMotion=motion;
@@ -1203,7 +1202,7 @@ final class MontageProject extends LinearLayout {
    return quickEffectSample(List.of(sample),start,Math.min(length,start+2200));
   },(mode,strength,all)->{
    if(!studioIdle()||!clips.contains(clip))return;
-   var targets=all?clips.stream().filter(s->!s.sceneLocked).toList():List.of(clip);
+   var targets=all?clips.stream().filter(s->!s.sceneLocked).collect(java.util.stream.Collectors.toUnmodifiableList()):List.of(clip);
    if(targets.isEmpty()){message("Все сцены закреплены.");return;}
    if(targets.stream().noneMatch(s->s.videoFx!=mode||s.fxIntensity!=strength))return;
    checkpoint();releasePreview();
@@ -1475,15 +1474,12 @@ final class MontageProject extends LinearLayout {
   },"andrik-import-mp4").start();
  }
  void addFiles(List<Uri> uris,boolean soundtrack,int generation){
-  addFiles(uris,soundtrack,generation,null,false);
+  addFiles(uris,soundtrack,generation,false);
  }
- void addGalleryVideos(List<Uri> uris,int generation){addFiles(uris,false,generation,null,true);}
- void addDownloaded(VpsMediaDownload.Result file,int generation){
-  addFiles(List.of(file.uri()),false,generation,file.name(),false);
- }
- void addPunchAudio(Uri source,int generation){addFiles(List.of(source),true,generation,null,false,true);}
- private void addFiles(List<Uri> uris,boolean soundtrack,int generation,String vpsName,boolean gallery){addFiles(uris,soundtrack,generation,vpsName,gallery,false);}
- private void addFiles(List<Uri> uris,boolean soundtrack,int generation,String vpsName,boolean gallery,boolean reopenPunch){
+ void addGalleryVideos(List<Uri> uris,int generation){addFiles(uris,false,generation,true);}
+ void addPunchAudio(Uri source,int generation){addFiles(List.of(source),true,generation,false,true);}
+ private void addFiles(List<Uri> uris,boolean soundtrack,int generation,boolean gallery){addFiles(uris,soundtrack,generation,gallery,false);}
+ private void addFiles(List<Uri> uris,boolean soundtrack,int generation,boolean gallery,boolean reopenPunch){
   if(importing||uris.isEmpty()||uris.size()>(soundtrack?1:slots()))return;
   releasePreview();refreshGrants();int ticket=++fileRequest;importing=true;refresh();
   message(soundtrack?"Проверяю аудиодорожку…":"Читаю параметры видео…");
@@ -1496,11 +1492,10 @@ final class MontageProject extends LinearLayout {
       AudioMetadata metadata=AudioMetadata.read(home.getApplicationContext(),uri);
       if(metadata.audioTracks()==1&&metadata.sample()&&metadata.lengthUs()/1000>=350)validAudioMs=metadata.lengthUs()/1000;
      }else{
-      if(vpsName!=null&&!VpsMediaDownload.matchesVideo(home,uri,vpsName))continue;
       Film.Meta info=new Film.Meta(home,uri);
       if(info.ms>=350&&info.w<=4096&&info.h<=4096){
        Segment segment=new Segment(uri,info.ms,info.w,info.h,info.audio);
-       segment.vpsName=vpsName;results.add(segment);
+       results.add(segment);
       }
      }
     }catch(Exception ignored){}
@@ -1519,7 +1514,7 @@ final class MontageProject extends LinearLayout {
     if(gallery)results.removeIf(seg->!retainDurableVideo(seg.uri));
     int noGrant=beforeGrants-results.size();
     if(!results.isEmpty()){
-     checkpoint();for(Segment seg:results)if(!gallery&&seg.vpsName==null)retain(seg.uri);
+     checkpoint();for(Segment seg:results)if(!gallery)retain(seg.uri);
      clips.addAll(results);cleanLegacyAudio(false);selectImported();warmImported(results,ticket);
      stripScroll.post(()->stripScroll.fullScroll(View.FOCUS_RIGHT));
     }
@@ -1721,7 +1716,7 @@ final class MontageProject extends LinearLayout {
   var next=new ArrayList<>(clips);
   next.add(to,next.remove(from));
   try{
-   var sequence=next.stream().map(Segment::filmClip).toList();
+   var sequence=next.stream().map(Segment::filmClip).collect(java.util.stream.Collectors.toUnmodifiableList());
    MontageDecor.checkCrossfade(sequence,MontageDecor.crossfade(sequence,defaultTransition));
   }catch(IllegalArgumentException problem){
    message(problem.getMessage()==null?"Проверь границы и переходы клипов.":problem.getMessage());return;
@@ -2402,7 +2397,7 @@ final class MontageProject extends LinearLayout {
  }
  private boolean available(Uri uri){return readable.contains(uri.toString())||sessionReadable.contains(uri.toString())||folderReadable(uri)||StudioPhotoProvider.contains(home,uri);}
  private boolean available(Segment item){
-  return !unavailableSources.contains(item.uri)&&(item.vpsName==null?available(item.uri):VpsMediaDownload.matchesVideo(home,item.uri,item.vpsName));
+  return !unavailableSources.contains(item.uri)&&available(item.uri);
  }
  boolean usesFolder(Uri root){
   if(root==null)return false;
@@ -2442,7 +2437,7 @@ final class MontageProject extends LinearLayout {
  private void probeSelectedSource(){
   if(!validSelection()||sourceProbe!=null||!"montage".equals(home.activePanel))return;
   Segment seg=clips.get(selected);Uri uri=seg.uri;
-  if(seg.vpsName!=null||!available(uri)||StudioPhotoProvider.contains(home,uri))return;
+  if(!available(uri)||StudioPhotoProvider.contains(home,uri))return;
   String id=importProjectId();var token=new android.os.CancellationSignal();
   sourceProbe=token;timer.postDelayed(probeTimeout,4000);
   new Thread(()->{
@@ -2531,7 +2526,7 @@ final class MontageProject extends LinearLayout {
   schedulePoster();timer.removeCallbacks(wavesLater);timer.postDelayed(wavesLater,330);
   HashSet<String> previous=new HashSet<>(readable);
   refreshGrants();
-  if(!previous.equals(readable)||clips.stream().anyMatch(s->s.vpsName!=null)){rebuildEdit();refresh();}
+  if(!previous.equals(readable)){rebuildEdit();refresh();}
   ensureTimelineMusic();probeSelectedSource();
  }
  private void loadDraft(){
@@ -2771,28 +2766,6 @@ final class MontageProject extends LinearLayout {
   TextView error=label(box,"",14,0xffffd6aa);
   AlertDialog dialog=new AlertDialog.Builder(home).setTitle("План сцены").setView(scroll)
    .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).show();
-  if(home.studioModel()!=null&&home.studioModel().isReady()&&!current.sceneLocked){
-   final boolean[] generating={false};
-   Button ai=MontageUi.button(home,"Предложить другой план сцены",false,()->{});
-   box.addView(ai,box.indexOfChild(error));
-   ai.setOnClickListener(v->{
-    if(generating[0]){home.localModel.cancel();return;}
-    if(lock.isChecked()){error.setText("Сначала отключи закрепление сцены.");return;}
-    if(!studioIdle()||!home.powerReady())return;
-    generating[0]=true;ai.setText("Остановить генерацию");note.setEnabled(false);
-    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
-    home.localModel.ask("Предложи один новый ракурс и движение камеры, двумя короткими фразами. Сцена: "+
-     CreativeStoryboard.shorten(name.getText()+" / "+note.getText(),410),(ok,response)->{
-      generating[0]=false;if(!dialog.isShowing()||home.isDestroyed())return;
-      ai.setText("Предложить другой план сцены");note.setEnabled(true);
-      dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
-      if(!ok){error.setText(response);return;}
-      note.setText(CreativeStoryboard.shorten(response,SceneDraftPolicy.NOTE_LIMIT));
-      error.setText("Проверь заметку и сохрани нужный вариант. Само видео не меняется.");
-     });
-   });
-   dialog.setOnDismissListener(d->{if(generating[0])home.localModel.cancel();});
-  }
   dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
    if(importing||home.film.busy||!validSelection()||clips.get(selected)!=current){dialog.dismiss();return;}
    try{
@@ -2921,10 +2894,6 @@ final class MontageProject extends LinearLayout {
   label(box,"До восьми строк. Равномерно разложу их по таймлайну. Это шаблон, не распознавание слов из музыки.",14,Home.SUBTLE);
   EditText lines=sceneInput(box,"Текст песни или сценарий по строкам","",2048,true);
   Spinner motion=choice(box,"Анимация всех титров",TitleMotion.styles());motion.setSelection(1);
-  EditText description=home.studioModel()!=null&&home.studioModel().isReady()
-   ?sceneInput(box,"Описание для Qwen (необязательно)","",420,true):null;
-  if(description==null&&LocalInference.INCLUDED)
-   label(box,"Для генерации титров по описанию сначала импортируй Qwen в разделе «ИИ-помощник».",14,Home.SUBTLE);
   TextView error=label(box,"",14,0xffffd6aa);
   AlertDialog.Builder builder=new AlertDialog.Builder(home).setTitle("Lyric Video · текст по таймлайну").setView(scroll)
    .setNegativeButton("Закрыть",null).setPositiveButton("Равномерно",null);
@@ -2938,37 +2907,6 @@ final class MontageProject extends LinearLayout {
     else error.setText("Не удалось открыть проект. Проверь доступ к клипам и музыке.");
    }catch(IllegalArgumentException failure){error.setText(failure.getMessage());}
   });
-  if(description!=null){
-   final LocalInference inference=home.localModel;
-   final boolean[] requested={false};
-   Button ai=MontageUi.button(home,"Создать титры с ИИ",false,()->{});
-   box.addView(ai,box.indexOfChild(error));
-   ai.setOnClickListener(v->{
-    if(requested[0]){inference.cancel();return;}
-    if(importing||home.film.busy||home.reading||inference.isBusy()||!home.powerReady())return;
-    String brief=description.getText().toString().strip();
-    if(brief.isEmpty()){error.setText("Введи описание ролика.");return;}
-    requested[0]=true;lines.setEnabled(false);description.setEnabled(false);
-    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
-    if(music!=null)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
-    ai.setText("Остановить генерацию");error.setText("Qwen генерирует четыре титра на телефоне…");
-    inference.ask("Напиши четыре коротких титра для музыкального видео по описанию ниже. Только титры, отдельными строками, без номеров, кавычек, пояснений и Markdown. До 45 символов на строку. Описание: "+brief,
-     (ok,generated)->{
-      requested[0]=false;
-      if(!dialog.isShowing()||home.isFinishing()||home.isDestroyed())return;
-      ai.setText("Создать титры с ИИ");lines.setEnabled(true);description.setEnabled(true);
-      dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
-      if(music!=null)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(true);
-      if(!ok){error.setText(generated);return;}
-      try{
-       var text=SceneDraftPolicy.modelLines(generated);
-       SceneDraftPolicy.distribute(text,projectLength(),motion.getSelectedItemPosition());
-       lines.setText(text);error.setText("Проверь строки перед добавлением на таймлайн.");
-      }catch(IllegalArgumentException ex){error.setText(ex.getMessage());}
-     });
-   });
-   dialog.setOnDismissListener(d->{if(requested[0])inference.cancel();});
-  }
   dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
    if(importing||home.film.busy||!titles.isEmpty()){dialog.dismiss();return;}
    try{
@@ -3233,7 +3171,7 @@ final class MontageProject extends LinearLayout {
     if(!studioIdle()||!titles.equals(original))return;
     List<TitleTrackPolicy.Cue> result=original.stream().map(t->TitleTrackPolicy.checked(t.text(),t.from(),t.to(),t.position(),
      MontagePolicy.MAX_MS,animation.getSelectedItemPosition(),t.speed(),t.strength(),t.direction(),color.getSelectedItemPosition(),
-     font.getSelectedItemPosition(),look.getSelectedItemPosition())).toList();
+     font.getSelectedItemPosition(),look.getSelectedItemPosition())).collect(java.util.stream.Collectors.toUnmodifiableList());
     if(!result.equals(original)){checkpoint();releasePreview();titles=result;refresh();persist();}
    }).show();
  }
@@ -3284,10 +3222,37 @@ final class MontageProject extends LinearLayout {
    var source=sources.get(line.getSelectedItemPosition());
    var language=OfflineSubtitles.Language.values()[lang.getSelectedItemPosition()];
    if(OfflineSubtitles.ready(home,language)){runSubtitles(source,language,total);return;}
-   new AlertDialog.Builder(home).setTitle("Загрузить модель: "+language.label)
-    .setMessage("Один раз скачает "+(language.download/1_000_000)+" МБ у Vosk. После этого распознавание работает офлайн. Аудио никуда не отправляется.")
-    .setNegativeButton("Отмена",null).setPositiveButton("Загрузить и распознать",(p,which)->runSubtitles(source,language,total)).show();
+   new AlertDialog.Builder(home).setTitle("Импорт модели: "+language.label)
+    .setMessage("Выбери проверенный локальный архив "+language.name+".zip ("+(language.download/1_000_000)+" МБ). Приложение не скачивает модели и не отправляет аудио. После импорта запусти распознавание снова.")
+    .setNegativeButton("Отмена",null).setPositiveButton("Выбрать ZIP",(p,which)->pickSubtitleModel(language)).show();
   }).show();
+ }
+ static final int PICK_SUBTITLE_MODEL=176;
+ private OfflineSubtitles.Language pendingSubtitleLanguage;
+ private void pickSubtitleModel(OfflineSubtitles.Language language){
+  pendingSubtitleLanguage=language;
+  try{home.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY,true),PICK_SUBTITLE_MODEL);}
+  catch(android.content.ActivityNotFoundException failure){pendingSubtitleLanguage=null;message("Приложение «Файлы» не найдено.");}
+ }
+ void subtitleModelPicked(int result,Intent data){
+  var language=pendingSubtitleLanguage;pendingSubtitleLanguage=null;
+  if(result!=android.app.Activity.RESULT_OK||language==null||data==null)return;
+  Uri uri=data.getData();if(uri==null||!"content".equals(uri.getScheme()))return;
+  if(!OfflineSubtitles.acquire()){message("Дождись завершения предыдущего распознавания.");return;}
+  var cancel=new java.util.concurrent.atomic.AtomicBoolean();
+  var progress=new AlertDialog.Builder(home).setTitle("Импорт · "+language.label).setMessage("Проверяю архив…")
+   .setNegativeButton("Отмена",(d,w)->cancel.set(true)).create();
+  progress.setOnCancelListener(d->cancel.set(true));progress.show();
+  java.util.function.Consumer<String> status=x->home.runOnUiThread(()->{if(progress.isShowing())progress.setMessage(x);});
+  new Thread(()->{
+   String report;
+   try{OfflineSubtitles.importModel(home.getApplicationContext(),language,uri,cancel::get,status);
+    report="Модель "+language.label+" установлена. Снова открой «Автосубтитры».";
+   }catch(Exception|LinkageError failure){
+    report=failure instanceof java.io.IOException&&failure.getMessage()!=null?failure.getMessage():"Не удалось импортировать модель.";
+   }finally{OfflineSubtitles.release();}
+   String done=report;home.runOnUiThread(()->{if(progress.isShowing())progress.dismiss();if(!cancel.get()&&!home.isFinishing()&&!home.isDestroyed())message(done);});
+  },"andrik-subtitle-import").start();
  }
  private void runSubtitles(SubtitleSource source,OfflineSubtitles.Language language,long total){
   if(!studioIdle()||!OfflineSubtitles.acquire()){message("Дождись завершения предыдущего распознавания.");return;}
@@ -3301,7 +3266,6 @@ final class MontageProject extends LinearLayout {
   java.util.function.Consumer<String> status=s->home.runOnUiThread(()->{if(progress.isShowing())progress.setMessage(s);});
   new Thread(()->{
    try{
-    OfflineSubtitles.setup(home.getApplicationContext(),language,cancel::get,status);
     var result=OfflineSubtitles.run(home.getApplicationContext(),language,source.parts,total,cancel::get,status);
     home.runOnUiThread(()->{
      if(progress.isShowing())progress.dismiss();
@@ -3552,7 +3516,7 @@ final class MontageProject extends LinearLayout {
   state.putInt("count",clips.size());
   for(int i=0;i<clips.size();i++){
    Segment seg=clips.get(i);Bundle clip=new Bundle();
-   clip.putString("uri",seg.uri.toString());if(seg.vpsName!=null)clip.putString("vpsName",seg.vpsName);clip.putLong("duration",seg.duration);
+   clip.putString("uri",seg.uri.toString());clip.putLong("duration",seg.duration);
    clip.putString("clipId157",seg.clipId);
    if(seg.detached!=null){clip.putString("detached157",seg.detached.toString());clip.putBoolean("mutedByDetach157",seg.mutedByDetach);}
    if(!seg.sceneName.isEmpty())clip.putString("sceneName",seg.sceneName);
@@ -3600,7 +3564,7 @@ final class MontageProject extends LinearLayout {
    Bundle c=state.getBundle("clip."+i);if(c==null||c.getString("uri")==null)continue;
    Uri uri=Uri.parse(c.getString("uri"));if(!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme()))continue;
    Segment seg=new Segment(uri,c.getLong("duration"),c.getInt("width"),c.getInt("height"),c.getBoolean("audio"));
-   seg.rate=ClipRatePolicy.sanitize(c.getInt("rate",100));seg.vpsName=c.getString("vpsName");seg.from=c.getString("from","0");seg.to=c.getString("to",seg.to);seg.turn=Math.max(0,Math.min(3,c.getInt("turn")));seg.color=Math.max(0,Math.min(2,c.getInt("color")));if(SceneGrade.automatic(c.getInt("autoGrade")))seg.color=c.getInt("autoGrade");seg.gain=Math.max(0,Math.min(100,c.getInt("gain",100)));seg.mute=c.getBoolean("mute");
+   seg.rate=ClipRatePolicy.sanitize(c.getInt("rate",100));seg.from=c.getString("from","0");seg.to=c.getString("to",seg.to);seg.turn=Math.max(0,Math.min(3,c.getInt("turn")));seg.color=Math.max(0,Math.min(2,c.getInt("color")));if(SceneGrade.automatic(c.getInt("autoGrade")))seg.color=c.getInt("autoGrade");seg.gain=Math.max(0,Math.min(100,c.getInt("gain",100)));seg.mute=c.getBoolean("mute");
    try{seg.sceneName=SceneDraftPolicy.name(c.getString("sceneName"));}catch(IllegalArgumentException ignored){}
    try{seg.sceneNote=SceneDraftPolicy.note(c.getString("sceneNote"));}catch(IllegalArgumentException ignored){}
    seg.sceneLocked=c.getBoolean("sceneLocked");

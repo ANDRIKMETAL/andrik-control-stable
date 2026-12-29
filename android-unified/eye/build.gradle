@@ -1,45 +1,30 @@
 plugins { id 'com.android.application' version '8.8.2' }
-def withLocalModel = providers.gradleProperty('eyeNoModel').orElse('false').get() != 'true'
-// Consolidation only. No default ID: an accidental build must not create another app.
-def existingApp = providers.gradleProperty('eyeExistingAppId').orElse('').get()
-def nextCodeRaw = providers.gradleProperty('eyeNextVersionCode').orElse('').get()
-def existingFloors = [
- 'com.andrikmetal.honor': 0,
- 'com.andrikmetal.eye': 62,
- 'com.andrikmetal.eyelocal.v8.preview': 80
-]
-if (!existingFloors.containsKey(existingApp)) {
- throw new GradleException('Release blocked: choose a verified existing installed app ID and its original signer. No new package is allowed.')
-}
-if (!(nextCodeRaw ==~ /[1-9][0-9]{0,8}/) || nextCodeRaw.toInteger() <= existingFloors[existingApp]) {
- throw new GradleException('Provide a versionCode higher than the installed app version.')
+// Distinct standalone app: cannot replace any existing ANDRIK private installation.
+def studioAssets = tasks.register('studioAssets', Sync) {
+ from('assets') { include 'yamnet.tflite','licenses/**' }
+ into layout.buildDirectory.dir('standaloneAssets')
 }
 android {
  namespace 'com.andrikmetal.eyelocal'
  compileSdk 35
  packaging { resources { excludes += ['META-INF/versions/**','META-INF/*.SF','META-INF/*.RSA','META-INF/*.DSA'] } }
  defaultConfig {
-  applicationId existingApp
-  minSdk 34
+  applicationId 'com.andrikmetal.studio.beta'
+  minSdk 33
   targetSdk 35
-  manifestPlaceholders = [eyeAppLabel: 'ANDRIK', eyeServiceLabel: 'ANDRIK · Управление экраном']
-  versionCode nextCodeRaw.toInteger()
-  versionName 'Unified'
+  versionCode 164
+  versionName '1.0-beta.164'
   ndk { abiFilters 'arm64-v8a', 'x86_64' }
  }
- sourceSets { main { manifest.srcFile 'AndroidManifest.xml'; java.srcDirs=['code', withLocalModel ? 'model-code' : 'no-model-code']; res.srcDirs=['res']; assets.srcDirs=['assets']; jniLibs.srcDirs=['jni-libs'] } }
+ sourceSets { main { manifest.srcFile 'AndroidManifest.xml'; java.srcDirs=['code']; res.srcDirs=['res']; assets.srcDirs=[layout.buildDirectory.dir('standaloneAssets')]; jniLibs.srcDirs=['jni-libs'] } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
- implementation 'com.github.mwiede:jsch:2.28.9'
- implementation 'org.bouncycastle:bcprov-jdk18on:1.84'
- if (withLocalModel) implementation 'com.google.ai.edge.litertlm:litertlm-android:0.18.1'
  implementation 'androidx.media3:media3-transformer:1.6.1'
  implementation 'androidx.media3:media3-effect:1.6.1'
  implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.23.2' // Local SCNet CPU stem separation.
  implementation 'com.google.ai.edge.litert:litert:1.4.2' // Standalone CPU interpreter for bundled YAMNet.
- implementation 'com.rmtheis:tess-two:9.1.0'
- implementation "com.alphacephei:vosk-android:0.3.75" // Local subtitle recognition; RU/EN models installed on demand.
+ implementation "com.alphacephei:vosk-android:0.3.75" // Local subtitle recognition; RU/EN models imported locally.
 }
 
 // Opt-in Android view tests; release dependencies and Media3 are unchanged.
@@ -65,7 +50,7 @@ tasks.register('verifyBundledYamnet') {
    throw new GradleException('Invalid bundled YAMNet. Re-run bash fetch-yamnet.sh.')
  }
 }
-tasks.named('preBuild').configure { dependsOn tasks.named('verifyBundledYamnet') }
+tasks.named('preBuild').configure { dependsOn studioAssets, tasks.named('verifyBundledYamnet') }
 
 // Opt-in real MediaCodec/GL montage smoke test (never part of the production APK).
 if (providers.gradleProperty('eyeDeviceFixtures').isPresent())

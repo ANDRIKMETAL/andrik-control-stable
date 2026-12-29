@@ -279,7 +279,7 @@ public final class MasteringActivity extends Activity {
   bitrate=spinner(exporting,"Битрейт MP3",new String[]{"128 кбит/с","192 кбит/с","256 кбит/с","320 кбит/с"});
   format.setOnItemSelectedListener(selected(i->bitrate.setEnabled(active==null && i==4)));
   dither=check(exporting,"TPDF-дизеринг для целочисленного PCM",true);
-  text(exporting,"Копии: Music / ANDRIK / MASTERING. Повышение частоты или битности не восстанавливает детали оригинала.",14,Home.SUBTLE);
+  text(exporting,"Копии: Music / ANDRIK Studio / MASTERING. Повышение частоты или битности не восстанавливает детали оригинала.",14,Home.SUBTLE);
   button(exporting,"Экспортировать выбранный трек",Home.MAIN_ACTION,()->render(true),true);
   folderAuto=check(exporting,"Подобрать «Авто» для каждого трека папки",false);
   folderAuto.setVisibility(View.GONE);
@@ -359,7 +359,7 @@ public final class MasteringActivity extends Activity {
   text(page,"Исходная частота дискретизации; MP3 — до 48 кГц. Отдельная папка для каждой обработки.",14,Home.SUBTLE);
   LinearLayout tags=section(page,"Теги и обложки альбома",false);
   text(tags,"Пустое поле сохраняет поддерживаемый исходный тег. Общая обложка встраивается во все треки, индивидуальная имеет приоритет. MP3/FLAC лучше всего поддерживают теги; у WAV показ обложки зависит от плеера.",14,Home.SUBTLE);
-  albumArtist=albumTagField(tags,"Исполнитель","ANDRIK");
+  albumArtist=albumTagField(tags,"Исполнитель","");
   albumName=albumTagField(tags,"Название альбома","Оставить исходное");
   albumYear=albumTagField(tags,"Год выпуска","Например 2027");
   albumYear.setInputType(InputType.TYPE_CLASS_NUMBER);
@@ -492,7 +492,7 @@ public final class MasteringActivity extends Activity {
   String heading="ANDRIK Signature · Сбалансированный"
     +"\nЦентр "+metric(target," LUFS")+" · потолок "+metric(peak," dBTP")
     +" · "+(contrast?"с контрастом":"одинаковая цель")+" · "+output
-    +(export?"\nMusic/ANDRIK/MASTERING/ALBUM/"+id+"/":"")
+    +(export?"\nMusic/ANDRIK Studio/MASTERING/ALBUM/"+id+"/":"")
     +(export?"\nТеги: "+(artist!=null?artist+" · ":"")+(name!=null?name+" · ":"")+(year!=null?year+" · ":"")+(genre!=null?genre+" · ":"")+"остальные поддерживаемые поля сохраняются."
       +(albumCover!=null?"\nОбщая обложка: "+albumCover.name():""):"");
   albumMasterJob=true;
@@ -701,7 +701,7 @@ public final class MasteringActivity extends Activity {
   }catch(NumberFormatException ignored){return fallback;}
  }
  private void openStemMixer(){
-  Intent i=new Intent().setClassName(this,"com.andrikmetal.eyelocal.StemMixerActivity");
+  Intent i=new Intent(this,StemMixerActivity.class);
   if(source!=null)i.setData(source.uri());startActivity(i);
  }
  private void updateEqGraph(){

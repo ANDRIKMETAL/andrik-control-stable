@@ -21,7 +21,7 @@ final class MontageRelink {
    Bundle c=next.getBundle("clip."+i);
    if(c==null||!was.equals(c.getString("uri")))continue;
    if(!matches(c,meta))throw new IllegalArgumentException();
-   c.putString("uri",now);c.remove("vpsName");found++;
+   c.putString("uri",now);found++;
   }
   if(found==0)throw new IllegalArgumentException();
   if(was.equals(now))return next; // Remaining references already point to the re-authorized document.

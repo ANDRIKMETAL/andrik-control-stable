@@ -11,7 +11,7 @@ import java.util.*;
 import java.util.function.BooleanSupplier;
 
 final class TrackLevelBatch {
- static String destination(TrackLoudness.Goal goal){return Environment.DIRECTORY_MUSIC+"/ANDRIK/"+goal.directory()+"/";}
+ static String destination(TrackLoudness.Goal goal){return Environment.DIRECTORY_MUSIC+"/ANDRIK Studio/"+goal.directory()+"/";}
  enum Kind {
   MP3("audio/mpeg",".mp3"),WAV("audio/wav",".wav");
   final String mime,extension;

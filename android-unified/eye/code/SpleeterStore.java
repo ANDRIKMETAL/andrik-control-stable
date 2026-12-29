@@ -1,12 +1,10 @@
 package com.andrikmetal.eyelocal;
 
 import java.io.*;
-import java.net.*;
 import java.nio.file.*;
 import java.security.*;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
-import javax.net.ssl.HttpsURLConnection;
 
 /**
  * Five pinned ONNX graphs. The app reads in a stable output order regardless of listing order.
@@ -15,7 +13,6 @@ import javax.net.ssl.HttpsURLConnection;
 final class SpleeterStore {
  private SpleeterStore(){}
  static final long TOTAL=98_311_836L;
- private static final String RELEASE="https://github.com/matthewbae/spleeter-onnx-models/releases/download/spleeter-5stems-onnx-v1/";
  private static final String[] STEMS={"drums","bass","other","vocals","piano"};
  private static final long[] SIZES={19662464L,19662446L,19662448L,19662097L,19662381L};
  private static final String[] SHA={
@@ -40,7 +37,7 @@ final class SpleeterStore {
   if(!Files.exists(root,LinkOption.NOFOLLOW_LINKS))return true;
   boolean ok=true;
   for(int i=0;i<=STEMS.length;i++){
-   Path p=root.resolve(i==STEMS.length?".spleeter-download.part":name(i));
+   Path p=root.resolve(i==STEMS.length?".spleeter-import.part":name(i));
    try{
     if(!Files.exists(p,LinkOption.NOFOLLOW_LINKS))continue;
     if(!Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)){ok=false;continue;}
@@ -70,78 +67,40 @@ final class SpleeterStore {
   }
   return true;
  }
- /** Use only after the user consents to downloading if necessary. */
- static File[] ensure(File filesDir,BooleanSupplier cancel,ScnetModelStore.Progress progress)throws IOException{
-  return ensure(filesDir,cancel,progress,true);
+
+ /** Verify all local weights before invoking ONNX. Never fetch, repair, or delete automatically. */
+ static File[] ensure(File filesDir,BooleanSupplier cancel,ScnetModelStore.Progress progress)throws IOException {
+  return ensure(filesDir,cancel,progress,false);
  }
- /**
-  * Without current download consent, verify local copies only. A damaged blob is removed
-  * from this private cache so the next attempt can offer a download instead of retrying it.
-  */
- static synchronized File[] ensure(File filesDir,BooleanSupplier cancel,ScnetModelStore.Progress progress,boolean allowNetwork)throws IOException{
-  check(cancel);File modelDir=dir(filesDir);
-  if(!modelDir.isDirectory()&&!modelDir.mkdirs()&&!modelDir.isDirectory())throw new IOException("Не удалось открыть папку модели Spleeter.");
-  // One writer per process; clear only our own fixed staging name after a prior process kill.
-  Path stage=new File(modelDir,".spleeter-download.part").toPath();Files.deleteIfExists(stage);
+ static synchronized File[] ensure(File filesDir,BooleanSupplier cancel,ScnetModelStore.Progress progress,boolean ignored)throws IOException {
   File[] files=new File[STEMS.length];long complete=0;
   for(int i=0;i<STEMS.length;i++){
    File dst=files[i]=path(filesDir,i);
-   boolean cached=valid(dst,i,cancel);
-   if(!cached){
-    if(!allowNetwork){
-     if(Files.exists(dst.toPath(),LinkOption.NOFOLLOW_LINKS))Files.delete(dst.toPath());
-     throw new IOException("Модель Spleeter неполная или повреждена. Запусти ещё раз и подтверди загрузку.");
-    }
-    if(modelDir.getUsableSpace()<SIZES[i]+64L*1024*1024)throw new IOException("Недостаточно места для модели Spleeter.");
-    try{
-     Files.createFile(stage);
-     transfer(i,stage.toFile(),complete,cancel,progress);
-     if(!valid(stage.toFile(),i,cancel))throw new IOException("Файл модели Spleeter не прошёл проверку SHA-256.");
-     check(cancel);
-     Files.move(stage,dst.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
-    }finally{Files.deleteIfExists(stage);}
-   }
+   if(!valid(dst,i,cancel))
+    throw new IOException("Модель Spleeter неполная или повреждена. Импортируй все пять ONNX-файлов в меню «Модели разделения».");
    complete+=SIZES[i];if(progress!=null)progress.bytes(complete);
   }
   check(cancel);return files;
  }
- private static void transfer(int i,File tmp,long complete,BooleanSupplier cancel,ScnetModelStore.Progress progress)throws IOException{
-  URL url=new URL(RELEASE+name(i));final long limit=System.nanoTime()+600_000_000_000L;
-  for(int hop=0;hop<=4;hop++){
-   check(cancel);validateUrl(url,hop==0);
-   HttpsURLConnection c=(HttpsURLConnection)url.openConnection();
-   try{
-    c.setInstanceFollowRedirects(false);c.setConnectTimeout(20_000);c.setReadTimeout(15_000);
-    c.setUseCaches(false);c.setRequestMethod("GET");c.setDoOutput(false);c.setRequestProperty("Accept-Encoding","identity");
-    int status=c.getResponseCode();
-    if(status==301||status==302||status==303||status==307||status==308){
-     String location=c.getHeaderField("Location");if(location==null||hop==4)throw new IOException("Ошибка перенаправления при загрузке Spleeter.");
-     url=new URL(url,location);continue;
-    }
-    if(status!=200)throw new IOException("Модель Spleeter недоступна, код "+status+".");
-    long length=c.getContentLengthLong();
-    if(length>=0&&length!=SIZES[i])throw new IOException("Неверный размер модели Spleeter.");
-    long count=0,notified=0;byte[] b=new byte[65536];
-    try(InputStream in=new BufferedInputStream(c.getInputStream());FileOutputStream os=new FileOutputStream(tmp);OutputStream out=new BufferedOutputStream(os,65536)){
-     for(int n;(n=in.read(b))!=-1;){
-      check(cancel);if(System.nanoTime()-limit>=0)throw new IOException("Слишком долгая загрузка. Проверь подключение.");
-      if((count+=n)>SIZES[i])throw new IOException("Получен лишний объём данных модели.");
-      out.write(b,0,n);
-      if(progress!=null&&count-notified>=524288&&count<SIZES[i]){progress.bytes(complete+count);notified=count;}
-     }
-     if(count!=SIZES[i])throw new IOException("Файл модели скачан не полностью.");
-     out.flush();os.getFD().sync();
-    }
+ // Import one exact pinned graph at a time; user can select any order or retry individual graphs.
+ static synchronized void importModel(File filesDir,InputStream input,BooleanSupplier cancel,ScnetModelStore.Progress progress)throws IOException{
+  File modelDir=dir(filesDir);
+  if(!modelDir.isDirectory()&&!modelDir.mkdirs())throw new IOException("Не удалось открыть папку модели Spleeter.");
+  long max=0;for(long size:SIZES)max=Math.max(max,size);
+  if(modelDir.getUsableSpace()<max+4L*1024*1024)throw new IOException("Недостаточно места для модели Spleeter.");
+  File tmp=new File(modelDir,".spleeter-import.part");
+  Files.deleteIfExists(tmp.toPath());Files.createFile(tmp.toPath());
+  try{
+   long count=0,last=0;byte[] b=new byte[65536];
+   try(OutputStream out=new BufferedOutputStream(new FileOutputStream(tmp))){
+    for(int n;(n=input.read(b))!=-1;){check(cancel);if((count+=n)>max)throw new IOException("Неверный размер ONNX-файла.");
+     out.write(b,0,n);if(progress!=null&&count-last>=524288){progress.bytes(count);last=count;}}
+   }
+   for(int i=0;i<STEMS.length;i++)if(count==SIZES[i]&&valid(tmp,i,cancel)){
+    check(cancel);Files.move(tmp.toPath(),path(filesDir,i).toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
     return;
-   }finally{c.disconnect();}
-  }
-  throw new IOException("Слишком много перенаправлений.");
- }
- static void validateUrl(URL u,boolean first)throws IOException{
-  String h=u.getHost();
-  boolean allowed=first?"github.com".equalsIgnoreCase(h):"release-assets.githubusercontent.com".equalsIgnoreCase(h)||
-   "objects.githubusercontent.com".equalsIgnoreCase(h)||"github-releases.githubusercontent.com".equalsIgnoreCase(h);
-  if(!allowed||!"https".equalsIgnoreCase(u.getProtocol())||(u.getPort()!=-1&&u.getPort()!=443)||
-     u.getUserInfo()!=null||u.getRef()!=null)throw new IOException("Неподдерживаемый источник модели Spleeter.");
+   }
+   throw new IOException("ONNX-файл не совпадает с проверенным набором Spleeter.");
+  }finally{tmp.delete();}
  }
 }

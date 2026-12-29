@@ -73,7 +73,7 @@ public class AlbumMaster163CoreTest {
    try{
     assertNotNull(r.saved());assertTrue(r.after().truePeakDbtp()<=-1.5);assertEquals(0,r.after().clippedSamples());
     assertEquals(t.options().target(),r.after().lufsI(),.42);
-    assertEquals("Music/ANDRIK/MASTERING/ALBUM/"+id+"/",media.dirs.get(i));assertEquals(++i,media.published);
+    assertEquals("Music/ANDRIK Studio/MASTERING/ALBUM/"+id+"/",media.dirs.get(i));assertEquals(++i,media.published);
     assertEquals(r.after().lufsI(),scan(backend,media.files.get(r.saved())).stats().lufsI(),.001);
     System.out.printf(Locale.ROOT,"Album163 #%d: %.3f => %.3f LUFS (target %.3f), final %.3f dBTP%n",i,t.scan().stats().lufsI(),r.after().lufsI(),t.options().target(),r.after().truePeakDbtp());
    }finally{r.file().delete();}

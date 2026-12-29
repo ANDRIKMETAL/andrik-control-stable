@@ -57,7 +57,7 @@ public class PreviewPinch143Test {
   var d=new Bundle();d.putInt("count",2);d.putInt("selected",0);
   var dir=StudioPhotoProvider.importRoot(home);assertTrue(dir.isDirectory()||dir.mkdirs());
   var f=new java.io.File(dir,"12345678901234567890123456789012.mp4");
-  Files.write(f.toPath(),Base64.getMimeDecoder().decode(Files.readAllBytes(Path.of("sample.b64"))));
+  Files.write(f.toPath(),Base64.getMimeDecoder().decode(Files.readAllBytes(Path.of("tests/fixtures/navy-silent-1s.b64"))));
   for(int i=0;i<2;i++){
    var clip=new Bundle();clip.putString("uri",StudioPhotoProvider.importUri(home,f.getName()).toString());
    clip.putLong("duration",1000);clip.putString("from","0");clip.putString("to","1");clip.putInt("width",320);clip.putInt("height",180);

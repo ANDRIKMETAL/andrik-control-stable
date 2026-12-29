@@ -246,7 +246,7 @@ final class StemSession {
  boolean split(Uri source,BooleanSupplier cancel,Status st)throws Exception{
   st.set("Ищу сохранённые партии…");ensureLegacySaved();String key=fingerprint(source,cancel);StemMix.check(cancel);
   if(openSaved(key))return true;
-  String name=title(context,source);saveWorking();var legacy=library.list().stream().filter(e->StemLibrary.legacyKey(e.key())).toList();
+  String name=title(context,source);saveWorking();var legacy=library.list().stream().filter(e->StemLibrary.legacyKey(e.key())).collect(java.util.stream.Collectors.toUnmodifiableList());
   File stereo=null;File[] out={fresh(),fresh(),fresh(),fresh()};boolean keep=false;
   try{
    long frames=0;
@@ -261,7 +261,7 @@ final class StemSession {
    }
    health(2300);File model=ScnetModelStore.path(context.getFilesDir());space(14L*1024*1024);
    st.set("Проверяю модель SCNet…");ScnetModelStore.ensure(model,cancel,
-    b->st.set("Загружаю модель · "+Math.min(100,b*100/12900277)+"%"));
+    b->st.set("Модель SCNet проверена"));
    if(stereo==null){stereo=temp(".stereo");frames=convert(source,stereo,cancel,st);}
    space(frames*8*5+32L*1024*1024);
    st.set("Разделяю песню на телефоне…");
@@ -282,9 +282,8 @@ final class StemSession {
  boolean splitSpleeter(Uri source,int stems,BooleanSupplier cancel,Status st)throws Exception{
   return splitSpleeter(source,stems,cancel,st,false);
  }
- // Network permission applies to this invocation only; even a corrupt weight file cannot
- // turn a local-only tap into a 98 MB background download.
- boolean splitSpleeter(Uri source,int stems,BooleanSupplier cancel,Status st,boolean allowNetwork)throws Exception{
+ // Model verification is local-only, regardless of earlier call signatures.
+ boolean splitSpleeter(Uri source,int stems,BooleanSupplier cancel,Status st,boolean ignored)throws Exception{
   int[] slots=spleeterSlots(stems);StemMix.check(cancel);st.set("Ищу сохранённые партии Spleeter…");
   ensureLegacySaved();
   String key=spleeterFingerprint(source,stems,cancel);
@@ -295,7 +294,7 @@ final class StemSession {
   try{
    health(1536);StemMix.check(cancel);st.set("Проверяю модели Spleeter…");
    File[] models=SpleeterStore.ensure(context.getFilesDir(),cancel,
-    b->st.set((allowNetwork?"Загрузка и проверка Spleeter · ":"Проверяю модели Spleeter · ")+Math.min(100,b*100/SpleeterStore.TOTAL)+"%"),allowNetwork);
+    b->st.set("Проверяю модели Spleeter · "+Math.min(100,b*100/SpleeterStore.TOTAL)+"%"),false);
    StemMix.check(cancel);input=temp(".stereo");long frames=convert(source,input,cancel,st);
    // convert already capped the 44.1 kHz PCM at 15 min and removed its decoder scratch.
    // The separator streams exclusively into these new private stem files.
@@ -335,7 +334,7 @@ final class StemSession {
   ContentResolver cr=context.getContentResolver();ContentValues cv=new ContentValues();
   cv.put(MediaStore.Audio.Media.DISPLAY_NAME,"ANDRIK-"+(which<0?"MIX":which==5&&activeSpleeterStems()==2?"Инструментал":which==4&&activeSpleeterStems()==5?"Фортепиано":StemMix.NAMES[which])+"-"+System.currentTimeMillis()+".wav");
   cv.put(MediaStore.Audio.Media.MIME_TYPE,"audio/wav");
-  cv.put(MediaStore.Audio.Media.RELATIVE_PATH,Environment.DIRECTORY_MUSIC+"/ANDRIK/MASTERING/"+(which<0?"":"STEMS/"));
+  cv.put(MediaStore.Audio.Media.RELATIVE_PATH,Environment.DIRECTORY_MUSIC+"/ANDRIK Studio/MASTERING/"+(which<0?"":"STEMS/"));
   cv.put(MediaStore.Audio.Media.IS_PENDING,1);
   Uri u=cr.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),cv);
   if(u==null)throw new IOException("MediaStore не создал запись.");boolean published=false;

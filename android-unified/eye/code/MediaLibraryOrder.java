@@ -30,7 +30,7 @@ final class MediaLibraryOrder {
    List<String> tags=findTags.apply(item);
    if((tagFilter==MediaTags.Filter.TAGGED&&tags.isEmpty())||(tagFilter==MediaTags.Filter.UNTAGGED&&!tags.isEmpty()))continue;
    String name=MediaTags.searchText(item.name());
-   List<String> normalizedTags=tags.stream().map(MediaTags::searchText).toList();
+   List<String> normalizedTags=tags.stream().map(MediaTags::searchText).collect(java.util.stream.Collectors.toUnmodifiableList());
    if(exact!=null){
     if(exact.isEmpty()||!normalizedTags.contains(exact))continue;
    }else for(String word:words)

@@ -35,7 +35,7 @@ import static org.robolectric.Shadows.shadowOf;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=34)
 public class ReadyExports145Test {
- static final String V="Movies/ANDRIK/", A="Music/ANDRIK/";
+ static final String V="Movies/ANDRIK Studio/", A="Music/ANDRIK Studio/";
  static class Media extends ContentProvider{
   final ArrayList<Object[]> videos=new ArrayList<>(),sounds=new ArrayList<>();String own;
   @Override public boolean onCreate(){return true;}
@@ -78,9 +78,30 @@ public class ReadyExports145Test {
   m.add(12,"ANDRIK_1.mp4","video/mp4","DCIM/",100,m.own,4,0,0);
   m.add(13,"файл.mp3","audio/mpeg",A+"-15 LUFS/",100,null,4,0,0);
   m.add(14,"файл.txt","audio/mpeg",A+"MASTERING/",100,m.own,4,0,0);
-  assertEquals(List.of("ANDRIK_MONTAGE_2_b.mp4","Track · MASTER.mp3","ANDRIK_1_a.mp4","ANDRIK_AUDIO_5_c.m4a","Track · -15 LUFS.wav"),ReadyExports.read(app,100,token).stream().map(ReadyExports.Item::name).toList());
+  m.add(15,"ANDRIK_legacy.mp4","video/mp4","Movies/ANDRIK/",100,m.own,4,0,0);
+  m.add(16,"legacy.mp3","audio/mpeg","Music/ANDRIK/MASTERING/",100,m.own,4,0,0);
+  assertEquals(List.of("ANDRIK_MONTAGE_2_b.mp4","Track · MASTER.mp3","ANDRIK_1_a.mp4","ANDRIK_AUDIO_5_c.m4a","Track · -15 LUFS.wav"),ReadyExports.read(app,100,token).stream().map(ReadyExports.Item::name).collect(java.util.stream.Collectors.toList()));
   assertNull(ReadyExports.byId(app,Uri.parse("content://other.app/exports/1"),token));assertNull(ReadyExports.byId(app,ReadyExports.VIDEO,token));
-  for(int id:new int[]{6,7,8,9,10,12})assertNull(ReadyExports.byId(app,ContentUris.withAppendedId(ReadyExports.VIDEO,id),token));
+  for(int id:new int[]{6,7,8,9,10,12,15})assertNull(ReadyExports.byId(app,ContentUris.withAppendedId(ReadyExports.VIDEO,id),token));
+  assertNull(ReadyExports.byId(app,ContentUris.withAppendedId(ReadyExports.AUDIO,16),token));
+ }
+ @Test public void showsAlbumAndStemFilesOnlyUnderExactOwnedStudioFolders(){
+  Context app=RuntimeEnvironment.getApplication();var m=fixture();var token=new CancellationSignal();
+  String album=A+"MASTERING/ALBUM/AM-20261229-150009-1a2b3c4d/";
+  String stems=A+"MASTERING/STEMS/";
+  m.add(17,"01.flac","audio/flac",album,50,m.own,500,0,0);
+  m.add(18,"vocals.wav","audio/wav",stems,40,m.own,500,0,0);
+  m.add(19,"unrelated.flac","audio/flac",album+"private/",100,m.own,500,0,0);
+  m.add(20,"foreign.flac","audio/flac",album,100,"other.private.app",500,0,0);
+  m.add(21,"old.wav","audio/wav","Music/ANDRIK/MASTERING/STEMS/",100,m.own,500,0,0);
+  m.add(22,"pending.wav","audio/wav",stems,100,m.own,500,1,0);
+  m.add(23,"wrong.mp3","audio/mpeg",stems,100,m.own,500,0,0);
+  m.add(24,"other.flac","audio/flac",A+"MASTERING/ALBUM/other/",100,m.own,500,0,0);
+  List<ReadyExports.Item> items=ReadyExports.read(app,100,token);
+  assertEquals(7,items.size());assertEquals("01.flac",items.get(0).name());assertEquals("Мастеринг альбома",items.get(0).kind());
+  assertEquals("vocals.wav",items.get(1).name());assertEquals("Микшер · партия",items.get(1).kind());
+  for(int id:new int[]{17,18})assertNotNull(ReadyExports.byId(app,ContentUris.withAppendedId(ReadyExports.AUDIO,id),token));
+  for(int id:new int[]{19,20,21,22,23,24})assertNull(ReadyExports.byId(app,ContentUris.withAppendedId(ReadyExports.AUDIO,id),token));
  }
  static Button button(View v,String firstLine){
   if(v instanceof Button b&&b.getText().toString().split("\n")[0].equals(firstLine))return b;
@@ -95,7 +116,7 @@ public class ReadyExports145Test {
   AlertDialog d=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(d);assertTrue(d.isShowing());var l=d.getListView();
   l.performItemClick(l.getAdapter().getView(index,null,l),index,index);
  }
- @Test public void actualHomeOpenShareAfterRestartAndOfflineVpsAreReadOnly()throws Exception{
+ @Test public void actualHomeOpenShareAfterRestartIsReadOnlyAndHasNoRemoteAction()throws Exception{
   fixture();Uri src=ContentUris.withAppendedId(ReadyExports.AUDIO,3);
   try(var page=Robolectric.buildActivity(Home.class).setup()){
    var h=page.get();assertTrue(button(h.hub,"Готовые файлы").performClick());assertEquals("exports",h.activePanel);
@@ -106,7 +127,12 @@ public class ReadyExports145Test {
    var h=page.get();assertTrue(button(h.hub,"Готовые файлы").performClick());
    action(h,1);until(()->shadowOf(h).peekNextStartedActivity()!=null);var chooser=shadowOf(h).getNextStartedActivity();assertEquals(Intent.ACTION_CHOOSER,chooser.getAction());
    var share=chooser.getParcelableExtra(Intent.EXTRA_INTENT,Intent.class);assertNotNull(share);assertEquals(Intent.ACTION_SEND,share.getAction());assertEquals(src,share.getParcelableExtra(Intent.EXTRA_STREAM,Uri.class));assertEquals(src,share.getClipData().getItemAt(0).getUri());assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION,share.getFlags());
-   action(h,2);until(()->"vps".equals(h.activePanel));assertNull(shadowOf(h).getNextStartedActivity());
+   until(()->button(h.readyExports,"Track · MASTER.mp3")!=null);button(h.readyExports,"Track · MASTER.mp3").performClick();
+   AlertDialog onlyLocal=ShadowAlertDialog.getLatestAlertDialog();
+   var choices=onlyLocal.getListView().getAdapter();
+   assertEquals(2,choices.getCount());
+   assertEquals("Открыть",choices.getItem(0).toString());assertEquals("Поделиться",choices.getItem(1).toString());onlyLocal.dismiss();
+   assertNull(shadowOf(h).getNextStartedActivity());
   }
  }
 }

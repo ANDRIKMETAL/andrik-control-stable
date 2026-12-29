@@ -102,13 +102,4 @@ public final class AudioLandscape151Test {
    assertFalse(find(root,Button.class,"Остановить обработку").isShown());
   }finally{gate.countDown();}
  }
- @Test public void inMemoryPreviewUsesSameBitmapOnBothSidesOfTurn(){
-  Bitmap captured=Bitmap.createBitmap(64,48,Bitmap.Config.ARGB_8888);Eye.picture=captured;
-  try(var ctl=Robolectric.buildActivity(Preview.class).setup()){
-   Preview a=ctl.get();View root=a.getWindow().getDecorView();assertNull(Eye.picture);turn(a,true);
-   leftOf(find(root,Button.class,"Сохранить в Pictures/ANDRIK"),find(root,ImageView.class,"Снимок в памяти"));
-   assertFalse(a.isFinishing());turn(a,false);assertSame(captured,a.image);
-   assertTrue((a.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)!=0);
-  }finally{Eye.picture=null;captured.recycle();}
- }
 }

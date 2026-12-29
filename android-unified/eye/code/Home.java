@@ -7,14 +7,13 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.*;
-import android.provider.Settings;
-import android.speech.*;
+
+
 import android.view.*;
 import android.widget.*;
 import java.util.*;
-
 public class Home extends Activity {
- LinearLayout list; TextView status; EditText command;
+ LinearLayout list; TextView status;
  static final int PAGE=0xff071521, BORDER=0xff31536a, ACCENT=0xff70ecdd, SUBTLE=0xffb5ccdb;
  static final int CARD=0xff10283a, MAIN_ACTION=0xff00564e;
  static int px(Context c,int v){return Math.round(v*c.getResources().getDisplayMetrics().density);}
@@ -41,42 +40,12 @@ public class Home extends Activity {
  void add(String s,int color,Runnable r){
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,px(this,4),0,px(this,4));list.addView(button(this,s,color,r),lp);
  }
- void base(){
-  ScrollView sc=new ScrollView(this);sc.setFillViewport(true);
-  sc.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff0a2b3d,PAGE,0xff050e1a}));
-  list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);
-  int t=px(this,16);list.setPadding(t,t,t,t);sc.addView(list);setContentView(sc);
-  sc.setOnApplyWindowInsetsListener((v,insets)->{
-   Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-   v.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;
-  });sc.requestApplyInsets();
-  TextView brand=line("ANDRIK / MOBILE",12,ACCENT);brand.setLetterSpacing(.10f);brand.setTypeface(Typeface.DEFAULT_BOLD);
- }
- void permissions(){
-  new AlertDialog.Builder(this).setTitle("Разрешённые приложения")
-   .setMessage("Тестовый экран EYE доступен всегда. Управление CapCut "+(Eye.isCapCutAllowed(this)?"разрешено":"выключено")+". Другие приложения недоступны.")
-   .setPositiveButton(Eye.isCapCutAllowed(this)?"Запретить CapCut":"Разрешить CapCut",(d,i)->{
-    Eye.setCapCutAllowed(this,!Eye.isCapCutAllowed(this));msg(Eye.isCapCutAllowed(this)?"CapCut разрешён":"CapCut выключен");
-    refreshPhoneCards();
-   }).setNegativeButton("Назад",null).show();
- }
- void go(boolean demo){
-  if(modelBusy()){msg("Сначала останови локальную модель.");return;}
-  if(!demo&&!Eye.isCapCutAllowed(this)){msg("CapCut выключен. Открой «Управление экраном» → «Разрешённые приложения».");return;}
-  if(Eye.current==null){msg("Открой «Управление экраном» → «Специальные возможности» и включи «ANDRIK · Управление экраном».");return;}
-  Intent target=demo?new Intent(this,Demo.class):getPackageManager().getLaunchIntentForPackage(Eye.CAP);
-  if(target==null){status.setText("Не найдена международная версия CapCut. Попробуй тест.");return;}
-  String q=demo?"Тест кнопки":command.getText().toString().trim();
-  if(q.length()>150){status.setText("Вставь только одну короткую команду.");return;}
-  Eye.current.arm(demo,q);
-  try{startActivity(target);}catch(Exception e){Eye.current.stopEye();status.setText("Не удалось открыть приложение.");}
- }
  ScrollView dashboard;
  LinearLayout body,hub,bottomActions;
  private LinearLayout productHeader,dashboardPage,headerIdentity,wideMontageRow;
  private ImageView headerMark;
  private TextView headerBrand,headerPhone;
- private Button voiceButton,stopButton;
+ private Button stopButton;
  private boolean dashboardIme,landscape,wideMontage;
  private final Map<LinearLayout,List<OriginalView>> responsive=new LinkedHashMap<>();
  private record OriginalView(View view,LinearLayout.LayoutParams params){}
@@ -147,7 +116,7 @@ public class Home extends Activity {
  }
  private void captureResponsive(){
   snapshot(hub);
-  for(String key:List.of("sound","phone","assistant","screen","shorts","files","settings","history","vps")){LinearLayout p=panels.get(key);if(p!=null)snapshot(p);}
+  for(String key:List.of("sound","phone","shorts","files","settings","history")){LinearLayout panel=panels.get(key);if(panel!=null)snapshot(panel);}
  }
  private void applyResponsive(boolean wide){
   if(productHeader==null||hub==null||dashboard==null)return;
@@ -166,7 +135,7 @@ public class Home extends Activity {
   int navW=Math.max(px(this,122), (int)Math.ceil(navigation.getPaint().measureText("Настройки"))+navigation.getCompoundPaddingLeft()+navigation.getCompoundPaddingRight()+px(this,2));
   navigation.setLayoutParams(wide?new LinearLayout.LayoutParams(navW,-2):new LinearLayout.LayoutParams(0,-2,.64f));
   bottomActions.setPadding(px(this,14),px(this,wide?2:6),px(this,14),px(this,wide?3:8));
-  for(Button b:new Button[]{voiceButton,stopButton}){b.setMinHeight(px(this,wide?38:52));b.setMinimumHeight(px(this,wide?38:52));b.setPadding(px(this,14),px(this,wide?3:8),px(this,14),px(this,wide?3:8));}
+  stopButton.setMinHeight(px(this,wide?38:52));stopButton.setMinimumHeight(px(this,wide?38:52));
   body.setPadding(px(this,14),px(this,4),px(this,14),px(this,wide?12:24));
   if(changed)for(var entry:responsive.entrySet())if(entry.getKey()==hub)layoutHub(entry.getValue(),wide);else layoutSimplePanel(entry.getKey(),entry.getValue(),wide);
   if(resultPlayer!=null)resultPlayer.landscape(wide);
@@ -222,12 +191,7 @@ public class Home extends Activity {
   else getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(panelBack);
   panelBackRegistered=inside;
  }
-
-
- TextView capacity,controlState;
- VpsPanel vps;
- Button vpsQuick;
- TextView connectionBadge;
+ TextView capacity;
  private static Path glyph(String shape){
   Path path=new Path();
   String[] words=shape.replaceAll("([MLHVZ])"," $1 ").trim().split(" +");
@@ -276,19 +240,8 @@ public class Home extends Activity {
   stats.setBackground(bg(this,0xff0b2333));int p=px(this,12);stats.setPadding(p,p,p,p);
   hub.addView(stats,new LinearLayout.LayoutParams(-1,-2));
   list=stats;
-  LinearLayout connect=new LinearLayout(this);connect.setGravity(Gravity.CENTER_VERTICAL);
-  stats.addView(connect);
-  TextView info=new TextView(this);connectionBadge=info;info.setText("VPS отключён");info.setTextSize(15);
-  info.setTextColor(0xff84e5ff);info.setTypeface(Typeface.DEFAULT_BOLD);
-  connect.addView(info,new LinearLayout.LayoutParams(0,-2,1));
-  vpsQuick=button(this,"Подключить",MAIN_ACTION,()->{if(vps!=null)vps.quickConnect();});
-  vpsQuick.setTextSize(13);
-  vpsQuick.setPadding(px(this,8),px(this,7),px(this,8),px(this,7));
-  LinearLayout.LayoutParams connectSize=new LinearLayout.LayoutParams(0,-2,1);
-  connectSize.setMarginStart(px(this,8));connect.addView(vpsQuick,connectSize);
-
+  line("Локальная студия",15,ACCENT);
   capacity=line("",14,Color.WHITE);
-  controlState=line("",12,SUBTLE);controlState.setPadding(0,0,0,0);
   list=hub;
   Button state=button(this,"Состояние телефона",0xff0b1927,()->showPanel("phone"));
   state.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
@@ -300,14 +253,11 @@ public class Home extends Activity {
   LinearLayout first=quickRow();
   quick(first,"Shorts","9:16",0xff66deff,0xff0d354b,"M5 2H19V22H5Z M10 8L15 12L10 16Z",()->showPanel("shorts"));
   quick(first,"Звук","M4A · LUFS",0xffc7a6ff,0xff2b2046,"M3 10V14 M7 6V18 M12 2V22 M17 7V17 M21 10V14",()->showPanel("sound"));
-  quick(first,"На VPS","SFTP",0xffffaa9b,0xff402330,"M3 15V21H21V15 M12 16V3 M5 10L12 3L19 10",()->showPanel("vps"));
   hubItem("montage","Монтажный стол","Клипы, кадр и музыка");
   hubItem("exports","Готовые файлы","Сохранённые видео и звук");
   hubItem("video-master","Video Master","Проверка и просмотр видео");
-  hubItem("assistant","ИИ-помощник","EYE Agent · задачи и сценарии");
-  hubItem("screen","Управление экраном","CapCut и тест нажатия");
   hubItem("media-library","Медиатека","Видео, поиск и избранное");
-  hubItem("files","Файлы","Текст, папки и дубли");
+  hubItem("files","Файлы","Папка исходных клипов");
   hubItem("history","История заданий","Локальные действия");
  }
  void dashboardHeader(){
@@ -315,7 +265,6 @@ public class Home extends Activity {
   page.setOrientation(LinearLayout.VERTICAL);
   page.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff0a2b3d,0xff071824,0xff050e1a}));
   int gap=px(this,14);
-
   page.setOnApplyWindowInsetsListener((view,insets)->{
    Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
    int keyboard=insets.getInsets(WindowInsets.Type.ime()).bottom;
@@ -333,12 +282,11 @@ public class Home extends Activity {
   ImageView mark=new ImageView(this);headerMark=mark;mark.setImageResource(R.drawable.mark);
   header.addView(mark,new LinearLayout.LayoutParams(px(this,44),px(this,44)));
   list=new LinearLayout(this);headerIdentity=list;list.setOrientation(1);list.setPadding(px(this,10),0,0,0);
-  TextView brand=line("ANDRIK   /   MOBILE",11,0xff78dfff);
+  TextView brand=line("ANDRIK   /   STUDIO",11,0xff78dfff);
   headerBrand=brand;brand.setTypeface(Typeface.DEFAULT_BOLD);brand.setLetterSpacing(.10f);brand.setPadding(0,0,0,0);
-  TextView phone=line("Honor 90",22,Color.WHITE);
+  TextView phone=line(Build.MODEL,22,Color.WHITE);
   headerPhone=phone;phone.setTypeface(Typeface.DEFAULT_BOLD);phone.setAccessibilityHeading(true);phone.setPadding(0,0,0,0);
   service=line("",12,SUBTLE);service.setGravity(Gravity.START);
-
   service.setPadding(0,px(this,2),0,0);
   header.addView(list,new LinearLayout.LayoutParams(0,-2,1));
   navigation=button(this,"Настройки",CARD,()->{if(activePanel.isEmpty())showPanel("settings");else backInside();});
@@ -355,15 +303,10 @@ public class Home extends Activity {
   LinearLayout footer=new LinearLayout(this);bottomActions=footer;
   footer.setBackgroundColor(0xff0a1c2a);
   footer.setPadding(gap,px(this,6),gap,px(this,8));
-  Button speak=button(this,"Сказать команду",MAIN_ACTION,this::voice);
-  Button stop=button(this,"Стоп",0xff773149,this::stopAll);voiceButton=speak;stopButton=stop;
-  stop.setContentDescription("Стоп: остановить задание и управление");
-  LinearLayout.LayoutParams speakSize=new LinearLayout.LayoutParams(0,-2,2);
-  speakSize.setMarginEnd(px(this,8));
-  footer.addView(speak,speakSize);
+  Button stop=button(this,"Остановить обработку",0xff773149,this::stopAll);stopButton=stop;
+  stop.setContentDescription("Остановить текущую обработку");
   footer.addView(stop,new LinearLayout.LayoutParams(0,-2,1));
   page.addView(footer);
-
   setContentView(page);page.requestApplyInsets();
   status=line("",14,0xffbde9ff);
   status.setVisibility(View.GONE);
@@ -404,21 +347,15 @@ public class Home extends Activity {
   if(smartShorts!=null&&!"shorts".equals(key))smartShorts.stop();
   if(master!=null&&!"video-master".equals(key)){master.releasePreview();master.cancelDiagnosis(false);}
   if(mediaLibrary!=null&&!"media-library".equals(key))mediaLibrary.cancel();
-  if(vps!=null&&!"vps".equals(key))vps.cancelRemoteWork();
-  if(resultPlayer!=null){resultPlayer.pause();resultPlayer.section(key.isEmpty()||"shorts".equals(key)||"assistant".equals(key)||"video-master".equals(key)||"files".equals(key)||"montage".equals(key));}
+  if(resultPlayer!=null){resultPlayer.pause();resultPlayer.section(key.isEmpty()||"shorts".equals(key)||"video-master".equals(key)||"files".equals(key)||"montage".equals(key));}
   for(Map.Entry<String,LinearLayout> pane:panels.entrySet())pane.getValue().setVisibility(pane.getKey().equals(key)?View.VISIBLE:View.GONE);
   hub.setVisibility(panels.containsKey(key)?View.GONE:View.VISIBLE);
   if(readyExports!=null){if("exports".equals(key))readyExports.refresh();else readyExports.leave();}
-  if(command!=null&&!"assistant".equals(key)){
-   command.clearFocus();
-   getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(command.getWindowToken(),0);
-  }
   if("media-library".equals(key)&&mediaLibrary!=null)mediaLibrary.show();
   if("video-master".equals(key)&&master!=null)master.resumeQcThumbs();
   if("montage".equals(key)&&montage!=null)montage.recheckMedia();
   if("phone".equals(key)&&diagnostics!=null)refreshDiagnostics();
   if("history".equals(key)&&history!=null)history.setText(taskHistory());
-  if("assistant".equals(key)&&eyeAgent!=null)eyeAgent.show();
   dashboard.post(()->dashboard.scrollTo(0,0));
  }
  private void updateMontageChrome(){
@@ -451,8 +388,6 @@ public class Home extends Activity {
   String shape=switch(key){
    case "montage"->"M2 7H22V20H2Z M2 7L4 3H22L20 7 M7 3L5 7 M13 3L11 7 M10 11L16 14L10 17Z";
    case "video-master"->"M2 4H22V18H2Z M6 21H18 M9 10L11 12L16 7";
-   case "assistant"->"M3 4H21V16H11L6 21V16H3Z M7 9H17 M7 12H14";
-   case "screen"->"M3 9V3H9 M15 3H21V9 M21 15V21H15 M9 21H3V15 M12 8V16 M8 12H16";
    case "media-library"->"M2 5H18V17H2Z M5 21H22V9 M8 8L13 11L8 14Z";
    case "files"->"M2 6H10L12 8H22V20H2Z M2 10H22";
    case "exports"->"M2 6H9L11 8H22V20H2Z M7 14L10 17L17 10";
@@ -480,46 +415,8 @@ public class Home extends Activity {
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,px(this,4),0,px(this,4));
   hub.addView(card,lp);
  }
- // The external link can only select a section. No extras, file URIs or commands enter this path.
- static String section(String uri){
-  if(uri==null)return "";
-  return switch(uri){
-   case "andrikeye://open/studio" -> "studio";
-   case "andrikeye://open/shorts" -> "shorts";
-   case "andrikeye://open/video" -> "video";
-   case "andrikeye://open/ocr" -> "ocr";
-   case "andrikeye://open/capcut" -> "capcut";
-   case "andrikeye://open/settings" -> "settings";
-   default -> "";
-  };
- }
- static String destination(String key){
-  return switch(key==null?"":key){
-   case "shorts" -> "shorts";
-   case "video" -> "video-master";
-   case "capcut" -> "screen";
-   case "ocr" -> "files";
-   case "settings" -> "settings";
-   default -> "";
-  };
- }
  void incoming(Intent in){
   if(in==null||hub==null)return;
-  if(Intent.ACTION_VIEW.equals(in.getAction())){
-   if(in.getPackage()!=null&&!getPackageName().equals(in.getPackage()))return;
-   if(in.getComponent()!=null&&!getComponentName().equals(in.getComponent()))return;
-   String key=section(in.getDataString());
-   if(key.isEmpty())return;
-   showPanel(destination(key));
-   for(Map.Entry<String,Button> item:actions.entrySet()){
-    boolean selected=item.getKey().equals(key);
-    Button b=item.getValue();
-    b.setSelected(selected);
-    b.setBackground(tapBg(this,selected?0xff00776b:MAIN_ACTION));
-   }
-   if(!reading&&!film.busy&&!modelBusy())status.setText(hints.get(key));
-   return;
-  }
   if(QuickMp4Import.isShare(in)){
    Uri source=QuickMp4Import.selectedShare(in);
    if(source==null){Toast.makeText(this,"Поделись одним MP4 с доступом на чтение.",Toast.LENGTH_LONG).show();return;}
@@ -537,13 +434,6 @@ public class Home extends Activity {
      showPanel("montage");montage.importMp4(source,token);
     }).show();
    return;
-  }
-  if(Intent.ACTION_SEND.equals(in.getAction())||Intent.ACTION_PROCESS_TEXT.equals(in.getAction())){
-   CharSequence cs=in.getCharSequenceExtra(Intent.ACTION_SEND.equals(in.getAction())?Intent.EXTRA_TEXT:Intent.EXTRA_PROCESS_TEXT);
-   if(cs!=null&&cs.length()<=150){
-    showPanel("assistant");
-    command.setText(cs.toString().trim());
-   }
   }
  }
  @Override protected void onNewIntent(Intent in){
@@ -563,31 +453,6 @@ public class Home extends Activity {
   hints.put("studio","Выбери действие");
   hints.put("settings","Настройки и дополнительные функции");
   homeCards();
-
-  panel("assistant","ИИ-помощник");
-  line("Команды обрабатываются на телефоне. Модель не выполняет самостоятельные действия.",14,0xffbed9ee);
-  command=new EditText(this);command.setHint("Сделай шортс на 15 секунд");command.setTextSize(16);command.setSingleLine(true);command.setTextColor(Color.WHITE);
-  command.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(151)});
-  command.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);command.setOnEditorActionListener((v,i,e)->{parse();return true;});
-  command.setHintTextColor(SUBTLE);command.setBackground(bg(this,CARD));command.setPadding(px(this,14),px(this,12),px(this,14),px(this,12));command.setMinHeight(px(this,50));
-  list.addView(command);
-  add("Разобрать команду",MAIN_ACTION,this::parse);
-  line("EYE AGENT · локальный планировщик задач",16,ACCENT);
-  eyeAgent=new EyeAgentPanel(this,list);
-  add("Мои сценарии",0xff14364e,this::scenarios);
-  if(LocalInference.INCLUDED)add("Модель Qwen · эксперимент",0xff0f4654,this::localChat);
-
-  line("Для диктовки нажми «Сказать команду» внизу. Микрофон включается только по нажатию.",14,SUBTLE);
-
-  panel("screen","Управление экраном");
-  line("Сначала разреши CapCut и включи службу. Каждый шаг требует подтверждения.",14,SUBTLE);
-  action("capcut","Открыть CapCut","Нажми «Открыть CapCut» на телефоне. Служба EYE настраивается отдельно.",()->{command.setText("");go(false);});
-  add("Проверить на тестовом экране",0xff285478,()->go(true));
-  add("Разрешённые приложения",CARD,this::permissions);
-  add("Специальные возможности",0xff14344c,()->new AlertDialog.Builder(this).setTitle("Нужно только для управления экраном")
-   .setMessage("Служба имеет доступ к интерфейсу. EYE использует его только в CapCut и на тестовом экране. Включай её вручную и только если она нужна.")
-   .setPositiveButton("Открыть настройки Android",(d,i)->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))).setNegativeButton("Отмена",null).show());
-
   panel("shorts","Shorts · 9:16");
   action("shorts","Выбрать видео","Выбери исходник для вертикального ролика.",()->pick(10,seconds()));
   add("Собрать по сценам · 9:16",CARD,()->pick(PICK_SCENE,seconds()));
@@ -595,19 +460,15 @@ public class Home extends Activity {
   add("Настроить длительность",CARD,this::defaults);
   line("Для последнего клипа выбери папку в разделе «Файлы».",14,SUBTLE);
   smartShorts=new SmartShorts(this);list.addView(smartShorts);
-
   panel("sound","Звук");
   add("ANDRIK Mastering Studio",MAIN_ACTION,()->startActivity(new Intent(this,MasteringActivity.class)));
   add("Выровнять папку · LUFS",MAIN_ACTION,()->startActivity(new Intent(this,TrackLevelActivity.class)));
   add("Извлечь звук из видео",MAIN_ACTION,()->pick(20,30));
   add("Прослушать последний M4A",CARD,this::playAudio);
   add("Редактировать дорожки в монтаже",CARD,()->{showPanel("montage");montage.showAudioLane();});
-
   panel("video-master","Video Master");
   master=new VideoMaster(this);list.addView(master);
   hints.put("video","Открой Video Master и выбери исходник.");
-
-
   panel("montage","Монтажный стол");
   list.setBackgroundColor(MontageUi.WORKSPACE);
   list.getChildAt(0).setVisibility(View.GONE);
@@ -621,41 +482,25 @@ public class Home extends Activity {
   wideMontageRow.addView(dashboard,new LinearLayout.LayoutParams(-1,0,1));
   dashboardPage.addView(montage.dock(),new LinearLayout.LayoutParams(-1,-2));
   updateMontageChrome();
-
   panel("phone","Состояние телефона");
   diagnostics=new LinearLayout(this);diagnostics.setOrientation(1);
   list.addView(diagnostics,new LinearLayout.LayoutParams(-1,-2));
   add("Обновить показатели",MAIN_ACTION,this::refreshDiagnostics);
-  add("Самопроверка без личных файлов",0xff453470,this::selfTest);
-
   panel("media-library","Медиатека");
   mediaLibrary=new MediaLibrary(this);list.addView(mediaLibrary);
-
   panel("files","Файлы");
   line("Выбери папку для команды «Последний клип». Остальные файлы можно открывать по одному.",14,0xffbed9ee);
-  action("ocr","Прочитать текст","Нажми «Прочитать текст» и выбери фото или снимок экрана.",()->pick(12,30));
-
-  add("Проверить папки старых версий",0xff14364e,this::pickLegacyFolder);
-  add("Найти точные дубли",0xff14364e,this::pickDuplicateFolder);
   add("Папка исходных клипов",0xff14364e,this::latestFolderSettings);
-
-  panel("vps","VPS · SFTP");
-  vps=new VpsPanel(this,connectionBadge);
-
   panel("exports","Готовые файлы");readyExports=new ReadyExports(this);list.addView(readyExports);
   panel("history","История заданий");
   line("Только на этом телефоне. Имена файлов, содержимое кадров и тексты команд не сохраняются.",14,0xffbed9ee);
   history=line("",14,0xffbde9ff);
   history.setTextIsSelectable(true);
-  add("Журнал управления экраном",0xff14364e,()->new AlertDialog.Builder(this).setTitle("Действия на экране").setMessage(Eye.auditSummary(this)).setPositiveButton("Закрыть",null).show());
-
-  panel("settings","Настройки");
-  add("Первый запуск · подсказки",0xff14364e,this::firstRun);
-  add("Копия настроек",0xff14364e,()->{
-   if(film.busy||reading||modelBusy()){msg("Сначала заверши обработку.");return;}
-   startActivity(new Intent(this,SettingsTransfer.class));
-  });
-  add("VPS · параметры и SSH-ключ",CARD,()->showPanel("vps"));
+  panel("settings","Настройки студии");
+  add("Длительность Shorts по умолчанию",CARD,this::defaults);
+  add("Папка исходных клипов",CARD,this::latestFolderSettings);
+  add("Состояние телефона",CARD,()->showPanel("phone"));
+  line("Работает на телефоне без подключения к сети. Исходные файлы не изменяются.",14,SUBTLE);
   list=body;
   captureResponsive();applyResponsive(landscapeNow(this));
   monitor.post(checkPower);
@@ -668,28 +513,19 @@ public class Home extends Activity {
   dashboard.post(()->{
    if(isDestroyed()||isFinishing())return;
    refreshDiagnostics();
-   if(!memory().getBoolean("unified-guide-seen",false)&&isLauncher(getIntent()))firstRun();
   });
  }
- LocalInference localModel;
- EyeAgentPanel eyeAgent;
- void agentChooseFolder(){chooseLatestFolder(0,false);}
- boolean modelBusy(){return localModel!=null&&localModel.isBusy();}
+ boolean modelBusy(){return false;}
  SmartShorts smartShorts;
  Film film=new Film(this); Uri last,lastAudio;TextView service;int length=30;boolean reading;
- SpeechRecognizer mic;
  private static final String CLIP_FOLDER="source_clip_folder";
  private static final int PICK_CLIP_FOLDER=19;
- private static final int PICK_LEGACY_FOLDER=21;
- private static final int PICK_DUPLICATE_FOLDER=22;
  private static final int PICK_SCENE=23;
  private static final int PICK_PREVIEW=24;
  private static final int PICK_MONTAGE=25, PICK_MONTAGE_MUSIC=26, PICK_QUICK_MP4=27, PICK_TIMELINE_AUDIO=28, PICK_MONTAGE_GALLERY=29;
  MontageProject montage;
  private int montagePickerGeneration=-1;
  private static final int PICK_PUNCH_MAIN=174,PICK_PUNCH_EXTRA=175;
- private int inventoryPickerGeneration=-1;
- private CancellationSignal inventoryCancel;
  private CancellationSignal latestCancel;
  private int latestAfterFolder;
  private boolean latestRepairAfterFolder;
@@ -701,41 +537,12 @@ public class Home extends Activity {
  }
  void msg(String s){if(status!=null&&!isDestroyed()){status.setText(s);status.post(()->status.requestRectangleOnScreen(new Rect(0,0,status.getWidth(),Math.min(status.getHeight(),px(this,96)))));}}
  int generation;
- void stopAll(){if(eyeAgent!=null)eyeAgent.pause();if(montage!=null){montage.studio.cancel();montage.photos.cancel();montage.director.cancel();}if(smartShorts!=null)smartShorts.stop();if(mediaLibrary!=null)mediaLibrary.cancel();if(master!=null)master.cancelDiagnosis(true);if(vps!=null)vps.stop("Остановлено.");if(montage!=null)montage.cancelImport();if(resultPlayer!=null)resultPlayer.releaseMedia(true);generation++;inventoryPickerGeneration=-1;if(inventoryCancel!=null)inventoryCancel.cancel();latestAfterFolder=0;latestRepairAfterFolder=false;if(latestCancel!=null)latestCancel.cancel();if(playerDialog!=null)playerDialog.dismiss();if(localModel!=null)localModel.cancel();if(Eye.current!=null)Eye.current.stopEye();if(mic!=null){mic.cancel();mic.destroy();mic=null;}film.stop();recordTask("Остановлено владельцем");msg("Стоп · режим управления выключен");}
- void selfTest(){
-  if(film.busy||reading||modelBusy()||!powerReady())return;
-  int token=generation;reading=true;msg("Проверяю команды, OCR и короткий ролик…");
-  new Thread(()->{
-   try{
-    if(Brain.parse("сделай шортс на двадцать пять секунд")!=Brain.Kind.SHORTS||Brain.duration("двадцать пять секунд")!=25||Brain.parse("нажми Удалить")!=Brain.Kind.UNKNOWN||Brain.limit(14,330,1).isEmpty())throw new IllegalStateException("Команды 8.0");
-    if(Brain.classify("сделай шортс на 15 секунд")!=0||Brain.duration("сделай шортс на 15 секунд")!=15||Brain.classify("заряд телефона")!=2||Brain.classify("текст с фото")!=1||Brain.classify("удали видео")!=4)throw new IllegalStateException("Команды");
-    android.util.Log.i("EyeSelfTest","COMMANDS_PASS");
-    film.ocrOk=false;
-    try{
-    Bitmap b=Bitmap.createBitmap(950,300,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);c.drawColor(Color.WHITE);
-    Paint brush=new Paint(Paint.ANTI_ALIAS_FLAG);brush.setTextSize(84);brush.setColor(Color.BLACK);
-    c.drawText("АНДРИК 123",45,115,brush);c.drawText("LOCAL 456",45,240,brush);
-    String t=Reader.read(this,b);
-    String digits=Reader.read(this,b,true).replaceAll("[^0-9]","");
-    android.util.Log.i("EyeSelfTest","OCR_DIGITS "+digits);
-    c.drawColor(Color.BLACK);
-    brush.setColor(Color.WHITE);
-    c.drawText("АНДРИК 123",45,115,brush);c.drawText("LOCAL 456",45,240,brush);
-    String dark=Reader.read(this,b);
-    b.recycle();
-    if(!dark.contains("АНДРИК")||!dark.contains("456"))throw new IllegalStateException("OCR тёмного кадра");
-    android.util.Log.i("EyeSelfTest","OCR_DARK_PASS");
-    android.util.Log.i("EyeSelfTest","OCR_SAMPLE "+t);
-    if(!t.contains("АНДРИК")||!t.contains("LOCAL")||!t.contains("456"))throw new IllegalStateException("OCR");
-    android.util.Log.i("EyeSelfTest","OCR_PASS");
-    film.ocrOk=true;
-    }catch(Exception|LinkageError err){android.util.Log.w("EyeSelfTest","OCR_ERROR "+err);}
-    java.io.File sample=new java.io.File(getCacheDir(),"test.mp4");
-    try(java.io.InputStream in=getAssets().open("test.mp4");java.io.FileOutputStream out=new java.io.FileOutputStream(sample)){in.transferTo(out);}
-    Uri u=Uri.fromFile(sample);Film.Meta m=new Film.Meta(this,u);
-    runOnUiThread(()->{reading=false;if(token==generation&&!isDestroyed()&&!isFinishing()&&powerReady()){film.test=true;film.run(u,m,0,m.ms,false);}});
-   }catch(Throwable e){android.util.Log.w("EyeSelfTest","SELFTEST_ERROR "+e);runOnUiThread(()->{reading=false;msg("Самопроверка остановилась · "+e.getMessage());});}
-  }).start();
+ void stopAll(){
+  if(montage!=null){montage.studio.cancel();montage.photos.cancel();montage.director.cancel();montage.cancelImport();}
+  if(smartShorts!=null)smartShorts.stop();if(mediaLibrary!=null)mediaLibrary.cancel();if(master!=null)master.cancelDiagnosis(true);
+  if(resultPlayer!=null)resultPlayer.releaseMedia(true);generation++;
+  latestAfterFolder=0;latestRepairAfterFolder=false;if(latestCancel!=null)latestCancel.cancel();if(playerDialog!=null)playerDialog.dismiss();
+  film.stop();recordTask("Остановлено владельцем");msg("Обработка остановлена");
  }
  String phoneHealth(){
   ActivityManager.MemoryInfo r=new ActivityManager.MemoryInfo();getSystemService(ActivityManager.class).getMemoryInfo(r);
@@ -798,16 +605,7 @@ public class Home extends Activity {
   measure(box,"Оперативная память",String.format(Locale.getDefault(),"%.1f ГиБ",mem.availMem/1073741824.),ratio(mem.availMem,mem.totalMem));
   measure(box,"Хранилище",String.format(Locale.getDefault(),"%.1f ГиБ",getFilesDir().getUsableSpace()/1073741824.),ratio(getFilesDir().getUsableSpace(),getFilesDir().getTotalSpace()));
   String pause=powerLimit();if(!pause.isEmpty())metric(box,"Ограничение",pause);
-  boolean speech=false,cap=false;
-  try{speech=SpeechRecognizer.isOnDeviceRecognitionAvailable(this);}catch(RuntimeException ignored){}
-  try{cap=getPackageManager().getLaunchIntentForPackage(Eye.CAP)!=null;}catch(RuntimeException ignored){}
-  box=group("Службы и подключения");
-  metric(box,"Офлайн-речь",speech?"Служба найдена":"Недоступна");
-  metric(box,"Управление экраном",Eye.current==null?"Выключено":"Подключено");
-  metric(box,"Доступ к CapCut",!cap?"Не установлен":Eye.isCapCutAllowed(this)?"Разрешён":"Выключен");
-  metric(box,"Сервер",connectionBadge.getText().toString());
   phoneAction(box,"Папка клипов",clipFolder()==null?"Выбрать папку":"Выбрана · изменить",this::phoneFolder);
-
  }
  private void phoneFolder(){
   if(clipFolder()==null)chooseLatestFolder(0,false);
@@ -823,28 +621,13 @@ public class Home extends Activity {
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=px(this,6);lp.bottomMargin=px(this,4);
   box.addView(item,lp);
  }
- boolean isLauncher(Intent in){return in!=null&&Intent.ACTION_MAIN.equals(in.getAction())&&in.hasCategory(Intent.CATEGORY_LAUNCHER);}
- void firstRun(){ guideStep(0); }
- void guideStep(int step){
-  if(isFinishing()||isDestroyed())return;
-  String[] names={"Проверка телефона","Папка клипов","Голос и управление экраном"};
-  String[] desc={
-    "Проверим заряд, память, офлайн-голос и доступные компоненты. Личные файлы не читаются.",
-    "Для команды «Последний клип» можно один раз выбрать отдельную папку. Это необязательно.",
-    "Дай доступ к микрофону только если хочешь говорить. Управление экраном включается отдельно вручную; для студии оно не нужно."};
-  String[] panelsToOpen={"phone","files","assistant"};
-  new AlertDialog.Builder(this).setTitle("Первый запуск · "+(step+1)+"/3 · "+names[step])
-   .setMessage(desc[step]).setNeutralButton("Открыть раздел",(d,i)->{showPanel(panelsToOpen[step]);memory().edit().putBoolean("unified-guide-seen",true).apply();})
-   .setPositiveButton(step==2?"Готово":"Дальше",(d,i)->{if(step<2)guideStep(step+1);else memory().edit().putBoolean("unified-guide-seen",true).apply();})
-   .setNegativeButton("Позже",(d,i)->memory().edit().putBoolean("unified-guide-seen",true).apply()).show();
- }
  String taskHistory(){
   return memory().getString("task_history","История пока пуста.");
  }
  void recordTask(String event){
   // Call with app-defined event types only.
   switch(event){
-   case "EYE Agent: план создан","EYE Agent: результат проверен","Остановлено владельцем","Клип отправлен на локальную проверку","Проверка клипа не выполнена","Готовый ролик сохранён","Ошибка экспорта","Видео проверено","Текст распознан","OCR не прочитал текст","Звук M4A сохранён","Звук не извлечён","Подобран старт Shorts","Переход для Shorts не подтверждён" -> {}
+   case "Остановлено владельцем","Клип отправлен на локальную проверку","Проверка клипа не выполнена","Готовый ролик сохранён","Ошибка экспорта","Видео проверено","Звук M4A сохранён","Звук не извлечён","Подобран старт Shorts","Переход для Shorts не подтверждён" -> {}
    default -> {return;}
   }
   String stamp=new java.text.SimpleDateFormat("dd.MM HH:mm",Locale.ROOT).format(new Date());
@@ -854,7 +637,7 @@ public class Home extends Activity {
   memory().edit().putString("task_history",next.toString()).apply();
   if(history!=null)history.setText(next);
  }
- SharedPreferences memory(){return getSharedPreferences("eye8_local",MODE_PRIVATE);}
+ SharedPreferences memory(){return getSharedPreferences("studio_local",MODE_PRIVATE);}
  int seconds(){return memory().getInt("seconds",30);}
  void defaults(){
   String[] labels=new String[ShortsFraming.MAX_SECONDS/5];
@@ -863,28 +646,6 @@ public class Home extends Activity {
    memory().edit().putInt("seconds",5*(i+1)).apply();d.dismiss();msg("Shorts по умолчанию · "+seconds()+" с");
   }).setNegativeButton("Отмена",null).show();
  }
- void scenarios(){
-  String[] names=new String[3];
-  for(int i=0;i<3;i++)names[i]=(i+1)+" · "+memory().getString("cmd"+i,"Свободно");
-  new AlertDialog.Builder(this).setTitle("Локальные сценарии").setItems(names,(dialog,i)->{
-   String key="cmd"+i, saved=memory().getString(key,null), q=command.getText().toString().trim();
-   AlertDialog.Builder box=new AlertDialog.Builder(this).setTitle("Сценарий "+(i+1))
-    .setMessage("Сохраняется только текст команды на этом телефоне. Загрузка не запускает действие.\n\nВ поле ввода · "+q)
-    .setPositiveButton(saved==null?"Сохранить":"Заменить",(d,j)->{
-     Brain.Kind kind=Brain.parse(q);
-     if(kind==Brain.Kind.UNKNOWN||kind==Brain.Kind.STOP||((kind==Brain.Kind.SHORTS||kind==Brain.Kind.LATEST_CLIP)&&Brain.duration(q)==0)){
-      msg("Введи допустимую команду перед сохранением.");return;
-     }
-     memory().edit().putString(key,q).putString(key+"_type",kind.name()).apply();msg("Сценарий "+(i+1)+" сохранён");
-    });
-   if(saved!=null)box.setNeutralButton("Загрузить",(d,j)->{
-    command.setText(saved);command.setSelection(saved.length());msg("Проверь команду и нажми «Разобрать»");
-   }).setNegativeButton("Удалить",(d,j)->new AlertDialog.Builder(this).setTitle("Удалить сценарий "+(i+1)+"?")
-    .setPositiveButton("Удалить",(a,b)->{memory().edit().remove(key).remove(key+"_type").apply();msg("Сценарий удалён");})
-    .setNegativeButton("Отмена",null).show());
-   box.show();
-  }).setNegativeButton("Закрыть",null).show();
- }
  String powerLimit(){return powerLimit(true);}
  // Reading a file's metadata and choosing a source do not start an encoder.
  // A short playback may run on low battery, but not when the phone is overheated.
@@ -892,7 +653,7 @@ public class Home extends Activity {
  private String powerLimit(boolean checkCharge){
   Intent b=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
   int percent=checkCharge?getSystemService(BatteryManager.class).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY):-1;
-  return Brain.limit(percent,b==null?0:b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,0),getSystemService(PowerManager.class).getCurrentThermalStatus());
+  return StudioThermal.limit(percent,b==null?0:b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,0),getSystemService(PowerManager.class).getCurrentThermalStatus());
  }
  boolean powerReady(){
   String warning=powerLimit();
@@ -918,22 +679,6 @@ public class Home extends Activity {
    monitor.postDelayed(this,5000);
   }
  };
- void parse(){
-  String q=command.getText().toString().trim();
-  if(eyeAgent!=null&&EyeAgentPlan.routed(q)){showPanel("assistant");eyeAgent.propose(q);return;}
-  Brain.Kind kind=Brain.parse(q);
-  if(kind==Brain.Kind.STOP){stopAll();return;}
-  if(film.busy||reading){msg("Дождись завершения текущего задания");return;}
-  if(kind==Brain.Kind.CAPCUT){go(false);return;}
-  if(kind==Brain.Kind.UNKNOWN){msg("Неизвестная или запрещённая команда. Выбери действие в студии.");return;}
-  int n=Brain.duration(q,seconds());
-  if((kind==Brain.Kind.SHORTS||kind==Brain.Kind.LATEST_CLIP)&&n==0){msg("Укажи длительность от 1 до 60 секунд.");return;}
-  if(kind==Brain.Kind.LATEST_CLIP){latestShorts(n,LatestClipPolicy.repairsRequested(Brain.clean(q)));return;}
-  // These local commands read only a user-selected file, or display phone diagnostics.
-  // Selecting a file and tapping the existing export action remain separate decisions.
-  if(kind==Brain.Kind.HEALTH){showPanel("phone");return;}
-  pick(kind==Brain.Kind.SHORTS?10:kind==Brain.Kind.OCR?12:11,n);
- }
  Uri clipFolder(){
   String stored=memory().getString(CLIP_FOLDER,"");
   if(stored.isEmpty())return null;
@@ -944,7 +689,7 @@ public class Home extends Activity {
  void latestFolderSettings(){
   Uri tree=clipFolder();
   AlertDialog.Builder box=new AlertDialog.Builder(this).setTitle("Папка исходных клипов")
-   .setMessage(tree==null?"Папка не выбрана. EYE прочитает только видео в выбранной папке памяти телефона, без вложенных папок.":"Папка выбрана. EYE имеет только доступ на чтение и не видит остальные папки.")
+   .setMessage(tree==null?"Папка не выбрана. Студия прочитает только видео в выбранной папке памяти телефона, без вложенных папок.":"Папка выбрана. Студия имеет только доступ на чтение и не видит остальные папки.")
    .setPositiveButton(tree==null?"Выбрать папку":"Сменить папку",(d,i)->chooseLatestFolder(0,false))
    .setNegativeButton("Назад",null);
   if(tree!=null)box.setNeutralButton("Забыть папку",(d,i)->{
@@ -983,7 +728,7 @@ public class Home extends Activity {
   Uri folder=clipFolder();
   if(folder==null){
    new AlertDialog.Builder(this).setTitle("Где искать последний клип?")
-    .setMessage("Один раз выбери отдельную папку в памяти телефона. EYE будет читать только видео прямо в ней. Исходники не изменятся.")
+    .setMessage("Один раз выбери отдельную папку в памяти телефона. Студия будет читать только видео прямо в ней. Исходники не изменятся.")
     .setPositiveButton("Выбрать папку",(d,i)->chooseLatestFolder(seconds,repair)).setNegativeButton("Отмена",null).show();
    return;
   }
@@ -1026,15 +771,11 @@ public class Home extends Activity {
   if(isFinishing()||isDestroyed()||resultPlayer==null)return;
   last=result;resultPlayer.showExport(result,durationMs);
  }
- void sendVideoResult(Uri result){
-  if(vps==null||result==null||!"media".equals(result.getAuthority()))return;
-  showPanel("vps");vps.offerExport(result);
- }
  void openExportFolder(){
-  Uri folder=android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents","primary:Movies/ANDRIK");
+  Uri folder=android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents","primary:Movies/ANDRIK Studio");
   Intent open=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/*")
    .putExtra(Intent.EXTRA_LOCAL_ONLY,true).putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI,folder);
-  try{startActivity(open);}catch(ActivityNotFoundException|SecurityException e){msg("Папка экспорта: Movies/ANDRIK");}
+  try{startActivity(open);}catch(ActivityNotFoundException|SecurityException e){msg("Папка экспорта: Movies/ANDRIK Studio");}
  }
  void continueMontage(){
   showPanel("montage");
@@ -1046,21 +787,14 @@ public class Home extends Activity {
  }
  void addLibraryClip(Uri tree,Uri file){
   if(tree==null||!tree.equals(clipFolder())||!LocalMediaScan.isChild(tree,file))return;
-  addLocalClip(file,null);
+  addLocalClip(file);
  }
- void openDownloadedClip(VpsMediaDownload.Result file,boolean edit){
-  if(edit){addLocalClip(file.uri(),file);return;}
-  if(master==null||film.busy||reading||modelBusy()){msg("Сначала заверши обработку.");return;}
-  showPanel("video-master");
-  master.open(file.uri());
- }
- private void addLocalClip(Uri file,VpsMediaDownload.Result download){
+ private void addLocalClip(Uri file){
   if(montage==null)return;
   if(film.busy||reading||modelBusy()||montage.loading()){msg("Сначала заверши обработку или импорт.");return;}
   if(montage.full()){msg("В текущем проекте уже 12 клипов. Освободи место в монтажном столе.");return;}
   showPanel("montage");
-  if(download==null)montage.addFiles(java.util.List.of(file),false,generation);
-  else montage.addDownloaded(download,generation);
+  montage.addFiles(java.util.List.of(file),false,generation);
  }
  void clearMontagePicker(){montagePickerGeneration=-1;}
  void pickPunchAudio(boolean extra){
@@ -1110,98 +844,7 @@ public class Home extends Activity {
   // even when a low charge or thermal limit prevents heavyweight work.
   if(code!=10&&code!=PICK_SCENE&&code!=11&&code!=PICK_PREVIEW&&!powerReady())return;
   length=n;
-  if(code!=12){ClipSourcePicker.show(this,code,code,1,()->{});return;}
-  Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-   .putExtra(Intent.EXTRA_LOCAL_ONLY,true).setType("image/*");
-  try{startActivityForResult(picker,code);}
-  catch(ActivityNotFoundException|SecurityException e){
-   msg("Нет приложения для выбора файлов.");
-  }
- }
- void pickDuplicateFolder(){
-  if(film.busy||reading||modelBusy()){msg("Сначала заверши обработку.");return;}
-  if(!powerReady())return;
-  new AlertDialog.Builder(this).setTitle("Найти точные дубли")
-   .setMessage("Выбери рабочую папку ANDRIK. Для подтверждения копий сравню содержимое подходящих файлов только в этой папке. Похожее видео в другом качестве не считается дублем. Ничего не удалю и не отправлю.")
-   .setPositiveButton("Выбрать папку",(d,i)->{
-    inventoryPickerGeneration=generation;
-    try{startActivityForResult(DuplicateFinder.picker(),PICK_DUPLICATE_FOLDER);}
-    catch(ActivityNotFoundException e){inventoryPickerGeneration=-1;msg("Не удалось открыть «Файлы».");}
-   }).setNegativeButton("Отмена",null).show();
- }
- void scanDuplicateFolder(Uri uri){
-  if(LegacyInventory.target(uri)==null){msg("Выбери рабочую папку ANDRIK во внутренней памяти.");return;}
-  if(film.busy||reading||modelBusy()){msg("Сначала заверши обработку.");return;}
-  if(!powerReady())return;
-  int token=generation;
-  CancellationSignal cancel=new CancellationSignal();
-  inventoryCancel=cancel;reading=true;msg("Сравниваю файлы на телефоне. Ничего не удаляю.");
-  new Thread(()->{
-   String report;
-   try{
-    var a=DuplicateFinder.scan(getContentResolver(),uri,cancel);
-    StringBuilder body=new StringBuilder(a.target().path())
-     .append("\n\nГрупп точных дублей: ").append(a.groupCount())
-     .append(" · лишних копий в этих группах: ").append(a.duplicateCopies());
-    if(a.partial())body.append("\nПроверка частичная: часть файлов пропущена или не прочиталась.");
-    for(var g:a.groups()){
-     body.append("\n\n").append(g.fileCount()).append(" × ").append(g.bytesPerFile()).append(" байт");
-     for(String name:g.names())body.append("\n• ").append(name);
-     if(g.omittedNames()>0)body.append("\n… ещё ").append(g.omittedNames());
-    }
-    if(a.omittedGroupCount()>0)body.append("\n… групп вне списка: ").append(a.omittedGroupCount());
-    report=body.append("\n\nНичего не удалено. Вложенные папки не проверялись.").toString();
-   }catch(Exception e){report=null;}
-   final String result=report;
-   runOnUiThread(()->{
-    if(inventoryCancel!=cancel)return;
-    inventoryCancel=null;reading=false;
-    if(token!=generation||cancel.isCanceled()||isFinishing()||isDestroyed())return;
-    if(result==null){msg("Не удалось проверить эту папку.");return;}
-    msg("Сравнение завершено");
-    TextView output=new TextView(this);output.setText(result);output.setTextSize(15);
-    int pad=px(this,18);
-    output.setPadding(pad,pad,pad,pad);
-    ScrollView scroll=new ScrollView(this);scroll.addView(output);
-    new AlertDialog.Builder(this).setTitle("Точные дубли").setView(scroll).setPositiveButton("Закрыть",null).show();
-   });
-  },"andrik-local-duplicates").start();
- }
- void pickLegacyFolder(){
-  if(film.busy||reading||modelBusy()){msg("Сначала заверши обработку.");return;}
-  new AlertDialog.Builder(this).setTitle("Проверить папку старой версии")
-   .setMessage("Выбери папку во внутренней памяти: Movies/ANDRIK, Pictures/ANDRIK или INPUT, OUTPUT, VIDEO, AUDIO, PHOTO внутри ANDRIK. Посчитаю только файлы прямо в ней. Ничего не копирую, не меняю и не отправляю.")
-   .setPositiveButton("Выбрать папку",(d,i)->{
-    inventoryPickerGeneration=generation;
-    try{startActivityForResult(LegacyInventory.picker(),PICK_LEGACY_FOLDER);}
-    catch(ActivityNotFoundException e){inventoryPickerGeneration=-1;msg("Не удалось открыть «Файлы».");}
-   }).setNegativeButton("Отмена",null).show();
- }
- void scanLegacyFolder(Uri uri){
-  if(LegacyInventory.target(uri)==null){msg("Выбери одну из семи рабочих папок во внутренней памяти.");return;}
-  if(film.busy||reading||modelBusy()){msg("Сначала заверши обработку.");return;}
-  final int token=generation;
-  final CancellationSignal cancel=new CancellationSignal();
-  inventoryCancel=cancel;reading=true;msg("Проверяю папку. Файлы не изменяются.");
-  new Thread(()->{
-   String report;
-   try{
-    var a=LegacyInventory.scan(getContentResolver(),uri,cancel);
-    report=String.format(Locale.ROOT,"%s\n\nФайлов: %d\nВидео: %d · Аудио: %d · Изображения: %d · Другие: %d",
-      a.target().path(),a.fileCount(),a.videoCount(),a.audioCount(),a.imageCount(),a.otherCount());
-    if(a.truncated())report+="\nЧастичный подсчёт: папка слишком большая.";
-    report+="\n\nВложенные папки и внутренние настройки приложений не проверялись. Копии файлов не созданы.";
-   }catch(Exception e){report=null;}
-   final String result=report;
-   runOnUiThread(()->{
-    if(inventoryCancel!=cancel)return;
-    inventoryCancel=null;reading=false;
-    if(token!=generation||cancel.isCanceled()||isFinishing()||isDestroyed())return;
-    if(result==null){msg("Не удалось прочитать папку. Выбери её ещё раз.");return;}
-    msg("Проверка папки завершена");
-    new AlertDialog.Builder(this).setTitle("Локальная проверка папки").setMessage(result).setPositiveButton("Закрыть",null).show();
-   });
-  },"andrik-legacy-inventory").start();
+  ClipSourcePicker.show(this,code,code,1,()->{});
  }
  @Override protected void onActivityResult(int n,int result,Intent data){
   super.onActivityResult(n,result,data);
@@ -1213,7 +856,7 @@ public class Home extends Activity {
   if(n==AutoDirector.PICK){if(montage!=null)montage.director.picked(result,data);return;}
   if(n==SmartShorts.PICK){if(smartShorts!=null)smartShorts.picked(result,data);return;}
   if(n==VideoMaster.PICK){if(master!=null&&result==RESULT_OK&&data!=null)master.open(data.getData());return;}
-  if(n==VpsPanel.KEY||n==VpsPanel.SEND){if(vps!=null)vps.result(n,result,data);return;}
+  if(n==MontageProject.PICK_SUBTITLE_MODEL){if(montage!=null)montage.subtitleModelPicked(result,data);return;}
   if(n==PICK_PUNCH_MAIN||n==PICK_PUNCH_EXTRA){
    int token=montagePickerGeneration;montagePickerGeneration=-1;
    if(token!=generation||result!=RESULT_OK||data==null||isFinishing()||isDestroyed()||montage==null)return;
@@ -1264,14 +907,6 @@ public class Home extends Activity {
    if(n==PICK_MONTAGE_GALLERY)montage.addGalleryVideos(chosen,token);else montage.addFiles(chosen,music,token);
    return;
   }
-  if(n==PICK_LEGACY_FOLDER||n==PICK_DUPLICATE_FOLDER){
-   int token=inventoryPickerGeneration;inventoryPickerGeneration=-1;
-   if(token==generation&&result==RESULT_OK&&data!=null&&(data.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION)!=0){
-    if(n==PICK_DUPLICATE_FOLDER)scanDuplicateFolder(data.getData());
-    else scanLegacyFolder(data.getData());
-   }
-   return;
-  }
   if(n==PICK_CLIP_FOLDER){
    int then=latestAfterFolder;boolean repair=latestRepairAfterFolder;latestAfterFolder=0;latestRepairAfterFolder=false;
    if(result!=RESULT_OK||data==null||data.getData()==null)return;
@@ -1294,56 +929,21 @@ public class Home extends Activity {
    if(resultPlayer!=null){msg("Выбранное видео · просмотр без изменений");resultPlayer.showResult(uri,0L);}
    return;
   }
-
-  if(LocalModels.forRequest(n)!=null&&LocalInference.INCLUDED){
-   if(localModel==null)localModel=new LocalInference(this);
-   if(film.busy||reading||modelBusy()||!powerReady()){msg("Сначала заверши обработку или дай телефону остыть.");return;}
-   int token=generation;
-   msg("Копирую и проверяю локальную модель…");
-   localModel.importModel(uri,LocalModels.forRequest(n),(ok,text)->{if(token==generation&&!isFinishing()&&!isDestroyed())msg(text);});
-   return;
-  }
   // For manual Shorts, metadata/trim options remain available; the actual
   // export rechecks the power guard in Film.renderShort.
   if(n==10||n==11){
    if(film.busy||reading||modelBusy()){msg("Сначала заверши обработку.");return;}
    film.open(uri,n==10,length);
   }
-  if(n==12)ocr(uri,null);
   if(n==20){if(!reading&&!modelBusy())film.audioOnly(uri);else msg("Сначала заверши обработку.");}
   if(n==PICK_SCENE){if(!reading&&!modelBusy())film.chooseScene(uri,length);else msg("Сначала заверши обработку.");}
  }
- void ocr(Uri uri,Bitmap src){
-  new AlertDialog.Builder(this).setTitle("Что прочитать?").setItems(new String[]{"Русский и английский","Только числа"},(d,i)->scan(uri,src,i==1)).setNegativeButton("Отмена",null).show();
- }
- void scan(Uri uri,Bitmap src,boolean digits){
-  int token=generation;if(reading||modelBusy()||!powerReady())return;reading=true;msg("Читаю текст · русский и английский…");
-  new Thread(()->{
-   String text;
-   try{Bitmap bitmap=src!=null?src:ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(),uri),(decoder,info,source)->{
-     decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);int side=Math.max(info.getSize().getWidth(),info.getSize().getHeight());
-     if(side>2400)decoder.setTargetSampleSize((side+2399)/2400);
-    });
-    OcrQuality.Result result=Reader.readResult(this,bitmap,digits);
-    text=result.text;
-    if(!text.isEmpty())text=(result.lowConfidence()?"Низкая уверенность · сверь с оригиналом":"Оценка OCR")+" · "+result.confidence+"/100\n\n"+text;
-    if(text.isEmpty())text="Читаемый текст не найден.";
-   }catch(Exception|LinkageError e){text="Не удалось распознать изображение.";}
-   String done=text;runOnUiThread(()->{reading=false;if(token!=generation||isFinishing()||isDestroyed())return;recordTask(done.contains("\n\n")?"Текст распознан":"OCR не прочитал текст");msg("Распознавание завершено");TextView v=new TextView(this);v.setText(done);v.setTextSize(16);v.setTextIsSelectable(true);v.setPadding(35,25,35,25);ScrollView sc=new ScrollView(this);sc.addView(v);new AlertDialog.Builder(this).setTitle("Проверь цифры и похожие буквы (3 и З)").setView(sc).setNegativeButton("Закрыть",null).setPositiveButton("Копировать",(d,i)->getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("EYE",done.contains("\n\n")?done.substring(done.indexOf("\n\n")+2):done))).show();});
-  }).start();
- }
- LocalInference studioModel(){
-  if(!LocalInference.INCLUDED)return null;
-  if(localModel==null)localModel=new LocalInference(this);
-  return localModel;
- }
- void localChat(){if(LocalInference.INCLUDED)OfflineModelPanel.show(this);}
  void play(){
-  if(last==null){msg("Сначала собери Shorts. Старые ролики в Movies/ANDRIK.");return;}
+  if(last==null){msg("Сначала собери Shorts. Старые ролики в Movies/ANDRIK Studio.");return;}
   if(resultPlayer!=null){resultPlayer.showExport(last,0L);resultPlayer.requestRectangleOnScreen(new Rect(0,0,resultPlayer.getWidth(),Math.min(resultPlayer.getHeight(),px(this,170))));}
  }
  void playAudio(){
-  if(lastAudio==null){msg("Сначала извлеки звук. Предыдущие копии: Music/ANDRIK.");return;}
+  if(lastAudio==null){msg("Сначала извлеки звук. Предыдущие копии: Music/ANDRIK Studio.");return;}
   android.media.MediaPlayer player=new android.media.MediaPlayer();
   AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Прослушать M4A")
    .setMessage("Локальная копия · AAC")
@@ -1369,22 +969,6 @@ public class Home extends Activity {
    msg("Не удалось открыть M4A.");
   }
  }
- void voice(){
-  if(!SpeechRecognizer.isOnDeviceRecognitionAvailable(this)){msg("На устройстве нет офлайн-распознавания. Введи команду текстом.");return;}
-  if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=0){requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},42);return;}
-  try{
-   if(mic!=null)mic.destroy();
-   mic=SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
-   final int voiceGeneration=generation;
-   mic.setRecognitionListener(new RecognitionListener(){
-    public void onReadyForSpeech(Bundle p){msg("Слушаю…");}public void onBeginningOfSpeech(){}public void onRmsChanged(float v){}public void onBufferReceived(byte[] a){}public void onEndOfSpeech(){}public void onEvent(int n,Bundle b){}public void onPartialResults(Bundle b){}
-    public void onError(int n){msg("Офлайн-речь недоступна · "+n+". Проверь русский языковой пакет или введи текст.");}
-    public void onResults(Bundle b){if(voiceGeneration!=generation||isFinishing()||isDestroyed())return;ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);if(a!=null&&!a.isEmpty()){command.setText(a.get(0));parse();}}
-   });
-   mic.startListening(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE,"ru-RU").putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true));
-  }catch(Exception e){msg("Используй ввод текста.");}
- }
- public void onRequestPermissionsResult(int n,String[] p,int[] g){super.onRequestPermissionsResult(n,p,g);if(n==42&&g.length>0&&g[0]==0)voice();else msg("Можно вводить текст без микрофона.");}
  private void updateHeaderStatus(){
   if(service==null)return;
   BatteryManager bm=getSystemService(BatteryManager.class);
@@ -1396,9 +980,6 @@ public class Home extends Activity {
   String temp=b!=null&&b.hasExtra(BatteryManager.EXTRA_TEMPERATURE)?b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,0)/10.0+"°C":"—";
   service.setText(battery+"  ·  "+temp);
   if(capacity!=null)capacity.setText(String.format(Locale.getDefault(),"Свободно %.1f ГиБ   ·   ОЗУ %.1f ГиБ",getFilesDir().getUsableSpace()/1073741824.,mem.availMem/1073741824.));
-  if(controlState!=null)controlState.setText((Eye.current==null?"Управление выключено":"Служба подключена")+
-   (localModel!=null&&localModel.isReady()?"  ·  Qwen готова":""));
-
  }
  protected void onResume(){super.onResume();updateHeaderStatus();if(master!=null&&"video-master".equals(activePanel))master.resumeQcThumbs();if(mediaLibrary!=null&&"media-library".equals(activePanel))mediaLibrary.show();if(montage!=null&&"montage".equals(activePanel))montage.recheckMedia();if("phone".equals(activePanel)&&diagnostics!=null)refreshDiagnostics();}
  @Override protected void onSaveInstanceState(Bundle out){
@@ -1413,6 +994,6 @@ public class Home extends Activity {
   out.putBoolean("latest.repair-after-folder",latestRepairAfterFolder);
  }
  @Override protected void onPause(){if(smartShorts!=null)smartShorts.closePreview();if(master!=null)master.releasePreview();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(true);super.onPause();}
- protected void onStop(){if(montage!=null){montage.cancelReverseWork();montage.studio.cancel();if(montage.photos.busy())montage.photos.cancel();montage.director.cancel();montage.flushPending();}if(smartShorts!=null)smartShorts.stop();if(montage!=null){montage.closeProjectPreview();montage.cancelAccents();montage.cancelPartScan();}if(mediaLibrary!=null)mediaLibrary.cancel();if(master!=null)master.cancelDiagnosis(false);if(vps!=null){vps.cancelBiometric();vps.cancelRemoteWork();}if(playerDialog!=null)playerDialog.dismiss();super.onStop();if(localModel!=null)localModel.cancel();}
- protected void onDestroy(){if(eyeAgent!=null)eyeAgent.close();if(readyExports!=null)readyExports.leave();if(montage!=null){montage.stopFileRequests();montage.photos.close();montage.studio.cancel();montage.director.close();}if(smartShorts!=null)smartShorts.close();if(mediaLibrary!=null)mediaLibrary.close();if(master!=null){master.cancelDiagnosis(false);master.closeQc();}if(vps!=null)vps.stop("Остановлено.");activePanel="";syncPanelBack();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(false);if(inventoryCancel!=null)inventoryCancel.cancel();if(latestCancel!=null)latestCancel.cancel();if(localModel!=null)localModel.close();monitor.removeCallbacks(checkPower);film.stop();if(mic!=null)mic.destroy();super.onDestroy();}
+ protected void onStop(){if(montage!=null){montage.cancelReverseWork();montage.studio.cancel();if(montage.photos.busy())montage.photos.cancel();montage.director.cancel();montage.flushPending();}if(smartShorts!=null)smartShorts.stop();if(montage!=null){montage.closeProjectPreview();montage.cancelAccents();montage.cancelPartScan();}if(mediaLibrary!=null)mediaLibrary.cancel();if(master!=null)master.cancelDiagnosis(false);if(playerDialog!=null)playerDialog.dismiss();super.onStop();}
+ protected void onDestroy(){if(readyExports!=null)readyExports.leave();if(montage!=null){montage.stopFileRequests();montage.photos.close();montage.studio.cancel();montage.director.close();}if(smartShorts!=null)smartShorts.close();if(mediaLibrary!=null)mediaLibrary.close();if(master!=null){master.cancelDiagnosis(false);master.closeQc();}activePanel="";syncPanelBack();if(montage!=null)montage.releasePreview();if(resultPlayer!=null)resultPlayer.releaseMedia(false);if(latestCancel!=null)latestCancel.cancel();monitor.removeCallbacks(checkPower);film.stop();super.onDestroy();}
 }

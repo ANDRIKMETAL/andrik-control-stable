@@ -31,8 +31,7 @@ public class HomeLandscape151Test {
    String capture=System.getenv("ANDRIK_HOME_LANDSCAPE_SCREENSHOT");if(capture!=null&&!capture.isBlank()){
     Bitmap bm=Bitmap.createBitmap(1700,786,Bitmap.Config.ARGB_8888);h.getWindow().getDecorView().draw(new Canvas(bm));try(OutputStream out=new FileOutputStream(capture)){assertTrue(bm.compress(Bitmap.CompressFormat.PNG,100,out));}bm.recycle();
    }
-   h.showPanel("assistant");h.command.setText("Сохрани этот текст");var edit=h.command;orient(h,false);
-   assertSame(edit,h.command);assertEquals("Сохрани этот текст",h.command.getText().toString());assertEquals("assistant",h.activePanel);
+   h.showPanel("exports");orient(h,false);assertEquals("exports",h.activePanel);
    assertEquals(gen,h.generation);assertSame(movie,h.montage);assertSame(master,h.master);
    h.showPanel("sound");Button first=find(h.panels.get("sound"),"ANDRIK Mastering Studio"),second=find(h.panels.get("sound"),"Выровнять папку · LUFS");
    orient(h,true);assertSame(first,find(h.panels.get("sound"),"ANDRIK Mastering Studio"));assertSame(first.getParent(),second.getParent());

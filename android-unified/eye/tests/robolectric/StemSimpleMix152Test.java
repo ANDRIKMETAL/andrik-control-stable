@@ -44,7 +44,7 @@ public final class StemSimpleMix152Test {
    hit(r,"Соло: Ударные").performClick();assertTrue(hit(r,"Соло: Ударные").isSelected());hit(r,"Соло: Ударные").performClick();shot(r);
    hit(r,"Заглушить: Бас").performClick();assertTrue(s.load()[3].mute());hit(r,"Открыть монтажный стол").performClick();hit(r,"Волна и перемотка: Вокал");assertTrue(hit(r,"Заглушить: Бас").isSelected());
    hit(r,"Открыть простой микшер").performClick();assertEquals(241,((SeekBar)hit(r,"Громкость: Вокал")).getProgress());
-   hit(r,"Сохранить WAV: Фортепиано").performClick();ShadowAlertDialog.getLatestAlertDialog().getButton(-1).performClick();idleUntil(()->find(r,"Партия сохранена: Music/ANDRIK/MASTERING/STEMS")!=null);assertTrue(media.published);
+   hit(r,"Сохранить WAV: Фортепиано").performClick();ShadowAlertDialog.getLatestAlertDialog().getButton(-1).performClick();idleUntil(()->find(r,"Партия сохранена: Music/ANDRIK Studio/MASTERING/STEMS")!=null);assertTrue(media.published);
    try(InputStream in=new FileInputStream(media.saved)){var info=MasterWav.read(in,(rate,ch,l,rr)->{},()->false);assertEquals(44100,info.frames());assertEquals(32,info.bits());}
    StemLandscape150Test.orient(a,true);hit(r,"Сбросить уровни микшера").performClick();ShadowAlertDialog.getLatestAlertDialog().getButton(-1).performClick();org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();assertEquals(0,s.load()[0].db(),.001);assertFalse(s.load()[3].mute());assertNotNull(hit(r,"Перемотка песни"));
   }

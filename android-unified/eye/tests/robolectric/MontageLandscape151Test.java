@@ -59,7 +59,7 @@ public final class MontageLandscape151Test {
  private static Bundle fixture(Home home,Bitmap card)throws Exception{
   var dir=StudioPhotoProvider.importRoot(home);assertTrue(dir.isDirectory()||dir.mkdirs());
   var f=new File(dir,"29567890123456789012345678901234.mp4");
-  Files.write(f.toPath(),Base64.getMimeDecoder().decode(Files.readAllBytes(java.nio.file.Path.of("sample.b64"))));
+  Files.write(f.toPath(),Base64.getMimeDecoder().decode(Files.readAllBytes(java.nio.file.Path.of("tests/fixtures/navy-silent-1s.b64"))));
   Uri uri=StudioPhotoProvider.importUri(home,f.getName());
   DataSource ds=DataSource.toDataSource(home,uri);ShadowMediaMetadataRetriever.addScaledFrame(ds,0,160,90,card);
   var draft=new Bundle();draft.putInt("count",2);draft.putInt("selected",1);

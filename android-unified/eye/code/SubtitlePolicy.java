@@ -34,7 +34,7 @@ final class SubtitlePolicy {
   }
  }
  static List<TitleTrackPolicy.Cue> replace(List<TitleTrackPolicy.Cue> existing,List<TitleTrackPolicy.Cue> fresh,long start,long end){
-  List<TitleTrackPolicy.Cue> out=existing.stream().filter(c->c.to()<=start||c.from()>=end).toList();
+  List<TitleTrackPolicy.Cue> out=existing.stream().filter(c->c.to()<=start||c.from()>=end).collect(java.util.stream.Collectors.toUnmodifiableList());
   for(var c:fresh)out=TitleTrackPolicy.edit(out,null,c);
   return out;
  }

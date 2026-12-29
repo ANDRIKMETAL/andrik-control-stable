@@ -64,7 +64,7 @@ public class StemMixer147Test {
    f.onKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT,new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_RIGHT));
    assertTrue(new StemSession(app()).load()[1].db()>0);
    find(root,"Экспорт микса · WAV").performClick();ShadowAlertDialog.getLatestAlertDialog().getButton(-1).performClick();
-   idleUntil(()->find(root,"WAV сохранён: Music/ANDRIK/MASTERING")!=null);assertTrue(media.published);
+   idleUntil(()->find(root,"WAV сохранён: Music/ANDRIK Studio/MASTERING")!=null);assertTrue(media.published);
    try(FileInputStream in=new FileInputStream(media.saved)){var info=MasterWav.read(in,(rate,channels,left,right)->{},()->false);
     assertEquals(44100,info.rate());assertEquals(44100,info.frames());assertEquals(2,info.channels());assertEquals(24,info.bits());}
    assertArrayEquals(before,java.nio.file.Files.readAllBytes(original.toPath()));

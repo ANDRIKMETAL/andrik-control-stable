@@ -19,7 +19,7 @@ public final class StemMixerActivity extends Activity {
  static final int PAPER=0xff0a1219,CARD=0xff141e27,EDGE=0xff2a3844,TEXT=0xffe9f1f3,DIM=0xffa4b5c3,AQUA=0xff68ddd0;
  static final int[] INK={0xff83e7d4,0xfffdac75,0xffffa794,0xff98a8ff,0xffdab0f6,0xffa0cf86};
  static final String[] TAG={"VOX","GTR","DRM","BAS","KEY","AUX"};
- private static final int SPLIT=18,INSERT=24,IMPORT=30;
+ private static final int SPLIT=18,INSERT=24,IMPORT=30,IMPORT_SCNET=51,IMPORT_SPLEETER=52;
  private final Handler h=new Handler(Looper.getMainLooper());
  private final ExecutorService work=Executors.newSingleThreadExecutor();
  private StemSession session; private StemSession.Lane[] lanes;
@@ -35,12 +35,12 @@ public final class StemMixerActivity extends Activity {
   am=getSystemService(AudioManager.class);focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
     .setAudioAttributes(transport.attrs).setOnAudioFocusChangeListener(change->{if(change<0)pause();},h).build();
   var ui=getSharedPreferences("stemMixerView152",0);simple=ui.contains("simple")?ui.getBoolean("simple",true):!StemSession.has(session.load());if(!ui.contains("simple"))setSimple(simple);
-  if(b!=null){simple=b.getBoolean("simple",simple);pendingSplitMode=b.getInt("pendingSplitMode",4);pendingDownloadAllowed=b.getBoolean("pendingDownloadAllowed",false);manualLanes=b.getBoolean("manualLanes");cursor=b.getLong("frame");solo=b.getInt("solo",-1);active=b.getInt("active",0);markA=b.getLong("a",-1);markB=b.getLong("b",-1);span=b.getLong("span",Long.MAX_VALUE);origin=b.getLong("origin",0);insertLane=b.getInt("insertLane",-1);insertAt=b.getLong("insertAt",0);}
+  if(b!=null){simple=b.getBoolean("simple",simple);pendingSplitMode=b.getInt("pendingSplitMode",4);manualLanes=b.getBoolean("manualLanes");cursor=b.getLong("frame");solo=b.getInt("solo",-1);active=b.getInt("active",0);markA=b.getLong("a",-1);markB=b.getLong("b",-1);span=b.getLong("span",Long.MAX_VALUE);origin=b.getLong("origin",0);insertLane=b.getInt("insertLane",-1);insertAt=b.getLong("insertAt",0);}
   stack=col();stack.setBackgroundColor(PAPER);setContentView(stack);
   stack.setOnApplyWindowInsetsListener((v,in)->{Insets s=in.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(s.left,s.top,s.right,s.bottom);return in;});
   stack.requestApplyInsets();refresh();h.post(tick);
  }
- @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("simple",simple);b.putInt("pendingSplitMode",pendingSplitMode);b.putBoolean("pendingDownloadAllowed",pendingDownloadAllowed);b.putBoolean("manualLanes",manualLanes);b.putLong("frame",cursor);b.putInt("solo",solo);b.putInt("active",active);b.putLong("a",markA);b.putLong("b",markB);b.putLong("span",span);b.putLong("origin",origin);b.putInt("insertLane",insertLane);b.putLong("insertAt",insertAt);}
+ @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("simple",simple);b.putInt("pendingSplitMode",pendingSplitMode);b.putBoolean("manualLanes",manualLanes);b.putLong("frame",cursor);b.putInt("solo",solo);b.putInt("active",active);b.putLong("a",markA);b.putLong("b",markB);b.putLong("span",span);b.putLong("origin",origin);b.putInt("insertLane",insertLane);b.putLong("insertAt",insertAt);}
  @Override public void onConfigurationChanged(android.content.res.Configuration config){super.onConfigurationChanged(config);
   boolean next=config.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE;if(next==wide||stack==null||lanes==null)return;
   String status=msg==null?"":msg.getText().toString();boolean ind=jobProgress==null||jobProgress.isIndeterminate();int n=jobProgress==null?0:jobProgress.getProgress();
@@ -357,29 +357,56 @@ public final class StemMixerActivity extends Activity {
     .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(q,v)->run("Удаляю запись…",c->{StemMix.check(c::get);session.deleteSaved(e.key());return "Запись удалена. Исходник сохранён.";},false)).show();
   }).setNegativeButton("Отмена",null).show();
  }
- private int pendingSplitMode=4,currentSplitMode=4;private boolean pendingDownloadAllowed;
+ private int pendingSplitMode=4,currentSplitMode=4;
  private String laneName(int i){if(currentSplitMode==2&&i==5)return "Инструментал";if(currentSplitMode==5&&i==4)return "Фортепиано";return StemMix.NAMES[i];}
  private boolean baseLane(int i){return currentSplitMode==2?i==0||i==5:currentSplitMode==5?i!=1:i!=1&&i!=4;}
  private String sessionMode(){return sixLanes()?"СТУДИЯ · 6":currentSplitMode==2?"ВОКАЛ + ИНСТРУМЕНТАЛ":currentSplitMode==5?"БЫСТРЫЙ · 5":"ТОЧНЫЙ · 4";}
  private void split(){if(job!=null)return;pause();int last=getSharedPreferences("stemMixerView152",0).getInt("lastEngine",currentSplitMode);
-  if(last!=2&&last!=5)last=4;pendingDownloadAllowed=false;final int[] choice={last};final boolean[] shownDownload={false};final AlertDialog[] display={null};LinearLayout box=col();pad(box,12,5);RadioGroup modes=new RadioGroup(this);
+  if(last!=2&&last!=5)last=4;final int[] choice={last};LinearLayout box=col();pad(box,12,5);RadioGroup modes=new RadioGroup(this);
   int[] counts={5,4,2};String[] captions={"Быстрый · 5 партий   /   Spleeter","Точный · 4 партии   /   SCNet","Вокал + инструментал · 2   /   Spleeter"};
   for(int j=0;j<counts.length;j++){RadioButton opt=new RadioButton(this);opt.setId(View.generateViewId());opt.setTag(counts[j]);opt.setText(captions[j]);opt.setTextSize(15);modes.addView(opt,new RadioGroup.LayoutParams(-1,dp(43)));if(counts[j]==last)modes.check(opt.getId());}
   w(box,modes,-1,-2);TextView detail=label("",13,TEXT,false);w(box,detail,-1,-2);Runnable update=()->{int n=choice[0];boolean installed=n==4?ScnetModelStore.path(getFilesDir()).isFile():SpleeterStore.installed(getFilesDir());
    String tracks=n==5?"Вокал, ударные, бас, фортепиано и остальные инструменты. Гитара входит в «Остальное».":n==2?"Вокал и аккомпанемент. Spleeter анализирует пять партий и объединяет инструменты; этот выбор не ускоряет анализ.":"Вокал, ударные, бас и остальные инструменты. Без отдельной гитары и клавиш.";
-   shownDownload[0]=!installed;if(display[0]!=null)display[0].getButton(-1).setText(installed?"Выбрать песню":"Выбрать и скачать");
-   String download=installed?"Файлы модели уже на телефоне.":n==4?"При выборе новой песни скачается модель SCNet (~13 МБ).":"При выборе новой песни скачается набор Spleeter (~98 МБ). Для режимов 2 и 5 набор общий.";
+   String download=installed?"Файлы модели уже на телефоне.":n==4?"Для нового разделения нужен проверенный файл SCNet (~13 МБ). Импортируй его через меню «Модели разделения».":"Для нового разделения нужен проверенный набор Spleeter (~98 МБ). Импортируй пять файлов через меню «Модели разделения».";
    detail.setText(tracks+"\n\n"+download+" Песня обрабатывается на телефоне, без отправки аудио. До 15 минут.\n\nГотовый результат для этой песни и режима откроется без повторного разделения.");};
   modes.setOnCheckedChangeListener((g,id)->{View v=g.findViewById(id);if(v!=null){choice[0]=(int)v.getTag();update.run();}});update.run();
   ScrollView wrapper=new ScrollView(this);wrapper.addView(box);AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("Как разделить песню?").setView(wrapper).setNegativeButton("Отмена",null)
-   .setPositiveButton("Выбрать песню",(q,v)->{pendingSplitMode=choice[0];pendingDownloadAllowed=shownDownload[0];picker(SPLIT);});
-  if(suggested!=null&&"content".equals(suggested.getScheme()))d.setNeutralButton("Текущий трек",(q,v)->{pendingSplitMode=choice[0];pendingDownloadAllowed=shownDownload[0];beginSplit(suggested);});display[0]=d.show();update.run();
+   .setPositiveButton("Выбрать песню",(q,v)->{pendingSplitMode=choice[0];picker(SPLIT);});
+  if(suggested!=null&&"content".equals(suggested.getScheme()))d.setNeutralButton("Текущий трек",(q,v)->{pendingSplitMode=choice[0];beginSplit(suggested);});d.show();update.run();
  }
- private void beginSplit(Uri u){final int mode=pendingSplitMode;final boolean allow=pendingDownloadAllowed;pendingDownloadAllowed=false;run("Ищу готовые партии…",c->{boolean reused=mode==4?session.split(u,c::get,this::report):session.splitSpleeter(u,mode,c::get,this::report,allow);
+ private void beginSplit(Uri u){final int mode=pendingSplitMode;run("Ищу готовые партии…",c->{boolean reused=mode==4?session.split(u,c::get,this::report):session.splitSpleeter(u,mode,c::get,this::report);
   getSharedPreferences("stemMixerView152",0).edit().putInt("lastEngine",mode).apply();return reused?"Открыто из памяти телефона · без ИИ.":"Готово. Дорожек: "+mode+". Сохранено на телефоне.";},true);}
- protected void onActivityResult(int r,int result,Intent data){super.onActivityResult(r,result,data);if(result!=RESULT_OK||data==null||data.getData()==null||job!=null){if(r==SPLIT)pendingDownloadAllowed=false;return;}
-  Uri u=data.getData();if(!"content".equals(u.getScheme())){if(r==SPLIT)pendingDownloadAllowed=false;msg.setText("Выбери файл через «Файлы».");return;}
-  if(r==SPLIT)beginSplit(u);else if(r==INSERT&&insertLane>=0&&insertLane<6){int lane=insertLane;long at=insertAt;insertLane=-1;run("Добавляю фрагмент…",c->{session.importAt(lane,at,u,c::get,this::report);return "Файл наложен у "+precise(at)+": "+laneName(lane);},false);}else if(r>=IMPORT&&r<IMPORT+6)run("Читаю партию…",c->{session.loadLane(r-IMPORT,u,c::get,this::report);return "Добавлено: "+laneName(r-IMPORT);},false);}
+ private void chooseModelFile(boolean spleeter){
+  if(job!=null)return;pause();
+  Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+    .putExtra(Intent.EXTRA_LOCAL_ONLY,true).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,spleeter);
+  try{startActivityForResult(pick,spleeter?IMPORT_SPLEETER:IMPORT_SCNET);}
+  catch(ActivityNotFoundException e){hint("Приложение «Файлы» не найдено.");}
+ }
+ private void importedModel(boolean spleeter,Intent data){
+  List<Uri> uris=new ArrayList<>();ClipData clip=data.getClipData();
+  if(clip!=null)for(int i=0;i<clip.getItemCount();i++){Uri u=clip.getItemAt(i).getUri();if(u!=null)uris.add(u);}
+  else if(data.getData()!=null)uris.add(data.getData());
+  if(uris.isEmpty()||uris.size()>(spleeter?5:1)||uris.stream().anyMatch(u->!"content".equals(u.getScheme()))){hint("Выбери ONNX-файлы через «Файлы».");return;}
+  run("Проверяю локальную модель…",c->{
+   for(Uri u:uris){
+    try(InputStream input=getContentResolver().openInputStream(u)){
+     if(input==null)throw new IOException("Файл не прочитан.");
+     if(spleeter)SpleeterStore.importModel(getFilesDir(),input,c::get,n->report("Импортирую ONNX · "+(n/1_000_000)+" МБ"));
+     else ScnetModelStore.importModel(ScnetModelStore.path(getFilesDir()),input,c::get,n->report("Импортирую SCNet · "+(n/1_000_000)+" МБ"));
+    }
+   }
+   if(spleeter&&!SpleeterStore.installed(getFilesDir()))return "Файлы проверены. Импортируй остальные ONNX-файлы набора Spleeter.";
+   return "Модель проверена и установлена. Можно разделить песню.";
+  },false);
+ }
+ protected void onActivityResult(int r,int result,Intent data){
+  super.onActivityResult(r,result,data);
+  if(result!=RESULT_OK||data==null||job!=null)return;
+  if(r==IMPORT_SCNET||r==IMPORT_SPLEETER){importedModel(r==IMPORT_SPLEETER,data);return;}
+  Uri u=data.getData();if(u==null||!"content".equals(u.getScheme())){hint("Выбери файл через «Файлы».");return;}
+  if(r==SPLIT)beginSplit(u);else if(r==INSERT&&insertLane>=0&&insertLane<6){int lane=insertLane;long at=insertAt;insertLane=-1;run("Добавляю фрагмент…",c->{session.importAt(lane,at,u,c::get,this::report);return "Файл наложен у "+precise(at)+": "+laneName(lane);},false);}else if(r>=IMPORT&&r<IMPORT+6)run("Читаю партию…",c->{session.loadLane(r-IMPORT,u,c::get,this::report);return "Добавлено: "+laneName(r-IMPORT);},false);
+ }
  private void laneMenu(int i){if(job!=null)return;new AlertDialog.Builder(this).setTitle(laneName(i)+" · "+lanes[i].name())
   .setItems(new String[]{"Заменить файл","Экспорт партии · WAV Float","Сбросить громкость","Убрать из микшера"},(d,v)->{
    if(v==0)picker(IMPORT+i);if(v==1)export(i);if(v==2){pause();session.setGain(i,0);refresh();}
@@ -389,9 +416,9 @@ public final class StemMixerActivity extends Activity {
  private void export(int which){if(job!=null||end==0)return;
   if(which<0){boolean any=false;for(int i=0;i<6;i++)any|=hasLane(i)&&!muted[i];if(!any){msg.setText("Все партии заглушены. Отключи Mute хотя бы у одной.");return;}}
   new AlertDialog.Builder(this).setTitle(which<0?"Экспорт микса":"Экспорт партии")
-   .setMessage(which<0?"WAV 24 бит в Music/ANDRIK/MASTERING. Диапазоны, вставки, нарастания, затухания, громкость и Mute применятся. Solo используется только для прослушивания.":"Партия с правками таймлайна, до регулятора громкости, WAV Float32 в Music/ANDRIK/MASTERING/STEMS.")
+   .setMessage(which<0?"WAV 24 бит в Music/ANDRIK Studio/MASTERING. Диапазоны, вставки, нарастания, затухания, громкость и Mute применятся. Solo используется только для прослушивания.":"Партия с правками таймлайна, до регулятора громкости, WAV Float32 в Music/ANDRIK Studio/MASTERING/STEMS.")
    .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(d,v)->{StemMix.Levels l=levels;StemSession.Lane[] s=lanes;
-    run("Готовлю WAV…",c->{session.export(s,l,which,c::get,this::report);return which<0?"WAV сохранён: Music/ANDRIK/MASTERING":"Партия сохранена: Music/ANDRIK/MASTERING/STEMS";},false);}).show();}
+    run("Готовлю WAV…",c->{session.export(s,l,which,c::get,this::report);return which<0?"WAV сохранён: Music/ANDRIK Studio/MASTERING":"Партия сохранена: Music/ANDRIK Studio/MASTERING/STEMS";},false);}).show();}
  private void notice(boolean spleeter){int raw=spleeter?R.raw.spleeter_notice:R.raw.scnet_notice;String text;
   try(InputStream in=getResources().openRawResource(raw);BufferedReader r=new BufferedReader(new InputStreamReader(in,java.nio.charset.StandardCharsets.UTF_8))){
    StringBuilder buf=new StringBuilder();String line;while((line=r.readLine())!=null)buf.append(line).append('\n');text=buf.toString();
@@ -401,17 +428,20 @@ public final class StemMixerActivity extends Activity {
  }
  private void modelInfo(){if(job!=null)return;File file=ScnetModelStore.path(getFilesDir());LinearLayout details=col();pad(details,14,5);
   String text="SCNet извлекает четыре партии. Spleeter извлекает пять или объединяет инструменты в сопровождение. Гитара отдельно не извлекается. В плотном миксе инструменты могут просачиваться друг в друга.\n\n"
-   +(file.isFile()?"SCNet (~13 МБ): на телефоне.":"SCNet (~13 МБ): не загружена.")+"\n"+(SpleeterStore.installed(getFilesDir())?"Spleeter (~98 МБ): на телефоне.":"Spleeter (~98 МБ): не загружена.")+
-   "\n\nSpleeter: веса Deezer (MIT), инструменты конвертации ONNX (Apache-2.0). Подробности и публикация доступны ниже.";
+   +(file.isFile()?"SCNet (~13 МБ): на телефоне.":"SCNet (~13 МБ): не установлена.")+"\n"+(SpleeterStore.installed(getFilesDir())?"Spleeter (~98 МБ): на телефоне.":"Spleeter (~98 МБ): не установлена.")+
+   "\n\nSpleeter: веса Deezer (MIT), инструменты конвертации ONNX (Apache-2.0). Подробности доступны ниже. Для работы без интернета импортируй точные файлы указанных версий; проверка SHA-256 обязательна.";
   w(details,label(text,13,TEXT,false),-1,-2);vgap(details,4);LinearLayout licenses=row();w(details,licenses,-1,38);
   fill(licenses,btn("Лицензия SCNet",DIM,()->notice(false)),36);gap(licenses,4);fill(licenses,btn("Лицензия Spleeter",AQUA,()->notice(true)),36);
+  final AlertDialog[] opened={null};
+  w(details,btn("Импорт SCNet (.onnx)",AQUA,()->{if(opened[0]!=null)opened[0].dismiss();chooseModelFile(false);}),-1,45);
+  w(details,btn("Импорт Spleeter (5 файлов .onnx)",AQUA,()->{if(opened[0]!=null)opened[0].dismiss();chooseModelFile(true);}),-1,45);
   ScrollView scroller=new ScrollView(this);scroller.addView(details);
   AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("Модели разделения").setView(scroller).setPositiveButton("Закрыть",null);
   if(!sixLanes())d.setNegativeButton("Ручные дорожки +",(q,v)->{manualLanes=true;showSix=true;buildConsole(0);hint("Можно добавить гитару и клавиши отдельными аудиофайлами.");});
   else if(manualLanes&&(currentSplitMode!=4||!hasLane(1)&&!hasLane(4))&&session.hasAutomaticMix())d.setNegativeButton("По режиму · "+currentSplitMode,(q,v)->{manualLanes=false;showSix=false;active=0;buildConsole(0);});
   boolean sc=file.isFile(),sp=SpleeterStore.installed(getFilesDir());if(sc||sp)d.setNeutralButton("Удалить модель…",(q,v)->{
    if(sc&&sp)new AlertDialog.Builder(this).setTitle("Какую модель удалить?").setItems(new String[]{"SCNet · 13 МБ","Spleeter · 98 МБ"},(qq,idx)->removeModel(idx==1)).setNegativeButton("Отмена",null).show();
-   else removeModel(sp);});d.show();}
+   else removeModel(sp);});opened[0]=d.show();}
  private void removeModel(boolean spleeter){if(job!=null)return;String model=spleeter?"Spleeter":"SCNet";
   new AlertDialog.Builder(this).setTitle("Удалить "+model+"?").setMessage("Сотрутся только файлы модели. Песни и готовые дорожки останутся.")
    .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(q,w)->run("Удаляю "+model+"…",c->{StemMix.check(c::get);File sc=ScnetModelStore.path(getFilesDir());

@@ -49,7 +49,7 @@ final class MasterBackend {
  record Auto(int intensity,MasterAnalysis.Result reference,Detector detector){}
  @FunctionalInterface interface Progress {void at(String stage,double fraction);}
  private record Meta(String title,String artist,String album,String depth,String bitrate,long millis,MasterFormats.Tags tags){}
- private static final String DEST=Environment.DIRECTORY_MUSIC+"/ANDRIK/MASTERING/";
+ private static final String DEST=Environment.DIRECTORY_MUSIC+"/ANDRIK Studio/MASTERING/";
  private static final String TEMP_FAMILY="m-";
  private static final String TEMP_PREFIX=TEMP_FAMILY+"work-";
  private static final Semaphore JOBS=new Semaphore(1,true);
@@ -307,7 +307,7 @@ final class MasterBackend {
   v.put(MediaStore.Audio.Media.MIME_TYPE,f.mime);v.put(MediaStore.Audio.Media.RELATIVE_PATH,destination);
   v.put(MediaStore.Audio.Media.IS_PENDING,1);
   Uri u=cr.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),v);
-  if(u==null)throw new IOException("Не удалось создать файл в Music/ANDRIK/MASTERING.");
+  if(u==null)throw new IOException("Не удалось создать файл в Music/ANDRIK Studio/MASTERING.");
   boolean ok=false;
   try{
    try(InputStream in=new FileInputStream(file);OutputStream out=cr.openOutputStream(u,"w")){

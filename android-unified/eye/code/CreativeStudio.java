@@ -16,7 +16,6 @@ final class CreativeStudio {
  private final Home home;
  private final MontageProject project;
  private AlertDialog working;
- private boolean generating;
  CreativeStudio(Home home,MontageProject project){this.home=home;this.project=project;}
  void cancel(){if(working!=null){var d=working;working=null;d.dismiss();}}
  void choose(){
@@ -54,32 +53,8 @@ final class CreativeStudio {
   AlertDialog d=new AlertDialog.Builder(home).setTitle("Creative Studio").setView(scroll).setNegativeButton("Закрыть",null)
    .setPositiveButton("Просмотреть план",null).show();
   working=d;
-  d.setOnDismissListener(dialog->{if(working==d)working=null;if(generating&&home.localModel!=null)home.localModel.cancel();generating=false;});
+  d.setOnDismissListener(dialog->{if(working==d)working=null;});
   Button proceed=d.getButton(AlertDialog.BUTTON_POSITIVE);
-  if(home.studioModel()!=null&&home.studioModel().isReady()){
-   Button ai=MontageUi.button(home,"Создать план с ИИ",true,()->{});
-   box.addView(ai,box.indexOfChild(info));
-   ai.setOnClickListener(v->{
-    if(generating){home.localModel.cancel();return;}
-    if(!available()||!home.powerReady())return;
-    String brief=words.getText().toString().strip();
-    if(brief.isEmpty()){info.setText("Введи тему или вставь текст.");return;}
-    if(brief.length()>390)brief=CreativeStoryboard.shorten(brief,390);
-    generating=true;proceed.setEnabled(false);words.setEnabled(false);ai.setText("Остановить генерацию");
-    info.setText("Локальная модель подбирает сцены…");
-    home.localModel.ask("Придумай четыре кратких визуальных сцены для "+modes[mode.getSelectedItemPosition()].label+
-     ". Формат: четыре строки без списков и пояснений, до 45 символов на строку. Идея: "+brief,
-     (ok,answer)->{
-      generating=false;if(!d.isShowing()||!visible())return;
-      proceed.setEnabled(true);words.setEnabled(true);ai.setText("Создать план с ИИ");
-      if(!ok){info.setText(answer);return;}
-      try{words.setText(SceneDraftPolicy.modelLines(answer));info.setText("Проверь или перепиши план перед сохранением.");}
-      catch(IllegalArgumentException ex){info.setText(ex.getMessage());}
-     });
-   });
-  }else if(LocalInference.INCLUDED){
-   MontageUi.label(box,"Без модели доступен ручной сценарий и шаблоны. Локальная модель настраивается в «ИИ-помощнике».",14,MontageUi.SUB);
-  }
   proceed.setOnClickListener(v->{
    if(!available())return;
    try{

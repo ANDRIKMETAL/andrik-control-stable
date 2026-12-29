@@ -15,15 +15,15 @@ final class SceneDraftPolicy {
   return value;
  }
  static String modelLines(String raw){
-  List<String> lines=(raw==null?"":raw).lines().map(String::strip).filter(s->!s.isEmpty()).toList();
+  List<String> lines=(raw==null?"":raw).lines().map(String::strip).filter(s->!s.isEmpty()).collect(java.util.stream.Collectors.toUnmodifiableList());
   if(lines.size()!=4||lines.stream().anyMatch(s->s.length()>60||s.startsWith("```")||s.startsWith("#")
       ||s.startsWith("- ")||s.matches("^[0-9]{1,2}[.):].*")))
-   throw new IllegalArgumentException("Qwen не вернула четыре короткие строки. Попробуй другое описание или введи текст вручную.");
+   throw new IllegalArgumentException("Не получены четыре короткие строки. Попробуй другое описание или введи текст вручную.");
   return String.join("\n",lines);
  }
  static List<TitleTrackPolicy.Cue> distribute(String raw,long total,int motion){
   if(raw==null||raw.length()>2048)throw new IllegalArgumentException("Вставь до 8 строк титров.");
-  List<String> lines=raw.lines().map(String::strip).filter(s->!s.isEmpty()).toList();
+  List<String> lines=raw.lines().map(String::strip).filter(s->!s.isEmpty()).collect(java.util.stream.Collectors.toUnmodifiableList());
   if(lines.isEmpty()||lines.size()>TitleTrackPolicy.LYRIC_CAP)
    throw new IllegalArgumentException("Нужно от 1 до 8 непустых строк.");
   if(total>MontagePolicy.MAX_MS||total<lines.size()*MontagePolicy.MIN_MS)

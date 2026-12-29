@@ -25,13 +25,6 @@ import java.io.*;
 final class Film {
  final Home ui; Transformer tr; File file; boolean busy,test,ocrOk,audioExport; volatile boolean canceled; final Object publication = new Object(); boolean committed;
  private CrossfadeRender crossfadeRender;
- private String agentOutputName;
- // Only the native agent may reserve its uniquely named output; normal exports are unchanged.
- void renderAgentShort(ShortRecipe recipe,Meta orig,String name,java.util.function.Consumer<Uri> completion){
-  if(busy||agentOutputName!=null||name==null||!name.matches("ANDRIK_AGENT_[a-f0-9]{32}[.]mp4"))throw new IllegalStateException("Invalid agent export");
-  agentOutputName=name;
-  try{renderShort(recipe,orig,completion);}finally{if(!busy)agentOutputName=null;}
- }
  Film(Home u){ui=u;}
  static class Meta{
   int w,h; long ms;boolean audio;String fps; int bitrate;
@@ -227,7 +220,7 @@ final class Film {
   final int requested=ui.generation;
   LinearLayout l=new LinearLayout(ui);l.setOrientation(1);int pad=Home.px(ui,22);l.setPadding(pad,Home.px(ui,6),pad,Home.px(ui,8));
   l.setFocusableInTouchMode(true);
-  String summary=m+"\nИсходник не меняется. Результат сохраню в Movies/ANDRIK.";
+  String summary=m+"\nИсходник не меняется. Результат сохраню в Movies/ANDRIK Studio.";
   CheckBox fit=new CheckBox(ui);fit.setText("Весь кадр с полями");
   if(shorts)formNote(l,summary);
   TextView powerNote=shorts?formNote(l,""):null;
@@ -414,7 +407,7 @@ final class Film {
  void montageOptions(Uri uri,Meta orig,int requested){
   LinearLayout fields=new LinearLayout(ui);fields.setOrientation(LinearLayout.VERTICAL);
   int pad=Home.px(ui,22);fields.setPadding(pad,Home.px(ui,8),pad,Home.px(ui,12));fields.setFocusableInTouchMode(true);
-  TextView info=new TextView(ui);info.setText(orig+"\nИсходник не меняется. Результат появится в Movies/ANDRIK.");fields.addView(info);
+  TextView info=new TextView(ui);info.setText(orig+"\nИсходник не меняется. Результат появится в Movies/ANDRIK Studio.");fields.addView(info);
   EditText start=num(fields,"Начало, с","0");
   EditText end=num(fields,"Конец, с",MontagePolicy.seconds(orig.ms));
   start.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
@@ -528,9 +521,9 @@ final class Film {
    ui.runOnUiThread(()->{
     busy=false;ui.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     if(ui.exportProgress!=null)ui.exportProgress.clear();
-    if(canceled||requested!=ui.generation||!uiAlive()){agentOutputName=null;return;}
-    if(wasStopped||!ui.powerReady()){agentOutputName=null;if(wasStopped)ui.msg("Анализ остановлен. Проверь нагрев телефона.");return;}
-    if(failure!=null){boolean agent=agentOutputName!=null;agentOutputName=null;ui.msg(failure);if(!agent)editOptions(recipe.source(),orig,0,true,recipe);return;}
+    if(canceled||requested!=ui.generation||!uiAlive()){return;}
+    if(wasStopped||!ui.powerReady()){if(wasStopped)ui.msg("Анализ остановлен. Проверь нагрев телефона.");return;}
+    if(failure!=null){ui.msg(failure);editOptions(recipe.source(),orig,0,true,recipe);return;}
     // A masked player can be a strong subject even with zero face detections.
     Effect framing=result==null?null:new ShortsAutoFrame(result);
     java.util.function.Consumer<Uri> notify=out->{
@@ -538,7 +531,6 @@ final class Film {
      if(punch&&impact==null&&uiAlive())Toast.makeText(ui,"Сильных акцентов в этом отрезке не найдено: зум не добавлен.",Toast.LENGTH_LONG).show();
     };
     renderPlannedShort(recipe,orig,framing,impact,notify);
-    if(!busy)agentOutputName=null;
    });
   },"eye-short-analysis").start();
  }
@@ -954,7 +946,7 @@ final class Film {
    progressOnMain("Сохранение звука");
    String name="ANDRIK_AUDIO_"+System.currentTimeMillis()+"_"+UUID.randomUUID().toString().substring(0,8)+".m4a";
    ContentValues v=new ContentValues();
-   v.put(MediaStore.MediaColumns.DISPLAY_NAME,name);v.put(MediaStore.MediaColumns.RELATIVE_PATH,"Music/ANDRIK");
+   v.put(MediaStore.MediaColumns.DISPLAY_NAME,name);v.put(MediaStore.MediaColumns.RELATIVE_PATH,"Music/ANDRIK Studio");
    v.put(MediaStore.MediaColumns.MIME_TYPE,"audio/mp4");v.put(MediaStore.MediaColumns.IS_PENDING,1);
    dst=cr.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),v);if(dst==null)throw new IOException();
    try(InputStream in=new FileInputStream(job);OutputStream copy=cr.openOutputStream(dst)){
@@ -973,7 +965,7 @@ final class Film {
    Uri result=dst;
    ui.runOnUiThread(()->{
     if(uiAlive()){ui.lastAudio=result;ui.recordTask("Звук M4A сохранён");}
-    finish("Звук сохранён ✓ Music/ANDRIK/"+name+"\nAAC · аудио без видео · "+String.format(Locale.ROOT,"%.2f",out.lengthUs()/1_000_000.)+" с.\nИсходник не изменён.");
+    finish("Звук сохранён ✓ Music/ANDRIK Studio/"+name+"\nAAC · аудио без видео · "+String.format(Locale.ROOT,"%.2f",out.lengthUs()/1_000_000.)+" с.\nИсходник не изменён.");
    });
   }catch(Exception e){
    if(dst!=null)try{cr.delete(dst,null,null);}catch(Exception ignored){}
@@ -1018,18 +1010,17 @@ final class Film {
     }
    }
    if(canceled)throw new IOException();
-   final String agentName=agentOutputName;
-   String name=agentName!=null?agentName:(selfTest?"ANDRIK_SELFTEST_":project==null?"ANDRIK_":"ANDRIK_MONTAGE_")+System.currentTimeMillis()+"_"+UUID.randomUUID().toString().substring(0,8)+".mp4";
+   String name=(selfTest?"ANDRIK_SELFTEST_":project==null?"ANDRIK_":"ANDRIK_MONTAGE_")+System.currentTimeMillis()+"_"+UUID.randomUUID().toString().substring(0,8)+".mp4";
    ContentValues v=new ContentValues();
    v.put(MediaStore.MediaColumns.DISPLAY_NAME,name);
-   v.put(MediaStore.MediaColumns.RELATIVE_PATH,"Movies/ANDRIK");
+   v.put(MediaStore.MediaColumns.RELATIVE_PATH,"Movies/ANDRIK Studio");
    v.put(MediaStore.MediaColumns.MIME_TYPE,"video/mp4");
    v.put(MediaStore.MediaColumns.IS_PENDING,1);
-   progressOnMain("Сохранение в Movies/ANDRIK");
-   error="Android не создал файл в Movies/ANDRIK";
+   progressOnMain("Сохранение в Movies/ANDRIK Studio");
+   error="Android не создал файл в Movies/ANDRIK Studio";
    dst=cr.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),v);
    if(dst==null)throw new IOException();
-   error="Не удалось полностью записать MP4 в Movies/ANDRIK";
+   error="Не удалось полностью записать MP4 в Movies/ANDRIK Studio";
    try(InputStream in=new FileInputStream(file);OutputStream out=cr.openOutputStream(dst)){
     if(out==null)throw new IOException();
     byte[] buffer=new byte[128*1024];long copied=0;int n;
@@ -1037,27 +1028,20 @@ final class Film {
     if(copied!=file.length())throw new IOException();
    }
    if(project!=null){
-    error="Не удалось проверить готовую копию в Movies/ANDRIK";
+    error="Не удалось проверить готовую копию в Movies/ANDRIK Studio";
     Meta saved=new Meta(ui,dst);
     if(!FilmChecks.exportMatches(saved.w,saved.h,targetW,targetH,saved.ms,ms,saved.audio,expectAudio))throw new IOException();
     verifyTimelineAudio(dst,project);
     if(project.fastCut()!=null)FastTrim.verify(ui,dst,saved,project.fastCut());
    }
-   if(agentName!=null){
-    error="Копия EYE Agent не прошла проверку перед сохранением";
-    Meta saved=new Meta(ui,dst);
-    if(!FilmChecks.exportMatches(saved.w,saved.h,targetW,targetH,saved.ms,ms,saved.audio,expectAudio))throw new IOException();
-    var audio=AudioMetadata.read(ui,dst);
-    if(audio.audioTracks()!=(expectAudio?1:0)||expectAudio&&!audio.sample())throw new IOException();
-   }
-   error="Android не подтвердил сохранение MP4 в Movies/ANDRIK";
+   error="Android не подтвердил сохранение MP4 в Movies/ANDRIK Studio";
    synchronized(publication){
     if(canceled)throw new IOException();
     v.clear();v.put(MediaStore.MediaColumns.IS_PENDING,0);if(cr.update(dst,v,null,null)!=1)throw new IOException();
     committed=true;
    }
    if(selfTest){
-    error="Тестовый MP4 сохранился, но не открылся из Movies/ANDRIK";
+    error="Тестовый MP4 сохранился, но не открылся из Movies/ANDRIK Studio";
     Meta saved=new Meta(ui,dst);
     if(!FilmChecks.exportMatches(saved.w,saved.h,targetW,targetH,saved.ms,ms,saved.audio,expectAudio))throw new IOException();
     error="Тестовый MP4 проверен, но Android не удалил тестовую копию "+name;
@@ -1080,8 +1064,8 @@ final class Film {
      if(average!=null)measured+=" · ≈ "+average+" в среднем";
      details="\nКлипов: "+project.clipCount()+" · "+m+measured+(project.replacement()?"\nЗвук заменён"+(project.plan().loopMusic()?" · дорожка повторена.":"."):m.audio?"\nЗвук клипов сохранён там, где он включён." :project.studioEffect()?"":"\nБез звука.")+(project.studioEffect()?"\nЗвуковой эффект добавлен.":"")+"\nИсходники не изменены.";
     }
-    finish(agentName==null?"Готово ✓  Movies/ANDRIK/"+name+details:"MP4 сохранён. EYE Agent проверяет результат…");
-    if(uiAlive()){if(agentName==null)ui.showVideoResult(result,m.ms);if(completion!=null)completion.accept(result);}
+    finish("Готово ✓  Movies/ANDRIK Studio/"+name+details);
+    if(uiAlive()){ui.showVideoResult(result,m.ms);if(completion!=null)completion.accept(result);}
    });
   }catch(Exception e){
    if(dst!=null)try{cr.delete(dst,null,null);}catch(Exception ignored){}
@@ -1107,7 +1091,7 @@ final class Film {
   ui.runOnUiThread(()->{if(file==job&&busy&&!canceled)progress(stage);});
  }
  void finish(String s){
-  agentOutputName=null;
+
   if(crossfadeRender!=null){crossfadeRender.close();crossfadeRender=null;}
   if(ui.exportProgress!=null)ui.exportProgress.clear();
   if(test)android.util.Log.i("EyeSelfTest",s);test=false;tr=null;busy=false;audioExport=false;if(file!=null)file.delete();file=null;ui.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);ui.msg(s);

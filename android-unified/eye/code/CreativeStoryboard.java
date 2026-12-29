@@ -97,7 +97,7 @@ final class CreativeStoryboard {
   if(raw==null||raw.isBlank())return List.of();
   if(raw.length()>6000)throw new IllegalArgumentException("Максимум 6000 символов.");
   List<BeatLine> parsed=new ArrayList<>();String section="";
-  for(String rawLine:raw.strip().lines().toList()){
+  for(String rawLine:raw.strip().lines().collect(java.util.stream.Collectors.toUnmodifiableList())){
    String line=rawLine.strip();if(line.isEmpty())continue;
    if(line.startsWith("[")&&line.indexOf(']')>1){
     int close=line.indexOf(']');section=line.substring(1,close).strip();
@@ -119,7 +119,7 @@ final class CreativeStoryboard {
   return index<names.length?names[index]:"Сцена "+(index+1);
  }
  static String note(Mode mode,int index,int variant,String line){
-  String action=mode==Mode.SONG||mode==Mode.LYRICS?new String[]{"Лира","Сюжет","Группа","Сюжет","Лира","Группа"}[index%6]:"Сцена";
+  String action=mode==Mode.SONG||mode==Mode.LYRICS?new String[]{"Исполнитель","Сюжет","Группа","Сюжет","Исполнитель","Группа"}[index%6]:"Сцена";
   return shorten(action+" · "+CAM[(index+variant)%CAM.length]+(line.isBlank()?"":"\n"+line),SceneDraftPolicy.NOTE_LIMIT);
  }
  static String shorten(String text,int max){

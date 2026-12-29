@@ -16,7 +16,6 @@ final class ScnetSeparator {
  static final int SEG=485100,STEP=SEG/2,STEP_FAST=SEG*3/4,PADDED=(T-1)*HOP;
  static final long MODEL_SIZE=12900277;
  static final String MODEL_SHA="98228931494151762a1c4ab1ec7899a894b1f81fd4a509921a9d2f9bacc50845";
- static final String URL="https://huggingface.co/audiojs/scnet/resolve/e71bcdb42bce1d62b7fae25ba90fcbcf90f73f46/scnet.int8.onnx";
  static final String[] SOURCES={"drums","bass","other","vocals"};
  @FunctionalInterface interface Progress {void report(int done,int total)throws IOException;}
  @FunctionalInterface interface Guard {void check()throws IOException;}

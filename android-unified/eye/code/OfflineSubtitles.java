@@ -3,8 +3,6 @@ package com.andrikmetal.eyelocal;
 import android.content.Context;
 import android.net.Uri;
 import java.io.*;
-import java.net.URI;
-import javax.net.ssl.HttpsURLConnection;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,31 +31,26 @@ final class OfflineSubtitles {
  static void release(){BUSY.set(false);}
  private static File model(Context c,Language l){return new File(new File(c.getFilesDir(),"speech-models"),l.name);}
  static boolean ready(Context c,Language l){return new File(model(c,l),".verified").isFile();}
- static void setup(Context c,Language l,BooleanSupplier stop,Consumer<String> status)throws Exception{
+ static synchronized void importModel(Context c,Language l,Uri uri,BooleanSupplier stop,Consumer<String> status)throws Exception{
   if(ready(c,l))return;
   File target=model(c,l),root=target.getParentFile();
   if(!root.isDirectory()&&!root.mkdirs())throw new IOException("Не удалось открыть хранилище моделей.");
-  if(root.getUsableSpace()<l.download+l.expanded+20_000_000L)throw new IOException("Для загрузки и распаковки модели нужно до 160 МБ свободного места.");
+  if(root.getUsableSpace()<l.download+l.expanded+20_000_000L)throw new IOException("Для импорта и распаковки модели нужно до 160 МБ свободного места.");
   File work=java.nio.file.Files.createTempDirectory(root.toPath(),"incoming-").toFile();
   try{
-   var url=URI.create("https://alphacephei.com/vosk/models/"+l.name+".zip").toURL();
-   HttpsURLConnection conn=(HttpsURLConnection)url.openConnection();
-   conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(12_000);conn.setReadTimeout(12_000);
    MessageDigest sha=MessageDigest.getInstance("SHA-256");
    File zip=new File(work,"model.zip");
    byte[] buffer=new byte[32768];int length=0,next=0;
-   try{
-    if(conn.getResponseCode()!=200)throw new IOException("Сервер модели не ответил. Попробуй позже.");
-    try(var input=conn.getInputStream();var out=new FileOutputStream(zip)){
-     for(int n;(n=input.read(buffer))!=-1;){
-      check(stop);
-      length+=n;
-      if(length>l.download)throw new IOException("Размер модели отличается от ожидаемого.");
-      sha.update(buffer,0,n);out.write(buffer,0,n);
-      if(length>=next){status.accept("Загрузка модели: "+(100L*length/l.download)+"%");next=length+250_000;}
-     }
+   try(var input=c.getContentResolver().openInputStream(uri);var out=new FileOutputStream(zip)){
+    if(input==null)throw new IOException("Архив не прочитан.");
+    for(int n;(n=input.read(buffer))!=-1;){
+     check(stop);
+     length+=n;
+     if(length>l.download)throw new IOException("Размер модели отличается от ожидаемого.");
+     sha.update(buffer,0,n);out.write(buffer,0,n);
+     if(length>=next){status.accept("Импорт модели: "+(100L*length/l.download)+"%");next=length+250_000;}
     }
-   }finally{conn.disconnect();}
+   }
    if(length!=l.download||!hex(sha.digest()).equals(l.sha))
     throw new IOException("Контрольная сумма модели не совпала. Ничего не установлено.");
    status.accept("Проверяю и распаковываю модель…");
@@ -92,7 +85,7 @@ final class OfflineSubtitles {
  }
  static List<TitleTrackPolicy.Cue> run(Context c,Language l,List<Part> parts,long total,BooleanSupplier stop,Consumer<String> status)throws Exception{
   File current=null;Uri fileUri=null;long decodeTo=0;ArrayList<TitleTrackPolicy.Cue> out=new ArrayList<>();
-  if(!ready(c,l))throw new IOException("Сначала загрузи модель языка.");
+  if(!ready(c,l))throw new IOException("Сначала импортируй проверенную модель языка.");
   try(Model model=new Model(model(c,l).getAbsolutePath())){
    for(int index=0;index<parts.size();index++){
     Part piece=parts.get(index);

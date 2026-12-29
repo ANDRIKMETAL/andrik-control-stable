@@ -19,8 +19,8 @@ public final class AppNavigationRegression144Test {
   try(var controller=Robolectric.buildActivity(Home.class).setup()){
    Home home=controller.get();
    String[][] routes={
-    {"Монтажный стол","montage"},{"Video Master","video-master"},{"ИИ-помощник","assistant"},
-    {"Управление экраном","screen"},{"Медиатека","media-library"},{"Файлы","files"},
+    {"Монтажный стол","montage"},{"Video Master","video-master"},
+    {"Медиатека","media-library"},{"Файлы","files"},
     {"История заданий","history"},{"Состояние телефона","phone"},{"Настройки","settings"}
    };
    for(String[] route:routes){

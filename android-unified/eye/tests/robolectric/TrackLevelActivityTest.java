@@ -38,11 +38,11 @@ public final class TrackLevelActivityTest {
     fifteen.performClick();
     assertTrue(fifteen.isChecked());
     assertFalse(fourteen.isChecked());
-    assertNotNull(find(root,TextView.class,"Результат: Music/ANDRIK/-15 LUFS/"));
+    assertNotNull(find(root,TextView.class,"Результат: Music/ANDRIK Studio/-15 LUFS/"));
     sixteen.performClick();
     assertTrue(sixteen.isChecked());
     assertFalse(fifteen.isChecked());
-    assertNotNull(find(root,TextView.class,"Результат: Music/ANDRIK/-16 LUFS/"));
+    assertNotNull(find(root,TextView.class,"Результат: Music/ANDRIK Studio/-16 LUFS/"));
     find(root,Button.class,"Выбрать папку с треками").performClick();
     var picked=shadowOf(page.get()).getNextStartedActivityForResult();
     assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE,picked.intent.getAction());

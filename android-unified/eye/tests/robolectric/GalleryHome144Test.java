@@ -44,20 +44,20 @@ public class GalleryHome144Test {
   AlertDialog d=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(d);assertTrue(d.isShowing());return d;
  }
  static Button option(AlertDialog d,String name){return find(d.getWindow().getDecorView(),name);}
- @Test public void actualHomeHasOnlyThreeEqualWorkingCardsAndNoJpgActivity(){
+ @Test public void studioHomeOffersTwoEqualLocalQuickActionsAndNoJpgActivity(){
   RuntimeEnvironment.setFontScale(1.3f);
   try(var controller=Robolectric.buildActivity(Home.class).setup()){
    var h=controller.get();layout(h.findViewById(android.R.id.content),Home.px(h,360),Home.px(h,800));
    var first=find(h.hub,"Shorts");assertNotNull(first);var row=(LinearLayout)first.getParent();
-   assertEquals(3,row.getChildCount());assertNull(find(h.hub,"Фото"));
-   String[] names={"Shorts","Звук","На VPS"},routes={"shorts","sound","vps"};
-   for(int i=0;i<3;i++){
+   assertEquals(2,row.getChildCount());assertNull(find(h.hub,"Фото"));
+   String[] names={"Shorts","Звук"},routes={"shorts","sound"};
+   for(int i=0;i<names.length;i++){
     var button=find(h.hub,names[i]);assertSame(button,row.getChildAt(i));
     assertTrue(button.getWidth()>=Home.px(h,48));
     assertTrue(Math.abs(first.getWidth()-button.getWidth())<=1);assertEquals(first.getTop(),button.getTop());assertEquals(first.getBottom(),button.getBottom());
     assertTrue(button.performClick());assertEquals(routes[i],h.activePanel);h.showPanel("");
    }
-   assertThrows(android.content.pm.PackageManager.NameNotFoundException.class,()->h.getPackageManager().getActivityInfo(new android.content.ComponentName(h,JpegTool.class),0));
+   assertThrows(android.content.pm.PackageManager.NameNotFoundException.class,()->h.getPackageManager().getActivityInfo(new android.content.ComponentName(h,"com.andrikmetal.eyelocal.JpegTool"),0));
   }finally{RuntimeEnvironment.setFontScale(1f);}
  }
  @Test public void realMontageChoiceGalleryOnLeftFilesOnRightAndBothCancellationsLeaveDraft()throws Exception{

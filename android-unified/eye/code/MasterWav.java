@@ -7,6 +7,10 @@ import java.util.function.BooleanSupplier;
 final class MasterWav {
  record Info(int rate,int channels,int bits,long frames){}
  @FunctionalInterface interface Sink{void add(int rate,int channels,float left,float right)throws IOException;}
+ // InputStream.skipNBytes requires Android 14. Keep an exact skip on Android 13.
+ private static void skipFully(java.io.InputStream in,long count)throws java.io.IOException{
+  while(count>0){long n=in.skip(count);if(n>0){count-=n;}else if(in.read()==-1){throw new java.io.EOFException();}else{count--;}}
+ }
  static final class Unsupported extends IOException{Unsupported(String s){super(s);}}
  private MasterWav(){}
  static Info read(InputStream raw,Sink sink,BooleanSupplier canceled)throws IOException{
@@ -29,8 +33,8 @@ final class MasterWav {
       byte[] guid=s.readNBytes(12);
       if(guid.length!=12||!java.util.Arrays.equals(guid,new byte[]{0,0,16,0,(byte)128,0,0,(byte)170,0,56,(byte)155,113}))
        throw new Unsupported("Неизвестный формат WAV.");
-      type=(int)format;s.skipNBytes(len-40);
-     }else s.skipNBytes(len-16);
+      type=(int)format;skipFully(s,len-40);
+     }else skipFully(s,len-16);
     }else if(id==0x64617461){
      if(rate<8000||rate>192000||channels<1||channels>2||align!=channels*(bits/8)||validBits<1||validBits>bits)
       throw new IOException("WAV: требуется моно или стерео, 8–192 кГц.");
@@ -52,9 +56,9 @@ final class MasterWav {
       i+=n;
      }
      return new Info(rate,channels,validBits,frames);
-    }else s.skipNBytes(len);
+    }else skipFully(s,len);
     remaining-=len;
-    if((len&1)!=0&&remaining>0){s.skipNBytes(1);remaining--;}
+    if((len&1)!=0&&remaining>0){skipFully(s,1);remaining--;}
    }
    throw new IOException("В WAV нет блока PCM.");
   }

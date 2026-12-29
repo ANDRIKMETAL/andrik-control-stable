@@ -24,7 +24,7 @@ final class InlineResultPlayer extends LinearLayout {
  private final FrameLayout frame;
  private final TextView label,clock,details,problem;
  private final SeekBar slider;
- private final Button offerVps,folder,work,repeat;
+ private final Button folder,work,repeat;
  private final Button toggle,notes,share;
  private Uri source,exportToShare;
  private VideoView video;
@@ -93,7 +93,6 @@ final class InlineResultPlayer extends LinearLayout {
   LayoutParams shareSpace=new LayoutParams(-1,-2);
   shareSpace.topMargin=Home.px(c,6);
   addView(share,shareSpace);
-  offerVps=resultAction(c,"Отправить на VPS",()->{if(exportToShare!=null&&getContext() instanceof Home h)h.sendVideoResult(exportToShare);});
   folder=resultAction(c,"Открыть папку",()->{if(getContext() instanceof Home h)h.openExportFolder();});
   work=resultAction(c,"Продолжить монтаж",()->{if(getContext() instanceof Home h)h.continueMontage();});
   problem=text(c,14,0xffffbdad);
@@ -128,7 +127,7 @@ final class InlineResultPlayer extends LinearLayout {
  private void show(Uri uri,long length,boolean isExport){
   if(uri==null||!"content".equals(uri.getScheme()))return;
   exportToShare=isExport&&"media".equals(uri.getAuthority())?uri:null;
-  for(Button b:new Button[]{share,offerVps,folder,work})b.setVisibility(exportToShare==null?GONE:VISIBLE);
+  for(Button b:new Button[]{share,folder,work})b.setVisibility(exportToShare==null?GONE:VISIBLE);
   refreshRepeat();
   boolean same=uri.equals(source);
   if(!same){
@@ -156,7 +155,7 @@ final class InlineResultPlayer extends LinearLayout {
    getContext().startActivity(Intent.createChooser(send,"Поделиться видео")
     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
   }catch(ActivityNotFoundException|SecurityException e){
-   problem.setText("Не удалось открыть меню отправки. Файл остался в Movies/ANDRIK.");
+   problem.setText("Не удалось открыть меню отправки. Файл остался в Movies/ANDRIK Studio.");
    problem.setVisibility(VISIBLE);
   }
  }
@@ -230,7 +229,7 @@ final class InlineResultPlayer extends LinearLayout {
  private void playbackError(VideoView current){
   if(video!=current)return;
   releaseMedia(false);
-  problem.setText("Не удалось воспроизвести здесь. Сохранённый файл остался в Movies/ANDRIK.");
+  problem.setText("Не удалось воспроизвести здесь. Сохранённый файл остался в Movies/ANDRIK Studio.");
   problem.setVisibility(VISIBLE);
   toggle.setText("Запустить снова");
  }

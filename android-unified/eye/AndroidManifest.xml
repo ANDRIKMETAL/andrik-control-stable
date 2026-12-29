@@ -1,32 +1,15 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-<uses-permission android:name="android.permission.INTERNET"/>
-<uses-permission android:name="android.permission.USE_BIOMETRIC"/>
-<uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35"/>
-<uses-permission android:name="android.permission.RECORD_AUDIO"/><queries><intent><action android:name="android.speech.RecognitionService"/></intent><package android:name="com.lemon.lvoverseas"/></queries>
-<application android:usesCleartextTraffic="false" android:allowBackup="false" android:icon="@drawable/mark" android:label="${eyeAppLabel}" android:theme="@style/AndrikTheme">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+<!-- This offline edition must not acquire permissions through manifest merging. -->
+<uses-permission android:name="android.permission.INTERNET" tools:node="remove"/>
+<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove"/>
+<uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>
+<application android:usesCleartextTraffic="false" android:allowBackup="false" android:icon="@drawable/mark" android:label="ANDRIK STUDIO" android:theme="@style/AndrikTheme">
 <activity android:name=".Home" android:enableOnBackInvokedCallback="true" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden" android:launchMode="singleTop" android:exported="true">
-<intent-filter android:label="ANDRIK · В монтаж"><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="video/*"/></intent-filter>
-<intent-filter android:label="Передать шаг в EYE"><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>
-<intent-filter android:label="Шаг EYE"><action android:name="android.intent.action.PROCESS_TEXT"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>
+<intent-filter android:label="ANDRIK STUDIO · В монтаж"><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="video/*"/></intent-filter>
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-<intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/>
-<data android:scheme="andrikeye" android:host="open" android:path="/studio"/>
-<data android:scheme="andrikeye" android:host="open" android:path="/shorts"/>
-<data android:scheme="andrikeye" android:host="open" android:path="/video"/>
-<data android:scheme="andrikeye" android:host="open" android:path="/ocr"/>
-<data android:scheme="andrikeye" android:host="open" android:path="/capcut"/>
-<data android:scheme="andrikeye" android:host="open" android:path="/settings"/>
-</intent-filter>
 </activity>
 <activity android:name=".MasteringActivity" android:exported="false" android:enableOnBackInvokedCallback="true" android:configChanges="orientation|screenSize|keyboardHidden"/>
 <activity android:name=".StemMixerActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden"/>
 <activity android:name=".TrackLevelActivity" android:exported="false" android:enableOnBackInvokedCallback="true" android:configChanges="orientation|screenSize|keyboardHidden"/>
-<activity android:name=".SettingsTransfer" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden"/>
-<activity android:name=".Demo" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden"/>
-<activity android:name=".Preview" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" android:excludeFromRecents="true"/>
-<service android:name=".Eye" android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:label="${eyeServiceLabel}">
-<intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
-<meta-data android:name="android.accessibilityservice" android:resource="@xml/eye"/>
-</service>
- <provider android:name=".StudioPhotoProvider" android:authorities="${applicationId}.studio-photo" android:exported="false" android:grantUriPermissions="false"/>
+<provider android:name=".StudioPhotoProvider" android:authorities="${applicationId}.studio-photo" android:exported="false" android:grantUriPermissions="false"/>
 </application></manifest>

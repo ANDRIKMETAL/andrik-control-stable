@@ -14,7 +14,7 @@ final class ShortCandidates {
   long span=seconds*1000L;
   if(java.util.Arrays.binarySearch(SECONDS,seconds)<0||duration<span||duration>Integer.MAX_VALUE)return List.of();
   ArrayList<Option> result=new ArrayList<>(CAP);
-  var ranked=cuts.stream().sorted(Comparator.comparingInt(SceneCutPolicy.Cut::strength).reversed().thenComparingLong(SceneCutPolicy.Cut::afterMs)).toList();
+  var ranked=cuts.stream().sorted(Comparator.comparingInt(SceneCutPolicy.Cut::strength).reversed().thenComparingLong(SceneCutPolicy.Cut::afterMs)).collect(java.util.stream.Collectors.toUnmodifiableList());
   long limit=duration-span;
   for(var cut:ranked){
    long at=cut.afterMs();

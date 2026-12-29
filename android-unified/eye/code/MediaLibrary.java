@@ -277,7 +277,7 @@ final class MediaLibrary extends LinearLayout {
    Toast.makeText(home,"У файла нет размера или даты изменения. Теги нельзя надёжно привязать.",Toast.LENGTH_LONG).show();return;
   }
   LinearLayout fields=new LinearLayout(home);fields.setOrientation(VERTICAL);fields.setPadding(px(18),0,px(18),px(8));
-  line(fields,"До восьми тегов через запятую. Например: Лира, поезд, крупный план. Оставь поле пустым, чтобы снять теги.",Home.SUBTLE);
+  line(fields,"До восьми тегов через запятую. Например: пейзаж, поезд, крупный план. Оставь поле пустым, чтобы снять теги.",Home.SUBTLE);
   EditText words=new EditText(home);words.setId(View.generateViewId());words.setContentDescription("Теги клипа через запятую");
   words.setTextColor(android.graphics.Color.WHITE);words.setMaxLines(4);
   words.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);

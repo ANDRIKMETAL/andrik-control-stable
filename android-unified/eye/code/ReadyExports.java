@@ -31,8 +31,10 @@ final class ReadyExports extends LinearLayout {
  static final Uri VIDEO=MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
                   AUDIO=MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
  static final String[] COL={_ID,DISPLAY_NAME,MIME_TYPE,RELATIVE_PATH,SIZE,DATE_ADDED,OWNER_PACKAGE_NAME,IS_PENDING,IS_TRASHED};
- static final String VDIR="Movies/ANDRIK/", ADIR="Music/ANDRIK/";
+ static final String VDIR="Movies/ANDRIK Studio/", ADIR="Music/ANDRIK Studio/";
  static final String[] ADIRS={ADIR,ADIR+"MASTERING/",ADIR+"-14 LUFS/",ADIR+"-15 LUFS/",ADIR+"-16 LUFS/"};
+ static final String STEMS=ADIR+"MASTERING/STEMS/", ALBUM=ADIR+"MASTERING/ALBUM/";
+ private static final java.util.regex.Pattern ALBUM_RUN=java.util.regex.Pattern.compile("AM-[0-9]{8}-[0-9]{6}-[a-f0-9]{8}/");
  record Item(Uri uri,String name,String mime,String kind,long bytes,long date) {}
  static final int PAGE=20;
  private final Home h;
@@ -63,7 +65,7 @@ final class ReadyExports extends LinearLayout {
  private boolean active(CancellationSignal t){return work==t&&!t.isCanceled()&&"exports".equals(h.activePanel)&&!h.isFinishing()&&!h.isDestroyed();}
  private void render(List<Item> items,int max){
   rows.removeAllViews();
-  message.setText(items.isEmpty()?"Пока нет готовых файлов. Здесь появятся сохранённые видео и аудио из студии.":"Новые сверху. Нажми файл, чтобы открыть его, поделиться или отправить на VPS.");
+  message.setText(items.isEmpty()?"Пока нет готовых файлов. Здесь появятся сохранённые видео и аудио из студии.":"Новые сверху. Нажми файл, чтобы открыть его, или поделиться им.");
   int n=Math.min(items.size(),max);
   for(int i=0;i<n;i++){
    Item it=items.get(i);
@@ -74,7 +76,7 @@ final class ReadyExports extends LinearLayout {
   if(items.size()>max)rows.addView(Home.button(h,"Показать ещё",Home.CARD,()->{shown+=PAGE;reload();}));
  }
  private void choices(Item it){
-  new AlertDialog.Builder(h).setTitle(it.name).setItems(new String[]{"Открыть","Поделиться","На VPS"},(d,which)->use(it,which)).setNegativeButton("Отмена",null).show();
+  new AlertDialog.Builder(h).setTitle(it.name).setItems(new String[]{"Открыть","Поделиться"},(d,which)->use(it,which)).setNegativeButton("Отмена",null).show();
  }
  private void use(Item it,int action){
   leave();var token=work=new CancellationSignal();
@@ -85,7 +87,6 @@ final class ReadyExports extends LinearLayout {
    h.runOnUiThread(()->{
     if(!active(token))return;
     if(current==null){h.msg("Файл удалён или больше недоступен.");reload();return;}
-    if(action==2){h.sendVideoResult(current.uri);return;}
     try{Intent intent=intentFor(current,action==1);h.startActivity(action==1?Intent.createChooser(intent,"Поделиться файлом"):intent);}
     catch(android.content.ActivityNotFoundException|SecurityException e){h.msg("Не удалось открыть файл в другом приложении.");}
    });
@@ -112,9 +113,11 @@ final class ReadyExports extends LinearLayout {
  }
  static void query(Context c,Uri col,Uri target,int limit,List<Item> out,CancellationSignal token){
   boolean video=VIDEO.equals(col);String[] paths=video?new String[]{VDIR}:ADIRS;
-  StringBuilder sql=new StringBuilder(OWNER_PACKAGE_NAME+"=? AND "+IS_PENDING+"=0 AND "+IS_TRASHED+"=0 AND "+SIZE+">0 AND "+RELATIVE_PATH+" IN (");
+  StringBuilder sql=new StringBuilder(OWNER_PACKAGE_NAME+"=? AND "+IS_PENDING+"=0 AND "+IS_TRASHED+"=0 AND "+SIZE+">0 AND ("+RELATIVE_PATH+" IN (");
   var binds=new ArrayList<String>();binds.add(c.getPackageName());
   for(String p:paths){if(binds.size()>1)sql.append(",");sql.append("?");binds.add(p);}sql.append(")");
+  if(!video){sql.append(" OR "+RELATIVE_PATH+"=? OR "+RELATIVE_PATH+" LIKE ?");binds.add(STEMS);binds.add(ALBUM+"%");}
+  sql.append(")");
   if(video)sql.append(" AND "+DISPLAY_NAME+" NOT GLOB 'ANDRIK_SELFTEST_*'");
   Bundle args=new Bundle();args.putString(ContentResolver.QUERY_ARG_SQL_SELECTION,sql.toString());
   args.putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,binds.toArray(new String[0]));
@@ -139,6 +142,8 @@ final class ReadyExports extends LinearLayout {
   if(video)return VDIR.equals(path)&&"video/mp4".equals(mime)&&low.endsWith(".mp4")&&n.startsWith("ANDRIK_")&&!n.startsWith("ANDRIK_SELFTEST_")?(n.startsWith("ANDRIK_MONTAGE_")?"Монтаж":"Видео · Shorts и другие ролики"):null;
   if(ADIR.equals(path))return "audio/mp4".equals(mime)&&n.startsWith("ANDRIK_AUDIO_")&&low.endsWith(".m4a")?"Извлечённый звук":null;
   if(!("audio/mpeg".equals(mime)&&low.endsWith(".mp3")||("audio/wav".equals(mime)||"audio/x-wav".equals(mime))&&low.endsWith(".wav")||"audio/flac".equals(mime)&&low.endsWith(".flac")))return null;
+  if(STEMS.equals(path))return low.endsWith(".wav")?"Микшер · партия":null;
+  if(path.startsWith(ALBUM)&&ALBUM_RUN.matcher(path.substring(ALBUM.length())).matches())return "Мастеринг альбома";
   for(int i=1;i<ADIRS.length;i++)if(ADIRS[i].equals(path))return i==1?"Мастеринг":"Громкость · "+path.substring(ADIR.length(),path.length()-1);
   return null;
  }

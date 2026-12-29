@@ -88,7 +88,7 @@ final class AutoDirector {
   if(track.audioTracks()!=1||!track.sample()||track.lengthUs()<2_000_000L)
    throw new ArgumentState("Выбери читаемый трек с одной аудиодорожкой не короче двух секунд.");
   var sorted=LocalMediaScan.scan(context,p.folder(),token).entries().stream()
-   .sorted(Comparator.comparing(LocalMediaScan.Entry::name,String.CASE_INSENSITIVE_ORDER).thenComparing(e->e.uri().toString())).limit(16).toList();
+   .sorted(Comparator.comparing(LocalMediaScan.Entry::name,String.CASE_INSENSITIVE_ORDER).thenComparing(e->e.uri().toString())).limit(16).collect(java.util.stream.Collectors.toUnmodifiableList());
   ArrayList<Source> valid=new ArrayList<>();
   for(var entry:sorted){
    token.throwIfCanceled();
@@ -106,7 +106,7 @@ final class AutoDirector {
    grid=BeatGrid.estimate(audio.rhythm(),audio.analyzedMs());
   }catch(Exception ignored){}
   token.throwIfCanceled();
-  DirectorPlan.Plan plan=DirectorPlan.choose(valid.stream().map(s->s.meta().ms).toList(),audioMs,p.style(),grid);
+  DirectorPlan.Plan plan=DirectorPlan.choose(valid.stream().map(s->s.meta().ms).collect(java.util.stream.Collectors.toUnmodifiableList()),audioMs,p.style(),grid);
   if(plan.pieces().size()<2)throw new ArgumentState("Не хватает материала или музыки для двух фрагментов. Выбери трек подлиннее.");
   return new Found(List.copyOf(valid),plan,grid,sorted.size());
  }

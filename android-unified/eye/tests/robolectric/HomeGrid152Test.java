@@ -16,7 +16,7 @@ import static com.andrikmetal.eyelocal.GalleryHome144Test.find;
 @Config(sdk=34,qualifiers="w888dp-h400dp-land-369dpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class HomeGrid152Test {
- private static final String[] cards={"Монтажный стол","Готовые файлы","Video Master","ИИ-помощник","Управление экраном","Медиатека","Файлы","История заданий"};
+ private static final String[] cards={"Монтажный стол","Готовые файлы","Video Master","Медиатека","Файлы","История заданий"};
  @Test public void actualHomeCardsIdenticalBothAxesAndNoCroppedCaptionsAtLargeText() throws Exception{
   RuntimeEnvironment.setFontScale(1.35f);
   try(var page=Robolectric.buildActivity(Home.class).setup()){
