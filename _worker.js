@@ -25083,6 +25083,9 @@ const STUDIO_RELEASE_164=Object.freeze({
   'ANDRIK-STUDIO-164-BETA.apk':{size:89213694,sha:'9ddefdadd5463596e9d736f414f9616fdb8ad79bf2cca977cd0f73ab58f87521',type:'application/vnd.android.package-archive'},
   'ANDRIK-STUDIO-164-licenses.zip':{size:1547904,sha:'aa3b8fd0255be16a9b8f612cb81f616267bbb9de270e83212ab1bedd1025c65a',type:'application/zip'}
 });
+const STUDIO_RELEASE_165=Object.freeze({
+  'ANDRIK-STUDIO-165-BETA.apk':{size:89230078,sha:'f0047d27567eacc3a72cae60a78c5732f66e4be0ebd4c013cecd2204000f6449',type:'application/vnd.android.package-archive'}
+});
 // One atomic aggregate; no IP/device identifiers or client-side write API.
 const STUDIO_DOWNLOAD_TOTAL_KEY='studio-download-total-v1';
 async function recordStudioDownload(env){
@@ -25103,17 +25106,18 @@ async function studioDownloadCount(request,env){
     return json({ok:true,count,metric:'complete-apk-transfers'},200);
   }catch(_){return json({ok:false,error:'count-unavailable'},503);}
 }
-async function studioDownload164(request,env,url,filename,ctx){
-  const entry=Object.hasOwn(STUDIO_RELEASE_164,filename)?STUDIO_RELEASE_164[filename]:null;
+async function studioDownload164(request,env,url,filename,ctx,version='164'){
+  const release=version==='164'?STUDIO_RELEASE_164:version==='165'?STUDIO_RELEASE_165:null;
+  const entry=release&&Object.hasOwn(release,filename)?release[filename]:null;
   if(!entry)return new Response('Not found',{status:404});
   const bucket=getMusicBucketR314(env);
   if(!bucket)return new Response('Temporarily unavailable',{status:503});
-  const key='studio/164/'+filename;
+  const key='studio/'+version+'/'+filename;
   if(request.method!=='GET'&&request.method!=='HEAD')return new Response(null,{status:405,headers:{Allow:'GET, HEAD'}});
   const object=request.method==='HEAD'?await bucket.head(key):await bucket.get(key);
   if(!object)return new Response('Not available',{status:404,headers:{'cache-control':'no-store'}});
   if(object.size!==entry.size||object.customMetadata?.sha256!==entry.sha)return new Response('Not available',{status:503,headers:{'cache-control':'no-store'}});
-  const apk=filename==='ANDRIK-STUDIO-164-BETA.apk';
+  const apk=entry.type==='application/vnd.android.package-archive';
   let body=request.method==='HEAD'?null:object.body;
   const speculative=/prefetch|prerender/i.test((request.headers.get('purpose')||'')+' '+(request.headers.get('sec-purpose')||''));
   // Stream all bytes without buffering. FixedLengthStream rejects truncation and
@@ -25126,6 +25130,27 @@ async function studioDownload164(request,env,url,filename,ctx){
     body=stream.readable;
   }
   return new Response(body,{headers:{'content-type':entry.type,'content-length':String(entry.size),'content-disposition':'attachment; filename="'+filename+'"','cache-control':apk?'no-store':'public, max-age=3600','x-content-type-options':'nosniff','x-andrik-sha256':entry.sha}});
+}
+
+async function studioStage165(request,env,url,filename){
+  if(request.method!=='PUT'||Date.now()>1798569302600)return new Response(null,{status:404});
+  const tok=request.headers.get('x-studio-release-token')||'';
+  if(!/^[a-f0-9]{64}$/.test(tok))return new Response(null,{status:404});
+  const sig=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(tok))),b=>b.toString(16).padStart(2,'0')).join('');
+  if(sig!=='fe5c372a6e278a9512c5efdbd4930dd13a0234eead05dca60230c0b7b8f1316f')return new Response(null,{status:404});
+  const entry=Object.hasOwn(STUDIO_RELEASE_165,filename)?STUDIO_RELEASE_165[filename]:null;
+  if(!entry||request.headers.get('content-length')!==String(entry.size)||!request.body)return new Response(null,{status:400});
+  const bucket=getMusicBucketR314(env);
+  if(!bucket)return new Response(null,{status:503});
+  const key='studio/165/'+filename;
+  const prev=await bucket.head(key);
+  if(prev)return new Response(null,{status:409});
+  try{
+    const digest=Uint8Array.from(entry.sha.match(/../g),b=>parseInt(b,16)).buffer;
+    const object=await bucket.put(key,request.body,{sha256:digest,onlyIf:new Headers({'If-None-Match':'*'}),httpMetadata:{contentType:entry.type,contentDisposition:'attachment; filename="'+filename+'"'},customMetadata:{sha256:entry.sha,source:'ANDRIK Studio 165 beta'}});
+    if(!object||object.size!==entry.size)return new Response(null,{status:409});
+    return new Response(JSON.stringify({ok:true,size:object.size,sha256:entry.sha}),{headers:{'content-type':'application/json','cache-control':'no-store'}});
+  }catch(_){return new Response(null,{status:422});}
 }
 
 export default {
@@ -25159,6 +25184,8 @@ const normalizedPath = url.pathname.replace(/\/+$/, '') || '/';
 const hostname = url.hostname.toLowerCase();
 if(url.pathname==='/api/studio-download-count')return studioDownloadCount(request,env);
 if(url.pathname.startsWith('/api/studio-download/164/'))return studioDownload164(request,env,url,url.pathname.slice('/api/studio-download/164/'.length),ctx);
+if(url.pathname.startsWith('/api/studio-download/165/'))return studioDownload164(request,env,url,url.pathname.slice('/api/studio-download/165/'.length),ctx,'165');
+if(hostname==='andrikmetal.com'&&url.pathname==='/api/studio-stage/165/ANDRIK-STUDIO-165-BETA.apk')return studioStage165(request,env,url,'ANDRIK-STUDIO-165-BETA.apk');
 if (hostname === 'andrikmetal.com' && (url.pathname.startsWith('/api/awakening-export/'))) return awakeningDelivery(request, env, url);
 const isControlHost = hostname === 'control.andrikmetal.com';
 if(isControlHost&&url.pathname.startsWith('/api/map-relief-v1/'))return serveAndrikReliefV1(request,ctx,url);
