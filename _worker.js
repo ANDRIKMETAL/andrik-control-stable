@@ -12369,15 +12369,39 @@ function sumYoutubeSubscriberHistoryDeltas(rows = []) {
 return (Array.isArray(rows) ? rows : []).reduce((sum, row) => {
 let details = {};
 try { details = JSON.parse(row?.detailsJson || row?.details_json || '{}'); } catch (_) {}
+const type = cleanPlainText(row?.type || '', 80);
+if (type !== 'youtube-subscriber' && type !== 'youtube-subscriber-count') return sum;
 const stored = Number(details?.delta || details?.subscriberDelta || 0);
 if (stored > 0) return sum + stored;
-const type = cleanPlainText(row?.type || '', 80);
 if (type === 'youtube-subscriber') return sum + 1;
 const title = String(row?.title || '');
 const message = String(row?.message || '');
 const match = `${title} ${message}`.match(/\+(\d+)\s+подпис/iu);
 return sum + (match ? Math.max(0, Number(match[1] || 0)) : 1);
 }, 0);
+}
+// The push covers an elapsed Bratislava 06:00-to-06:00 window, not a
+// YouTube Analytics reporting day. Count recorded losses separately from gains;
+// sampled public totals can miss simultaneous subscriptions/unsubscriptions.
+function sumYoutubeUnsubscriberHistoryDeltas(rows) {
+if (!Array.isArray(rows)) return null;
+let total = 0;
+const seen = new Set();
+for (const row of rows) {
+if (row?.type !== 'youtube-unsubscriber') continue;
+let details = {};
+try { details = JSON.parse(row?.detailsJson || row?.details_json || '{}') || {}; } catch (_) {}
+const delta = Number(details.delta);
+const title = String(row.title || '');
+const match = title.match(/[-−]\s*(\d+)\s+подпис/iu);
+const loss = Number.isSafeInteger(delta) && delta < 0 ? -delta : match ? Number(match[1]) : null;
+const id = String(row.oneSignalId || '');
+if (id && seen.has(id)) continue;
+if (id) seen.add(id);
+if (!Number.isSafeInteger(loss) || loss <= 0) return null;
+total += loss;
+}
+return Number.isSafeInteger(total) ? total : null;
 }
 function buildDailyOwnerSummaryLines(metrics = {}) {
 const lines = [];
@@ -12393,11 +12417,16 @@ const n = Number(value || 0);
 if (n <= 0) return;
 lines.push(`${icon} ${plus ? '+' : ''}${n} ${word(n, ...labels)}`);
 };
-const youtubeCount = [metrics.youtubeSubscribers, metrics.youtubeLikes, metrics.youtubeComments, metrics.youtubeViewDelta]
+const hasLossMetric = Object.prototype.hasOwnProperty.call(metrics,'youtubeUnsubscribers');
+const youtubeCount = hasLossMetric || [metrics.youtubeSubscribers, metrics.youtubeLikes, metrics.youtubeComments, metrics.youtubeViewDelta]
 .some(value => Number(value || 0) > 0);
 if (youtubeCount) {
 lines.push('  YouTube:');
 add('👤', metrics.youtubeSubscribers, ['подписчик','подписчика','подписчиков'], true);
+if (hasLossMetric) {
+const lost = metrics.youtubeUnsubscribers;
+lines.push(Number.isSafeInteger(lost) && lost >= 0 ? `🔻 ${lost} ${word(lost,'отписка','отписки','отписок')} (зафикс.)` : '🔻 Отписки: нет данных');
+}
 add('👍', metrics.youtubeLikes, ['лайк','лайка','лайков'], true);
 add('💬', metrics.youtubeComments, ['комментарий','комментария','комментариев']);
 add('▶️', metrics.youtubeViewDelta, ['просмотр','просмотра','просмотров'], true);
@@ -12629,8 +12658,8 @@ db.prepare(`SELECT message, details_json AS detailsJson FROM push_history
         AND datetime(created_at) >= datetime(?1)
         AND datetime(created_at) < datetime(?2)
       ORDER BY created_at ASC`).bind(window.startAt, window.endAt).all(),
-db.prepare(`SELECT type, title, message, details_json AS detailsJson FROM push_history
-      WHERE type IN ('youtube-subscriber','youtube-subscriber-count') AND status='sent'
+db.prepare(`SELECT type, title, message, details_json AS detailsJson, onesignal_id AS oneSignalId FROM push_history
+      WHERE type IN ('youtube-subscriber','youtube-subscriber-count','youtube-unsubscriber') AND status='sent'
         AND datetime(created_at) >= datetime(?1)
         AND datetime(created_at) < datetime(?2)
       ORDER BY created_at ASC`).bind(window.startAt, window.endAt).all(),
@@ -12677,6 +12706,7 @@ windowStartAt: window.startAt,
 windowEndAt: window.endAt,
 siteTraffic:'people',
 youtubeSubscribers: Math.max(youtubeSubscriberDelta, sumYoutubeSubscriberHistoryDeltas(youtubeSubscriberRows?.results || [])),
+youtubeUnsubscribers:sumYoutubeUnsubscriberHistoryDeltas(youtubeSubscriberRows?.results),
 youtubeLikes: dailyYoutube ? dailyYoutube.likes : youtubeExactDayR467 ? youtubeExactDayR467.likes : Math.max(0,Number(youtubeLiveLikesR469 ?? 0)),
 youtubeComments: Math.max(youtubeCommentSnapshotDelta, Number(youtubeEvents?.comments || 0)),
 youtubeViewDelta: dailyYoutube ? dailyYoutube.views : youtubeExactDayR467 ? youtubeExactDayR467.views : Math.max(0,Number(youtubeLiveViewsR469 ?? 0)),
@@ -12732,11 +12762,11 @@ safe(db.prepare(`SELECT message, details_json AS detailsJson FROM push_history
         AND datetime(created_at) >= datetime(?1)
         AND datetime(created_at) < datetime(?2)
       ORDER BY created_at ASC`).bind(window.startAt, window.endAt).all(), {results:[]}),
-safe(db.prepare(`SELECT type, title, message, details_json AS detailsJson FROM push_history
-      WHERE type IN ('youtube-subscriber','youtube-subscriber-count') AND status='sent'
+safe(db.prepare(`SELECT type, title, message, details_json AS detailsJson, onesignal_id AS oneSignalId FROM push_history
+      WHERE type IN ('youtube-subscriber','youtube-subscriber-count','youtube-unsubscriber') AND status='sent'
         AND datetime(created_at) >= datetime(?1)
         AND datetime(created_at) < datetime(?2)
-      ORDER BY created_at ASC`).bind(window.startAt, window.endAt).all(), {results:[]}),
+      ORDER BY created_at ASC`).bind(window.startAt, window.endAt).all(), null),
 safe(db.prepare(`SELECT COUNT(*) AS total FROM (
       SELECT COALESCE(NULLIF(video_id,''), id) AS release_key FROM push_history
       WHERE type IN ('auto-release','auto-release-retry','release-publish')
@@ -12756,6 +12786,7 @@ windowStartAt:window.startAt,
 windowEndAt:window.endAt,
 siteTraffic:'people',
 youtubeSubscribers:sumYoutubeSubscriberHistoryDeltas(youtubeSubscriberRows?.results || []),
+youtubeUnsubscribers:sumYoutubeUnsubscriberHistoryDeltas(youtubeSubscriberRows?.results),
 youtubeLikes:sumYoutubeLikeHistoryDeltas(youtubeLikeRows?.results || []),
 ...(window.completed ? {periodHours:24} : {}),
 youtubeComments:Number(youtubeEvents?.comments || 0),
@@ -14253,6 +14284,8 @@ else if (/посетител/iu.test(label)) metrics.siteUsers = Math.max(metric
 else if (/просмотр/iu.test(label)) {
 if (section === 'youtube') metrics.youtubeViewDelta = Math.max(metrics.youtubeViewDelta || 0, value);
 else metrics.siteViews = Math.max(metrics.siteViews || 0, value);
+} else if (/отпис/iu.test(label) && section === 'youtube') {
+metrics.youtubeUnsubscribers = value;
 } else if (/подпис/iu.test(label)) {
 if (section === 'youtube') metrics.youtubeSubscribers = Math.max(metrics.youtubeSubscribers || 0, value);
 else metrics.siteSubscribers = Math.max(metrics.siteSubscribers || 0, value);
@@ -14284,6 +14317,7 @@ siteComments:Number(metrics?.siteComments || 0),
 siteLikes:Number(metrics?.siteLikes || 0),
 youtubeComments:Number(metrics?.youtubeComments || 0),
 youtubeSubscribers:Number(metrics?.youtubeSubscribers || 0),
+youtubeUnsubscribers:Number.isSafeInteger(metrics?.youtubeUnsubscribers) && metrics.youtubeUnsubscribers >= 0 ? metrics.youtubeUnsubscribers : null,
 youtubeLikes:Number(metrics?.youtubeLikes || 0),
 youtubeViews:Number(metrics?.youtubeViewDelta || 0),
 youtubeViewDelta:Number(metrics?.youtubeViewDelta || 0),
