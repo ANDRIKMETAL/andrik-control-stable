@@ -649,6 +649,7 @@ return json({ ok:true, range:range.key, updatedAt:new Date().toISOString(), tota
 }
 const COMMENT_GENERAL_SUBJECTS = [
 { slug: 'project', title: 'Проект ANDRIK', group: 'general' },
+{ slug: 'andrik-studio', title: 'ANDRIK STUDIO', group: 'general' },
 { slug: 'album-illusion-of-life', title: 'Альбом «Illusion of Life»', group: 'general' },
 { slug: 'album-ocean', title: 'Альбом «OCEAN»', group: 'general' },
 { slug: 'album-trika', title: 'Альбом «Трика»', group: 'general' }
@@ -25082,7 +25083,27 @@ const STUDIO_RELEASE_164=Object.freeze({
   'ANDRIK-STUDIO-164-BETA.apk':{size:89213694,sha:'9ddefdadd5463596e9d736f414f9616fdb8ad79bf2cca977cd0f73ab58f87521',type:'application/vnd.android.package-archive'},
   'ANDRIK-STUDIO-164-licenses.zip':{size:1547904,sha:'aa3b8fd0255be16a9b8f612cb81f616267bbb9de270e83212ab1bedd1025c65a',type:'application/zip'}
 });
-async function studioDownload164(request,env,url,filename){
+// One atomic aggregate; no IP/device identifiers or client-side write API.
+const STUDIO_DOWNLOAD_TOTAL_KEY='studio-download-total-v1';
+async function recordStudioDownload(env){
+  if(!env.COMMENTS_DB)return;
+  await env.COMMENTS_DB.prepare(`
+    INSERT INTO push_state(key,value,updated_at) VALUES (?, '1', datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET
+      value=CAST(CAST(push_state.value AS INTEGER)+1 AS TEXT),updated_at=datetime('now')
+  `).bind(STUDIO_DOWNLOAD_TOTAL_KEY).run();
+}
+async function studioDownloadCount(request,env){
+  if(request.method!=='GET')return new Response(null,{status:405,headers:{Allow:'GET','cache-control':'no-store'}});
+  try{
+    if(!env.COMMENTS_DB)throw new Error('missing-db');
+    const row=await getPushState(env.COMMENTS_DB,STUDIO_DOWNLOAD_TOTAL_KEY);
+    const count=row?Number(row.value):0;
+    if(!Number.isSafeInteger(count)||count<0)throw new Error('invalid-count');
+    return json({ok:true,count,metric:'complete-apk-transfers'},200);
+  }catch(_){return json({ok:false,error:'count-unavailable'},503);}
+}
+async function studioDownload164(request,env,url,filename,ctx){
   const entry=Object.hasOwn(STUDIO_RELEASE_164,filename)?STUDIO_RELEASE_164[filename]:null;
   if(!entry)return new Response('Not found',{status:404});
   const bucket=getMusicBucketR314(env);
@@ -25092,7 +25113,19 @@ async function studioDownload164(request,env,url,filename){
   const object=request.method==='HEAD'?await bucket.head(key):await bucket.get(key);
   if(!object)return new Response('Not available',{status:404,headers:{'cache-control':'no-store'}});
   if(object.size!==entry.size||object.customMetadata?.sha256!==entry.sha)return new Response('Not available',{status:503,headers:{'cache-control':'no-store'}});
-  return new Response(request.method==='HEAD'?null:object.body,{headers:{'content-type':entry.type,'content-length':String(entry.size),'content-disposition':'attachment; filename="'+filename+'"','cache-control':'public, max-age=3600','x-content-type-options':'nosniff','x-andrik-sha256':entry.sha}});
+  const apk=filename==='ANDRIK-STUDIO-164-BETA.apk';
+  let body=request.method==='HEAD'?null:object.body;
+  const speculative=/prefetch|prerender/i.test((request.headers.get('purpose')||'')+' '+(request.headers.get('sec-purpose')||''));
+  // Stream all bytes without buffering. FixedLengthStream rejects truncation and
+  // a cancelled client prevents the pipe from fulfilling. HEAD and licence ZIP
+  // requests never contribute. Database failure cannot block the APK transfer.
+  if(apk&&body&&!speculative&&ctx?.waitUntil&&env.COMMENTS_DB){
+    const stream=new FixedLengthStream(entry.size);
+    const completion=body.pipeTo(stream.writable).then(()=>recordStudioDownload(env)).catch(()=>{});
+    ctx.waitUntil(completion);
+    body=stream.readable;
+  }
+  return new Response(body,{headers:{'content-type':entry.type,'content-length':String(entry.size),'content-disposition':'attachment; filename="'+filename+'"','cache-control':apk?'no-store':'public, max-age=3600','x-content-type-options':'nosniff','x-andrik-sha256':entry.sha}});
 }
 
 export default {
@@ -25124,7 +25157,8 @@ async fetch(request, env, ctx) {
 const url = new URL(request.url);
 const normalizedPath = url.pathname.replace(/\/+$/, '') || '/';
 const hostname = url.hostname.toLowerCase();
-if(url.pathname.startsWith('/api/studio-download/164/'))return studioDownload164(request,env,url,url.pathname.slice('/api/studio-download/164/'.length));
+if(url.pathname==='/api/studio-download-count')return studioDownloadCount(request,env);
+if(url.pathname.startsWith('/api/studio-download/164/'))return studioDownload164(request,env,url,url.pathname.slice('/api/studio-download/164/'.length),ctx);
 if (hostname === 'andrikmetal.com' && (url.pathname.startsWith('/api/awakening-export/'))) return awakeningDelivery(request, env, url);
 const isControlHost = hostname === 'control.andrikmetal.com';
 if(isControlHost&&url.pathname.startsWith('/api/map-relief-v1/'))return serveAndrikReliefV1(request,ctx,url);
