@@ -31,6 +31,8 @@ public class Montage137TimelineTest {
    var home=controller.get();home.showPanel("montage");
    var m=home.montage;var header=m.top();
    assertTrue(header.isShown());assertNotNull(header.projectFrame);
+   assertFalse(m.dock().isShown());
+   assertTrue(findTextButton(m,"Открыть инструменты монтажа").performClick());
    layout(home.findViewById(android.R.id.content),Home.px(home,393),Home.px(home,780));
    assertTrue(header.getBottom()<=home.dashboard.getTop());
    assertTrue(home.dashboard.getBottom()<=m.dock().getTop());

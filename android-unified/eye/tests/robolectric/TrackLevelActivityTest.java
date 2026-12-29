@@ -25,6 +25,7 @@ public final class TrackLevelActivityTest {
   try(var home=Robolectric.buildActivity(Home.class).setup()){
    home.get().showPanel("sound");
    View root=home.get().getWindow().getDecorView();
+   find(root,Button.class,"Дополнительные инструменты звука").performClick();
    find(root,Button.class,"Выровнять папку · LUFS").performClick();
    assertEquals(TrackLevelActivity.class.getName(),shadowOf(home.get()).getNextStartedActivity().getComponent().getClassName());
   }

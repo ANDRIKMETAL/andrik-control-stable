@@ -50,15 +50,17 @@ final class VideoMaster extends LinearLayout {
 
  VideoMaster(Home h){
   super(h);home=h;setOrientation(VERTICAL);
-  label=caption("Выбери исходник для просмотра или технической обработки.");
+  GuidedUi.step(this,"1. Выберите видео");
+  label=caption("Выберите файл, затем проверьте его или улучшите изображение.");
   button("Выбрать исходник",Home.MAIN_ACTION,this::pick,false);
   button("Открыть последнее готовое видео",Home.CARD,home::play,false);
+  GuidedUi.step(this,"2. Проверьте или исправьте видео");
   button("Проверить фрагмент",Home.CARD,this::fragment,true);
   button("Размыть область",Home.CARD,this::blur,true);
   button("Цвет по таймкодам",Home.CARD,this::color,true);
   button("Сдвинуть видео относительно звука",Home.CARD,this::sync,true);
   button("Сравнить до и после",Home.CARD,this::compare,true);
-  button("Экспорт Мастер HQ",Home.CARD,this::hq,true);
+  button("Экспорт Мастер HQ",Home.MAIN_ACTION,this::hq,true);
   scanButton=button("Проверить клип по таймкодам",Home.MAIN_ACTION,this::diagnose,true);
   button("Найти смену сцен",Home.CARD,this::findSceneCuts,true);
   scanBox=new LinearLayout(home);scanBox.setOrientation(VERTICAL);addView(scanBox,new LayoutParams(-1,-2));

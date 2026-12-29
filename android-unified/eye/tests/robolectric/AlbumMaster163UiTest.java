@@ -34,8 +34,8 @@ public final class AlbumMaster163UiTest {
   prefs.edit().clear().putInt("slot",5).apply();
   try(var page=Robolectric.buildActivity(MasteringActivity.class).setup()){
    var screen=page.get();var root=screen.getWindow().getDecorView();
-   assertTrue(button(root,"ANDRIK ALBUM MASTER").isShown());
-   button(root,"ANDRIK ALBUM MASTER").performClick();
+   assertTrue(button(root,"Мастеринг альбома").isShown());
+   button(root,"Мастеринг альбома").performClick();
    assertTrue(button(root,"Обработать весь альбом").isShown());
    assertEquals("−14 LUFS",spinner(root,"Цель альбома").getSelectedItem());
    assertEquals("−1,5 dBTP",spinner(root,"Потолок True Peak альбома").getSelectedItem());
@@ -90,7 +90,7 @@ public final class AlbumMaster163UiTest {
   ShadowContentResolver.registerProviderInternal("album163",provider);
   try(var page=Robolectric.buildActivity(MasteringActivity.class).setup()){
    var screen=page.get();var root=screen.getWindow().getDecorView();
-   button(root,"ANDRIK ALBUM MASTER").performClick();
+   button(root,"Мастеринг альбома").performClick();
    button(root,"Выбрать папку альбома").performClick();
    assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE,shadowOf(screen).getNextStartedActivityForResult().intent.getAction());
    screen.onActivityResult(105,android.app.Activity.RESULT_OK,new Intent().setData(Uri.parse("content://album163/tree/root")));

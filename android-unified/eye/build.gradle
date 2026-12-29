@@ -9,11 +9,11 @@ android {
  compileSdk 35
  packaging { resources { excludes += ['META-INF/versions/**','META-INF/*.SF','META-INF/*.RSA','META-INF/*.DSA'] } }
  defaultConfig {
-  applicationId 'com.andrikmetal.studio.beta'
+  applicationId 'com.andrikmetal.studio.beta.next'
   minSdk 33
   targetSdk 35
-  versionCode 164
-  versionName '1.0-beta.164'
+  versionCode 165
+  versionName '1.1-beta.165'
   ndk { abiFilters 'arm64-v8a', 'x86_64' }
  }
  sourceSets { main { manifest.srcFile 'AndroidManifest.xml'; java.srcDirs=['code']; res.srcDirs=['res']; assets.srcDirs=[layout.buildDirectory.dir('standaloneAssets')]; jniLibs.srcDirs=['jni-libs'] } }

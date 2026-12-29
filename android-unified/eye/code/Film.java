@@ -222,7 +222,7 @@ final class Film {
   l.setFocusableInTouchMode(true);
   String summary=m+"\nИсходник не меняется. Результат сохраню в Movies/ANDRIK Studio.";
   CheckBox fit=new CheckBox(ui);fit.setText("Весь кадр с полями");
-  if(shorts)formNote(l,summary);
+  if(shorts){GuidedUi.step(l,"2. Выберите отрезок");formNote(l,"Выбранное видео: "+MontagePolicy.seconds(m.ms)+" с. Исходник останется без изменений.");}
   TextView powerNote=shorts?formNote(l,""):null;
   if(powerNote!=null){
    powerNote.setTextColor(0xffffb48e);
@@ -254,7 +254,7 @@ final class Film {
   }):null;
   if(shorts){
    duration.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
-   l.addView(review);
+   GuidedUi.step(l,"3. Проверьте отрезок и вид кадра");l.addView(review);
    formNote(l,"Проверка показывает исходник. Кадрирование, цвет и размытие применятся при экспорте.");
   }
   Spinner alignment=shorts?choice(l,"Кадрирование",new String[]{"Авто · по композиции","По центру","Левая часть","Правая часть","Панорама ↔"}):null;
@@ -293,24 +293,25 @@ final class Film {
     @Override public void onNothingSelected(AdapterView<?> parent){}
    });
   }
+  LinearLayout optional=shorts?GuidedUi.disclosure(l,"Дополнительно: цвет, автоудар и размытие",previous!=null&&(previous.punch()||previous.color()!=0||previous.blur())):l;
   CheckBox punch=new CheckBox(ui);
   if(shorts){
    punch.setText("Автоудар · зум на сильных акцентах");punch.setEnabled(m.audio);
-   l.addView(punch);
-   formNote(l,m.audio?"Кадр резко приближается на сильном музыкальном акценте и плавно возвращается.":"В клипе нет звуковой дорожки: автоудар недоступен.");
+   optional.addView(punch);
+   formNote(optional,m.audio?"Кадр резко приближается на сильном музыкальном акценте и плавно возвращается.":"В клипе нет звуковой дорожки: автоудар недоступен.");
    if(previous!=null){
     alignment.setSelection(previous.framing());fit.setChecked(previous.fit());
     punch.setChecked(previous.punch()&&m.audio);
    }
   }
-  Spinner color=choice(l,"Цвет",new String[]{"Без изменений","Слегка светлее","Слегка контрастнее"});
-  CheckBox blur=new CheckBox(ui);blur.setText("Размыть левый верхний угол (фиксированная зона)");l.addView(blur);
+  Spinner color=choice(optional,"Цвет",new String[]{"Без изменений","Слегка светлее","Слегка контрастнее"});
+  CheckBox blur=new CheckBox(ui);blur.setText("Размыть левый верхний угол (фиксированная зона)");optional.addView(blur);
   if(previous!=null){color.setSelection(previous.color());blur.setChecked(previous.blur());}
   String blurNote="Размытие использует область 19 × 12% исходного кадра; логотипы автоматически не ищет.";
-  if(shorts)formNote(l,blurNote);
+  if(shorts){formNote(optional,blurNote);GuidedUi.step(l,"4. Сохраните готовый Shorts");formNote(l,"Готовый ролик появится в разделе «Готовые файлы».");}
   ScrollView form=new ScrollView(ui);form.addView(l);
   AlertDialog.Builder builder=new AlertDialog.Builder(ui).setTitle(shorts?"Shorts · 9:16":"Копия без кадрирования")
-   .setView(form).setNegativeButton("Отмена",null).setPositiveButton("Собрать",null);
+   .setView(form).setNegativeButton("Отмена",null).setPositiveButton(shorts?"Сохранить Shorts":"Сохранить копию",null);
   if(!shorts)builder.setMessage(summary+" "+blurNote);
   AlertDialog dialog=builder.create();dialog.show();
   if(dialog.getWindow()!=null)

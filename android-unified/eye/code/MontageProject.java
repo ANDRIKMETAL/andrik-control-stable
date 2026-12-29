@@ -195,6 +195,26 @@ final class MontageProject extends LinearLayout {
   Film.Clip filmClip(){return filmClip(false);}
   Film.Clip filmClip(boolean original){return new Film.Clip(uri,begin(),end(),turn,color,!original&&mute,original?100:gain,rate,reframes,videoFx,fxIntensity,incoming,edgeMotion,mask);}
  }
+ private TextView guidedStep;
+ private Button guidedMore;
+ private boolean emptyTools;
+ boolean guidedDockVisible(){return !clips.isEmpty()||home.film.busy||emptyTools||activeTab!=0;}
+ private void refreshGuide(){
+  if(guidedStep==null||guidedMore==null)return;
+  boolean empty=clips.isEmpty();
+  String guide=empty?"Выберите видео или откройте ранее сохранённый проект.":switch(activeTab){
+   case 0->"1. Добавьте клипы или перейдите к редактированию.";
+   case 1->"2. Выберите фрагмент на шкале. Обрежьте или настройте его.";
+   case 2->"3. Добавьте музыку или настройте громкость.";
+   case 3->"3. Добавьте текст или субтитры, если нужно.";
+   default->"4. Выберите формат и сохраните видео.";
+  };
+  guidedStep.setText(guide);
+  guidedMore.setVisibility(empty&&activeTab==0?VISIBLE:GONE);
+  guidedMore.setText(emptyTools?"Скрыть дополнительные инструменты":"Открыть инструменты монтажа");
+  timeline.setVisibility(empty&&activeTab==0&&!emptyTools?GONE:VISIBLE);
+  if(home.montage==this)home.updateMontageChrome();
+ }
  MontageProject(Home home){
   super(home);this.home=home;setOrientation(VERTICAL);setBackgroundColor(MontageUi.WORKSPACE);
   int outer=px(8);setPadding(outer,px(6),outer,px(18));
@@ -203,6 +223,9 @@ final class MontageProject extends LinearLayout {
   header.projectMix.setOnClickListener(v->monitor(false));
   projectName=header.name;previewClock=header.clock;sourcePlayer=header.player;
   previewProject=header.project;undo=header.undo;redo=header.redo;
+  guidedStep=MontageUi.label(this,"Выберите видео или откройте проект.",14,MontageUi.TEAL);
+  guidedStep.setAccessibilityHeading(true);
+  guidedMore=MontageUi.add(this,"Открыть инструменты монтажа",false,()->{emptyTools=!emptyTools;refreshGuide();});
   timeline=new MontageTimelinePanel(home,()->home.pickMontage(false),home::pickQuickMp4,this::showTransitions,()->tab(1,false),this::removeSelected);addView(timeline);
   time=timeline.summary;stripScroll=timeline.scroll;strip=timeline.strip;
   audioLane=new AudioCutLane(home,new AudioCutLane.Actions(){
@@ -244,24 +267,26 @@ final class MontageProject extends LinearLayout {
   mediaPanel=new MontageMediaPanel(home,this::showProjects,()->home.pickMontage(false),()->move(-1),()->move(1),this::duplicateSegment,this::removeSelected);
   projects=mediaPanel.projects;add=mediaPanel.add;
   mediaPanel.attachMedia(stripScroll,home::pickQuickMp4);
-  photos=new StudioPhotos(home,this);MontageUi.add(mediaPanel,"Добавить фотографии",false,photos::choose);
-  MontageUi.label(mediaPanel,"Создание проекта",16,MontageUi.INK).setAccessibilityHeading(true);
-  studio=new CreativeStudio(home,this);MontageUi.add(mediaPanel,"Создать по идее, сценарию или песне",true,studio::choose);
-  director=new AutoDirector(home,this);MontageUi.add(mediaPanel,"Автомонтаж из клипов и музыки",false,director::choose);
+  photos=new StudioPhotos(home,this);MontageUi.add(mediaPanel.extraSources(),"Добавить фотографии",false,photos::choose);
+  LinearLayout mediaAdvanced=MontageUi.disclosure(mediaPanel,"Автоматический монтаж и оформление",false);
+  MontageUi.label(mediaAdvanced,"Создание проекта",16,MontageUi.INK).setAccessibilityHeading(true);
+  studio=new CreativeStudio(home,this);MontageUi.add(mediaAdvanced,"Создать по идее, сценарию или песне",true,studio::choose);
+  director=new AutoDirector(home,this);MontageUi.add(mediaAdvanced,"Автомонтаж из клипов и музыки",false,director::choose);
   edit=new MontageClipPanel(home);edit.addView(header.source,0,new LayoutParams(-1,-2));
   audioPanel=new MontageAudioPanel(home,()->home.pickMontage(true),this::removeMusic,this::toggleMix,
    ()->scanAccents(true),()->scanAccents(false),()->scanAccents(false,true),()->shiftBeatGrid(-20),()->shiftBeatGrid(20),
    this::clearBeatGrid,this::pickWavePoint,this::playAudition,this::addAccent,this::removeAccent);
-  MontageUi.add(audioPanel,"Автометки партий",true,()->findPartsOnTrack(audioTrack));
-  MontageUi.add(audioPanel,"Подсказки для склеек",false,this::showPartList);
-  MontageUi.add(audioPanel,"Добавить отдельную аудиодорожку",false,()->home.pickTimelineAudio(1));
-  MontageUi.add(audioPanel,"Извлечь звук выбранного видео",false,this::detachClipAudio);
-  MontageUi.add(audioPanel,"Сделать выбранный звук фоном",false,this::releaseLinkedAudio);
+  LinearLayout advancedAudio=MontageUi.disclosure(audioPanel,"Дополнительные звуковые инструменты",false);
+  MontageUi.add(advancedAudio,"Автометки партий",true,()->findPartsOnTrack(audioTrack));
+  MontageUi.add(advancedAudio,"Подсказки для склеек",false,this::showPartList);
+  MontageUi.add(advancedAudio,"Добавить отдельную аудиодорожку",false,()->home.pickTimelineAudio(1));
+  MontageUi.add(advancedAudio,"Извлечь звук выбранного видео",false,this::detachClipAudio);
+  MontageUi.add(advancedAudio,"Сделать выбранный звук фоном",false,this::releaseLinkedAudio);
   studioAudioInfo=audioPanel.studioControls(()->editTrackFades(audioTrack),this::chooseEffect,this::removeEffect);
-  MontageUi.add(audioPanel,"Звуковой спектр",false,this::configureVisualizer);
-  MontageUi.label(mediaPanel,"Оформление",16,MontageUi.INK).setAccessibilityHeading(true);
-  MontageUi.add(mediaPanel,"Анимация поверх видео",false,this::configureAtmosphere);
-  MontageUi.add(mediaPanel,"Логотип и заставки · Brand Kit",false,this::showBrandKit);
+  MontageUi.add(advancedAudio,"Звуковой спектр",false,this::configureVisualizer);
+  MontageUi.label(mediaAdvanced,"Оформление",16,MontageUi.INK).setAccessibilityHeading(true);
+  MontageUi.add(mediaAdvanced,"Анимация поверх видео",false,this::configureAtmosphere);
+  MontageUi.add(mediaAdvanced,"Логотип и заставки · Brand Kit",false,this::showBrandKit);
   musicShift=audioPanel.shift;musicShiftClock=audioPanel.shiftClock;
   accentStatus=audioPanel.status;accentProgress=audioPanel.progress;accentScan=audioPanel.accentScan;
   waveScan=audioPanel.waveScan;beatScan=audioPanel.beatScan;beatInfo=audioPanel.beatInfo;beatTools=audioPanel.beatTools;
@@ -286,6 +311,7 @@ final class MontageProject extends LinearLayout {
   export=exportPanel.save;fastExport=exportPanel.fast;
   panes=new View[]{mediaPanel,edit,audioPanel,titlesPanel,exportPanel};
   for(View pane:panes)addView(pane,new LayoutParams(-1,-2));
+  var guideParams=guidedMore.getLayoutParams();removeView(guidedMore);addView(guidedMore,guideParams);
   dock=new MontageUi.Dock(home,n->tab(n,true),this::autoSubtitles,this::showPunch);
   header.key.setOnClickListener(v->keyAtCursor());
   header.projectFrame.setContentDescription("Предпросмотр. Разведи или сведи два пальца, чтобы изменить кадр выбранного клипа.");
@@ -311,7 +337,7 @@ final class MontageProject extends LinearLayout {
   activeTab=Math.max(0,Math.min(panes.length-1,next));
   clipToolsOpen=activeTab==1&&validSelection();refreshClipTools();
   for(int n=0;n<panes.length;n++)panes[n].setVisibility(n==activeTab?VISIBLE:GONE);
-  dock.mark(activeTab);
+  dock.mark(activeTab);refreshGuide();
   if(activeTab!=4)invalidateFast();else{
    if(monitorVideo&&!missingMixSource()){closeInline();monitorVideo=false;refreshMonitor();}
    checkFast();
@@ -1555,7 +1581,7 @@ final class MontageProject extends LinearLayout {
   refreshClipTools();refreshKeyButton();
   header.projectPresent(!clips.isEmpty());
   header.sourceReady(validSelection()&&available(clips.get(selected))&&!loading(),playable!=null);
-  timeline.state(clips.size(),selected,loading()||home.film.busy);refreshMonitor();
+  timeline.state(clips.size(),selected,loading()||home.film.busy);refreshMonitor();refreshGuide();
   if(isShown())ensureTimelineMusic();
   refreshAudioLane();
   checkFast();

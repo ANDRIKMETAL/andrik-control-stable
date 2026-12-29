@@ -43,6 +43,7 @@ public final class QuickMp4ImportTest {
  @Test public void cloudPickerOpensViaMontageButtonAndSupportsDrive(){
   try(var controller=Robolectric.buildActivity(Home.class).setup()){
    Home home=controller.get();home.showPanel("montage");
+   assertTrue(find(home.montage,"Другие способы импорта").performClick());
    Button button=find(home.montage,"Импорт MP4 · Диск и файлы");
    assertNotNull(button);assertTrue(button.performClick());
    Intent picker=shadowOf(home).getNextStartedActivity();

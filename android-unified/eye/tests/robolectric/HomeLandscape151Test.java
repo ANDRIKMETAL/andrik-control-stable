@@ -24,18 +24,18 @@ public class HomeLandscape151Test {
  }
  @Test @GraphicsMode(GraphicsMode.Mode.NATIVE) public void homeGridAndPanelRotationPreserveExistingControls()throws Exception{
   try(var page=Robolectric.buildActivity(Home.class).setup()){
-   Home h=page.get();layout(h,false);Button shorts=find(h.hub,"Shorts"),montage=find(h.hub,"Монтажный стол");
+   Home h=page.get();layout(h,false);Button shorts=find(h.hub,"Сделать Shorts"),montage=find(h.hub,"Создать клип");
    int gen=h.generation;var movie=h.montage;var master=h.master;
-   orient(h,true);assertTrue(h.wideMode());assertSame(shorts,find(h.hub,"Shorts"));assertSame(montage,find(h.hub,"Монтажный стол"));
-   int[] a=new int[2],b=new int[2];shorts.getLocationOnScreen(a);montage.getLocationOnScreen(b);assertTrue(b[0]>a[0]);
+   orient(h,true);assertTrue(h.wideMode());assertSame(shorts,find(h.hub,"Сделать Shorts"));assertSame(montage,find(h.hub,"Создать клип"));
+   int[] a=new int[2],b=new int[2];shorts.getLocationOnScreen(a);montage.getLocationOnScreen(b);assertEquals(b[0],a[0]);assertTrue(b[1]<a[1]);
    String capture=System.getenv("ANDRIK_HOME_LANDSCAPE_SCREENSHOT");if(capture!=null&&!capture.isBlank()){
     Bitmap bm=Bitmap.createBitmap(1700,786,Bitmap.Config.ARGB_8888);h.getWindow().getDecorView().draw(new Canvas(bm));try(OutputStream out=new FileOutputStream(capture)){assertTrue(bm.compress(Bitmap.CompressFormat.PNG,100,out));}bm.recycle();
    }
    h.showPanel("exports");orient(h,false);assertEquals("exports",h.activePanel);
    assertEquals(gen,h.generation);assertSame(movie,h.montage);assertSame(master,h.master);
-   h.showPanel("sound");Button first=find(h.panels.get("sound"),"ANDRIK Mastering Studio"),second=find(h.panels.get("sound"),"Выровнять папку · LUFS");
-   orient(h,true);assertSame(first,find(h.panels.get("sound"),"ANDRIK Mastering Studio"));assertSame(first.getParent(),second.getParent());
-   assertEquals("sound",h.activePanel);orient(h,false);assertSame(h.panels.get("sound"),first.getParent());assertSame(first,find(h.panels.get("sound"),"ANDRIK Mastering Studio"));
+   h.showPanel("sound");Button first=find(h.panels.get("sound"),"Улучшить одну песню"),second=find(h.panels.get("sound"),"Обработать весь альбом");
+   orient(h,true);assertSame(first,find(h.panels.get("sound"),"Улучшить одну песню"));assertSame(first.getParent(),second.getParent());
+   assertEquals("sound",h.activePanel);orient(h,false);assertSame(h.panels.get("sound"),first.getParent());assertSame(first,find(h.panels.get("sound"),"Улучшить одну песню"));
   }
  }
  @Test public void activeMontageRotatesWithoutDetachingPreviewOrRestartingExport(){

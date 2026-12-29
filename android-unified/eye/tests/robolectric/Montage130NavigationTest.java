@@ -24,8 +24,12 @@ public final class Montage130NavigationTest {
    layout(home,root);
    Button add=visibleButton(home.montage,"Добавить видео");
    assertNotNull(add);
+   assertNull(visibleButton(home.montage,"Импорт MP4 · Диск и файлы"));
+   assertTrue(visibleButton(home.montage,"Другие способы импорта").performClick());
    assertNotNull(visibleButton(home.montage,"Импорт MP4 · Диск и файлы"));
    assertFalse(lane(home.montage).isShown());
+   assertFalse(home.montage.dock().isShown());
+   assertTrue(visibleButton(home.montage,"Открыть инструменты монтажа").performClick());layout(home,root);
    var dock=home.montage.dock();var row=(LinearLayout)dock.getChildAt(0);
    var export=(Button)row.getChildAt(4);
    assertEquals("Экспорт",export.getText().toString());

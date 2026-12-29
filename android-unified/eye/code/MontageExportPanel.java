@@ -8,18 +8,19 @@ final class MontageExportPanel extends LinearLayout {
  final Button bitrate,fps,save,fast,transition;
  MontageExportPanel(Home h,MontageProject editor,Runnable chooseRate,Runnable chooseFps,Runnable normal,Runnable quick){
   super(h);setOrientation(VERTICAL);
-  MontageUi.label(this,"Экспорт",17,MontageUi.INK).setAccessibilityHeading(true);
-  MontageUi.label(this,"В MP4 войдёт звук режима «Микс». Кнопка «Видео» позволяет отдельно послушать оригинал.",13,MontageUi.SUB);
-  aspect=editor.choice(this,"Формат",new String[]{"Как у первого клипа","Вертикальный 9:16","Горизонтальный 16:9","Квадрат 1:1"});
+  MontageUi.label(this,"4. Сохраните готовое видео",17,MontageUi.INK).setAccessibilityHeading(true);
+  MontageUi.label(this,"Выберите размер кадра и качество. Нажмите «Сохранить MP4». Исходники не изменяются.",13,MontageUi.SUB);
+  aspect=editor.choice(this,"Размер кадра",new String[]{"Как у первого клипа","Вертикальный 9:16","Горизонтальный 16:9","Квадрат 1:1"});
   framing=editor.choice(this,"Заполнение",new String[]{"Весь кадр · с полями","Заполнить · обрезка по центру"});
   framingReason=MontageUi.label(this,"Заполнение доступно для форматов 9:16, 16:9 и 1:1.",14,MontageUi.SUB);
   quality=editor.choice(this,"Разрешение",new String[]{"До 1080p","До 720p"});
-  transition=MontageUi.add(this,"Переходы",false,editor::showTransitions);
+
   estimate=MontageUi.label(this,"",14,MontageUi.TEAL);
   save=MontageUi.add(this,"Сохранить MP4",true,normal);
   fast=MontageUi.add(this,"Обрезать MP4 без перекодирования",false,quick);fast.setVisibility(GONE);
   fastInfo=MontageUi.label(this,"",14,MontageUi.SUB);fastInfo.setVisibility(GONE);
   LinearLayout extra=MontageUi.disclosure(this,"Дополнительные параметры",false);
+  transition=MontageUi.add(extra,"Переходы",false,editor::showTransitions);
   fps=MontageUi.add(extra,"Частота кадров · Авто",false,chooseFps);
   bitrate=MontageUi.add(extra,"Видеобитрейт · Авто",false,chooseRate);
   MontageUi.add(this,"Остановить обработку",false,h::stopAll);

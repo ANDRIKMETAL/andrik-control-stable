@@ -107,7 +107,7 @@ public final class StemMixerActivity extends Activity {
   LinearLayout foot=col();pad(foot,9,4);foot.setBackgroundColor(0xff101b24);w(stack,foot,-1,-2);
   LinearLayout out=row();w(foot,out,-1,40);Button save=btn("↓  Сохранить микс · WAV",AQUA,()->export(-1));save.setContentDescription("Экспорт микса · WAV");state(save,end>0);fill(out,save,37);
   cancel=btn("Отмена",0xfffba996,()->{if(job!=null){job.set(true);hint("Отменяю…");}});gap(out,5);w(out,cancel,76,37);cancel.setVisibility(View.GONE);
-  msg=label(end==0?"Нажми «＋ Песня» для разделения.":"Нажми инструмент для Mute. Solo оставляет одну партию.",11,DIM,false);msg.setMaxLines(2);w(foot,msg,-1,-2);
+  msg=label(end==0?"1. Нажмите «Новая песня». 2. Выберите способ разделения. 3. Настройте уровни и сохраните микс.":"Нажми инструмент для Mute. Solo оставляет одну партию.",11,DIM,false);msg.setMaxLines(2);w(foot,msg,-1,-2);
   jobProgress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);jobProgress.setMax(100);jobProgress.setProgressTintList(ColorStateList.valueOf(AQUA));jobProgress.setIndeterminateTintList(ColorStateList.valueOf(AQUA));jobProgress.setVisibility(View.GONE);w(foot,jobProgress,-1,5);
   sync();paintTime();scroll.post(()->{if(!dead&&simple)scroll.scrollTo(0,offset);});
  }

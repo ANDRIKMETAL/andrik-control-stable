@@ -106,7 +106,9 @@ public final class MontageLandscape151Test {
    Home h=page.get();h.showPanel("video-master");lay(h,false);var row=first(h.master,VideoWidePair.class);assertNotNull(row);
    assertFalse(row.sideBySide());View choose=row.getChildAt(0);turn(h,true);assertTrue("sideBySide row width="+row.getWidth()+", phone="+h.getWindow().getDecorView().getWidth()+"x"+h.getWindow().getDecorView().getHeight()+", resource="+row.getResources().getConfiguration(),row.sideBySide());assertSame(choose,row.getChildAt(0));
    assertTrue(choose.getRight()<=row.getChildAt(1).getLeft());
-   h.showPanel("shorts");lay(h,true);var shortsRow=first(h.smartShorts,VideoWidePair.class);assertTrue(shortsRow.sideBySide());
+   h.showPanel("shorts");
+   assertTrue(GalleryHome144Test.find(h.panels.get("shorts"),"Автоматический подбор фрагментов").performClick());
+   lay(h,true);var shortsRow=first(h.smartShorts,VideoWidePair.class);assertTrue(shortsRow.sideBySide());
    var pick=shortsRow.getChildAt(0);turn(h,false);assertFalse(shortsRow.sideBySide());assertSame(pick,shortsRow.getChildAt(0));assertTrue(pick.getBottom()<=shortsRow.getChildAt(1).getTop());
   }
  }

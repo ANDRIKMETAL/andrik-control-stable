@@ -19,32 +19,35 @@ public final class AppNavigationRegression144Test {
   try(var controller=Robolectric.buildActivity(Home.class).setup()){
    Home home=controller.get();
    String[][] routes={
-    {"Монтажный стол","montage"},{"Video Master","video-master"},
-    {"Медиатека","media-library"},{"Файлы","files"},
-    {"История заданий","history"},{"Состояние телефона","phone"},{"Настройки","settings"}
+    {"Создать клип","montage"},{"Сделать Shorts","shorts"},{"Улучшить звук","sound"},
+    {"Готовые файлы","exports"},{"Другие инструменты","tools"},{"Настройки","settings"}
    };
    for(String[] route:routes){
     Button entry=route[1].equals("settings")?home.navigation:button(home.hub,route[0]);
-    assertNotNull(route[0],entry);
+    assertNotNull(route[0],entry);assertTrue(route[0],entry.isShown());
     assertTrue(route[0],entry.performClick());
-    assertEquals(route[1],home.activePanel);
-    assertEquals(View.VISIBLE,home.panels.get(route[1]).getVisibility());
-    assertEquals(View.GONE,home.hub.getVisibility());
-    assertNull(shadowOf(home).getNextStartedActivity());
-    home.backInside();
-    assertEquals("",home.activePanel);
-    assertEquals(View.VISIBLE,home.hub.getVisibility());
+    assertEquals(route[1],home.activePanel);assertEquals(View.VISIBLE,home.panels.get(route[1]).getVisibility());
+    assertEquals(View.GONE,home.hub.getVisibility());assertNull(shadowOf(home).getNextStartedActivity());
+    home.backInside();assertEquals("",home.activePanel);assertEquals(View.VISIBLE,home.hub.getVisibility());
    }
+   button(home.hub,"Другие инструменты").performClick();
+   for(String[] r:new String[][]{{"Проверить и улучшить видео","video-master"},{"Медиатека","media-library"},{"Папка исходных клипов","files"},{"История заданий","history"},{"Состояние телефона","phone"}}){
+    Button item=button(home.panels.get("tools"),r[0]);assertNotNull(item);assertTrue(item.isShown());
+    item.performClick();assertEquals(r[1],home.activePanel);home.backInside();assertEquals("tools",home.activePanel);
+   }
+   home.backInside();assertEquals("",home.activePanel);
   }
  }
 
  @Test public void studioAndNormalizerAreStillReachableFromSound(){
   try(var controller=Robolectric.buildActivity(Home.class).setup()){
    Home home=controller.get();
-   var sound=button(home.hub,"Звук");
+   var sound=button(home.hub,"Улучшить звук");
    assertNotNull(sound);assertTrue(sound.performClick());
    assertEquals("sound",home.activePanel);
-   assertLaunch(home,"ANDRIK Mastering Studio",MasteringActivity.class);
+   assertLaunch(home,"Улучшить одну песню",MasteringActivity.class);
+   assertLaunch(home,"Обработать весь альбом",MasteringActivity.class);
+   button(home.panels.get("sound"),"Дополнительные инструменты звука").performClick();
    assertLaunch(home,"Выровнять папку · LUFS",TrackLevelActivity.class);
   }
  }

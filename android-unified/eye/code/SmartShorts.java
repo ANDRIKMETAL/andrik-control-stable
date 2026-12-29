@@ -29,7 +29,7 @@ final class SmartShorts extends LinearLayout {
  private ProjectPreview preview;
  SmartShorts(Home h){
   super(h);home=h;setOrientation(VERTICAL);
-  TextView heading=text(this,"Smart Shorts · до трёх вариантов");heading.setTextColor(Home.ACCENT);
+  TextView heading=text(this,"Подбор Shorts · до трёх вариантов");heading.setTextColor(Home.ACCENT);
   heading.setAccessibilityHeading(true);
   VideoWidePair sourceRow=new VideoWidePair(h);addView(sourceRow,new LayoutParams(-1,-2));
   Button choose=Home.button(h,"Выбрать клип для сравнения",Home.CARD,this::pick);sourceRow.cell(choose);
@@ -40,7 +40,7 @@ final class SmartShorts extends LinearLayout {
   analyze=Home.button(h,"Подобрать варианты",Home.MAIN_ACTION,()->{if(scanning==null)start();else cancelScan(true);});addView(analyze);analyze.setEnabled(false);
   progress=new ProgressBar(h,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);
   progress.setContentDescription("Ход подбора Shorts");addView(progress,new LayoutParams(-1,px(8)));progress.setVisibility(GONE);
-  status=text(this,"Выбери исходный клип. Подбор вариантов по сменам кадров. Автоподгонка учитывает композицию каждого плана, если не выбран весь кадр.");
+  status=text(this,"1. Выберите клип и длительность. 2. Нажмите «Подобрать варианты». 3. Посмотрите подходящий фрагмент и сохраните.");
   status.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
   cards=new LinearLayout(home);cards.setOrientation(VERTICAL);addView(cards);
  }

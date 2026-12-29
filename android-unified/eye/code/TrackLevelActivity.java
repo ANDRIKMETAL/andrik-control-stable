@@ -49,8 +49,8 @@ public final class TrackLevelActivity extends Activity {
   if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
     OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::back);
   button("Назад",Home.CARD,this::back);
-  text("Громкость альбома",26,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
-  text("Цель на каждый трек",18,Home.ACCENT);
+  text("Выровнять громкость папки",24,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
+  text("1. Выберите громкость",18,Home.ACCENT);
   targets=new RadioGroup(this);targets.setOrientation(RadioGroup.HORIZONTAL);
   var prefs=getSharedPreferences("andrik_track_loudness",MODE_PRIVATE);
   var saved=TrackLoudness.Goal.stored(prefs.getInt("goal",TrackLoudness.Goal.DEFAULT.lufs));
@@ -62,7 +62,7 @@ public final class TrackLevelActivity extends Activity {
   }
   content.addView(targets);
   text("Выбери папку с музыкой. Обрабатываются файлы в самой папке, без подпапок. Исходники не меняются.",15,Home.SUBTLE);
-  text("Формат готовых копий",15,Home.SUBTLE);
+  text("2. Формат готовых копий",15,Home.SUBTLE);
   formats=new RadioGroup(this);formats.setOrientation(RadioGroup.VERTICAL);
   mp3=option("MP3 · 320 кбит/с");wav=option("WAV · 24 бит");
   formats.addView(mp3);formats.addView(wav);
@@ -71,6 +71,7 @@ public final class TrackLevelActivity extends Activity {
   if(!available)text("Кодировщик MP3 не загрузился. В этой среде доступен WAV.",14,Home.SUBTLE);
   content.addView(formats);
   content=output;
+  text("3. Выберите папку и обработайте песни",16,Home.ACCENT);
   choose=button("Выбрать папку с треками",Home.MAIN_ACTION,this::pick);
   stop=button("Остановить обработку",Home.CARD,()->{canceled.set(true);stop.setEnabled(false);status.setText("Останавливаю…");});
   stop.setVisibility(View.GONE);

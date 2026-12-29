@@ -53,7 +53,7 @@ public final class MasteringActivityTest {
   RuntimeEnvironment.setFontScale(1.7f);
   try(var home=Robolectric.buildActivity(Home.class).setup()){
    home.get().showPanel("sound");
-   Button entry=button(home.get().getWindow().getDecorView(),"ANDRIK Mastering Studio");
+   Button entry=button(home.get().getWindow().getDecorView(),"Улучшить одну песню");
    assertNotNull(entry);entry.performClick();
    assertEquals(MasteringActivity.class.getName(),shadowOf(home.get()).getNextStartedActivity().getComponent().getClassName());
   }
@@ -63,7 +63,7 @@ public final class MasteringActivityTest {
    var song=shadowOf(page.get()).getNextStartedActivityForResult();
    assertEquals(Intent.ACTION_OPEN_DOCUMENT,song.intent.getAction());
    assertEquals("audio/*",song.intent.getType());
-   button(root,"Выбрать папку с треками").performClick();
+   button(root,"+  Другие инструменты").performClick();button(root,"Выбрать папку с треками").performClick();
    assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE,shadowOf(page.get()).getNextStartedActivityForResult().intent.getAction());
    Button auto=button(root,"Авто");auto.performClick();assertTrue(auto.isSelected());
    assertTrue(button(root,"Сделать мастер").isShown());
@@ -71,7 +71,7 @@ public final class MasteringActivityTest {
    button(root,"Профи").performClick();
    assertTrue(button(root,"Прослушать текущую обработку").isShown());
    button(root,"Экспорт MP3, WAV или FLAC").performClick();
-   assertTrue(button(root,"Экспортировать всю папку").isShown());
+   button(root,"+  Экспорт папки и журнал").performClick();assertTrue(button(root,"Экспортировать всю папку").isShown());
   }
  }
  @Test public void savesEditableProfileAndRestoresPersistedSlot(){

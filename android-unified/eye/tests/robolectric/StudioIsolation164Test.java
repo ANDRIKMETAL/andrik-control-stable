@@ -20,7 +20,7 @@ public final class StudioIsolation164Test {
  @Test public void opensLocalStudioOnSupportedAndroidWithoutPrivilegedPermissions() throws Exception {
   try(var controller=Robolectric.buildActivity(Home.class).setup()){
    var h=controller.get();
-   assertEquals("com.andrikmetal.studio.beta",h.getPackageName());
+   assertEquals("com.andrikmetal.studio.beta.next",h.getPackageName());
    var p=h.getPackageManager();
    var info=p.getPackageInfo(h.getPackageName(),PackageManager.GET_PERMISSIONS|PackageManager.GET_SERVICES);
    var permissions=info.requestedPermissions==null?Set.of():Set.copyOf(Arrays.asList(info.requestedPermissions));
@@ -31,6 +31,7 @@ public final class StudioIsolation164Test {
    for(var key:Set.of("shorts","sound","montage","video-master","exports","media-library")){
     h.showPanel(key);assertEquals(key,h.activePanel);assertEquals(View.VISIBLE,h.panels.get(key).getVisibility());h.backInside();
    }
+   h.showPanel("");
    h.incoming(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,"external"));
    assertEquals("",h.activePanel);
   }

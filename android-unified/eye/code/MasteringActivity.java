@@ -47,6 +47,10 @@ import java.util.function.Consumer;
 
 /** Phone UI for offline ANDRIK mastering; decoding, DSP and export live in MasterBackend. */
 public final class MasteringActivity extends Activity {
+ static final String ENTRY_ALBUM="entry.album";
+ private boolean directAlbum;
+ private Button quickAuto;
+ private TextView listenStep;
  private static final int PICK_AUDIO=101, PICK_ALBUM=102, PICK_REFERENCE=103, PICK_AND_MASTER=104, PICK_ALBUM_MASTER=105, PICK_ALBUM_COVER=106, PICK_TRACK_COVER=107;
  private static final int[] RATES={0,44100,48000,96000};
  private static final int[] BITRATES={128,192,256,320};
@@ -106,6 +110,7 @@ public final class MasteringActivity extends Activity {
 
  @Override protected void onCreate(Bundle state){
   super.onCreate(state);
+  directAlbum=getIntent()!=null&&getIntent().getBooleanExtra(ENTRY_ALBUM,false);
   backend=new MasterBackend(getApplicationContext());
   prefs=getSharedPreferences("andrik_mastering",MODE_PRIVATE);
   scroll=new ScrollView(this);
@@ -166,15 +171,25 @@ public final class MasteringActivity extends Activity {
   }
 
   LinearLayout load=pages[0];
+  GuidedUi.step(load,"1. Выберите трек");
+  button(load,"Выбрать трек",Home.MAIN_ACTION,()->pick(PICK_AUDIO),true);
+  sourceLabel=text(load,"Трек не выбран. Оригинал не изменится.",15,Home.SUBTLE);
+  GuidedUi.step(load,"2. Улучшите звук");
+  quickAuto=button(load,"Улучшить автоматически",Home.MAIN_ACTION,this::auto,true);
+  quickAuto.setVisibility(View.GONE);
+  text(load,"Студия сама подберёт настройки. Если нужно, измените профиль во вкладке «Авто».",13,Home.SUBTLE);
+  listenStep=GuidedUi.step(load,"3. Сравните оригинал и результат, затем сохраните");
+  listenStep.setVisibility(View.GONE);
   compare=new MasterCompare(this);
   load.addView(compare,new LinearLayout.LayoutParams(-1,-2));compare.setVisibility(View.GONE);
   resultText=text(load,"",15,Home.SUBTLE);resultText.setVisibility(View.GONE);
-  button(load,"Выбрать трек",Home.MAIN_ACTION,()->pick(PICK_AUDIO),true);
-  button(load,"Микшер партий · разделить песню",Home.CARD,this::openStemMixer,true);
-  button(load,"Настроить автомастеринг",Home.CARD,()->showPage(1),true);
-  button(load,"ANDRIK ALBUM MASTER",Home.MAIN_ACTION,()->showPage(5),true);
-  button(load,"Выбрать папку с треками",Home.CARD,()->pick(PICK_ALBUM),true);
-  sourceLabel=text(load,"Трек не выбран.",15,Home.SUBTLE);
+  button(load,"Мастеринг альбома",Home.CARD,()->showPage(5),true);
+  LinearLayout loadMore=section(load,"Другие инструменты",false);
+  button(loadMore,"Микшер партий · разделить песню",Home.CARD,this::openStemMixer,true);
+  button(loadMore,"Настроить автомастеринг",Home.CARD,()->showPage(1),true);
+  button(loadMore,"Ручная настройка (Профи)",Home.CARD,()->showPage(2),true);
+  button(loadMore,"Подробный анализ",Home.CARD,()->showPage(3),true);
+  button(loadMore,"Выбрать папку с треками",Home.CARD,()->pick(PICK_ALBUM),true);
   tracks=spinner(load,null,new String[0]);tracks.setVisibility(View.GONE);
   tracks.setOnItemSelectedListener(selected(i->{
    if(!spinnerChanging && active==null && i>=0 && i<album.size()
@@ -193,7 +208,7 @@ public final class MasteringActivity extends Activity {
   measure.addView(shortTerm,new LinearLayout.LayoutParams(-1,Home.px(this,130)));
 
   LinearLayout automatic=pages[1];
-  text(automatic,"Автомастеринг",22,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
+  text(automatic,"Настройки автомастеринга",22,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
   text(automatic,"Студия измеряет трек и уточняет настройки профиля с помощью ИИ на телефоне. Сравни один отрывок до и после в плеере.",15,Home.SUBTLE);
   preset=spinner(automatic,"Профиль",MasterPresets.NAMES);
   intensity=spinner(automatic,"Интенсивность",new String[]{"Мягкий","Сбалансированный","Интенсивный"});
@@ -201,9 +216,10 @@ public final class MasteringActivity extends Activity {
   intensity.setOnItemSelectedListener(selected(i->prefs.edit().putInt("intensity",i).apply()));
   button(automatic,"Сделать мастер",Home.MAIN_ACTION,this::auto,true);
   text(automatic,"Для заметной разницы попробуй ANDRIK Signature и режим «Интенсивный». Каждый расчёт начинается с выбранного профиля.",14,Home.SUBTLE);
-  button(automatic,"Выбрать эталонный трек",Home.CARD,()->pick(PICK_REFERENCE),true);
-  button(automatic,"Убрать эталон",Home.CARD,()->{reference=null;showReference();},true);
-  referenceLabel=text(automatic,"Эталон не выбран. При выборе автомастеринг сможет сравнить баланс и динамику.",15,Home.SUBTLE);
+  LinearLayout autoMore=section(automatic,"Сравнить с эталонным треком",false);
+  button(autoMore,"Выбрать эталонный трек",Home.CARD,()->pick(PICK_REFERENCE),true);
+  button(autoMore,"Убрать эталон",Home.CARD,()->{reference=null;showReference();},true);
+  referenceLabel=text(autoMore,"Эталон не выбран. При выборе автомастеринг сможет сравнить баланс и динамику.",15,Home.SUBTLE);
 
   LinearLayout manual=pages[2];
   button(manual,"Прослушать текущую обработку",Home.MAIN_ACTION,()->render(false),true);
@@ -273,19 +289,23 @@ public final class MasteringActivity extends Activity {
   button(albums,"Выбрать папку с треками",Home.CARD,()->pick(PICK_ALBUM),true);
 
   LinearLayout exporting=pages[4];
-  text(exporting,"Экспорт",22,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
+  text(exporting,"4. Сохраните готовый трек",22,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
+  GuidedUi.note(exporting,"Выберите формат. MP3 удобен для прослушивания, FLAC и WAV — для сохранения без потерь.");
   format=spinner(exporting,"Формат готовой копии",new String[]{"WAV 16 бит","WAV 24 бит","WAV 32-bit Float","FLAC","MP3"});
-  rate=spinner(exporting,"Частота дискретизации",new String[]{"Исходная","44,1 кГц","48 кГц","96 кГц"});
-  bitrate=spinner(exporting,"Битрейт MP3",new String[]{"128 кбит/с","192 кбит/с","256 кбит/с","320 кбит/с"});
-  format.setOnItemSelectedListener(selected(i->bitrate.setEnabled(active==null && i==4)));
-  dither=check(exporting,"TPDF-дизеринг для целочисленного PCM",true);
-  text(exporting,"Копии: Music / ANDRIK Studio / MASTERING. Повышение частоты или битности не восстанавливает детали оригинала.",14,Home.SUBTLE);
   button(exporting,"Экспортировать выбранный трек",Home.MAIN_ACTION,()->render(true),true);
-  folderAuto=check(exporting,"Подобрать «Авто» для каждого трека папки",false);
+  text(exporting,"Готовая копия: Music / ANDRIK Studio / MASTERING. Оригинал остаётся неизменным.",14,Home.SUBTLE);
+  LinearLayout exportMore=section(exporting,"Дополнительные настройки экспорта",false);
+  rate=spinner(exportMore,"Частота дискретизации",new String[]{"Исходная","44,1 кГц","48 кГц","96 кГц"});
+  bitrate=spinner(exportMore,"Битрейт MP3",new String[]{"128 кбит/с","192 кбит/с","256 кбит/с","320 кбит/с"});
+  format.setOnItemSelectedListener(selected(i->bitrate.setEnabled(active==null && i==4)));
+  dither=check(exportMore,"TPDF-дизеринг для целочисленного PCM",true);
+  text(exportMore,"Повышение частоты или битности не восстанавливает детали оригинала.",14,Home.SUBTLE);
+  LinearLayout folderMore=section(exporting,"Экспорт папки и журнал",false);
+  folderAuto=check(folderMore,"Подобрать «Авто» для каждого трека папки",false);
   folderAuto.setVisibility(View.GONE);
-  button(exporting,"Экспортировать всю папку",Home.CARD,this::exportAlbum,true);
-  text(exporting,"Журнал текущей сессии",16,Home.ACCENT);
-  log=text(exporting,prefs.getString("lastLog","Пока нет обработанных файлов."),14,Home.SUBTLE);
+  button(folderMore,"Экспортировать всю папку",Home.CARD,this::exportAlbum,true);
+  text(folderMore,"Журнал текущей сессии",16,Home.ACCENT);
+  log=text(folderMore,prefs.getString("lastLog","Пока нет обработанных файлов."),14,Home.SUBTLE);
 
   setupAlbumMaster(pages[5]);
 
@@ -294,7 +314,7 @@ public final class MasteringActivity extends Activity {
   preset.setOnItemSelectedListener(selected(i->{
    if(i!=loadedSlot){prefs.edit().putInt("slot",i).apply();loadPreset(i);}
   }));
-  showPage(0);arrange(getResources().getConfiguration());
+  showPage(directAlbum?5:0);arrange(getResources().getConfiguration());
  }
  @Override public void onConfigurationChanged(Configuration cfg){
   super.onConfigurationChanged(cfg);arrange(cfg);
@@ -324,7 +344,7 @@ public final class MasteringActivity extends Activity {
    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);
    lp.rightMargin=Home.px(this,i==tabs.length-1?0:4);(wide?navSecond:nav).addView(b,lp);
   }
-  navSecond.setVisibility(wide?View.VISIBLE:View.GONE);
+  navSecond.setVisibility(wide&&pageIndex>0&&pageIndex<4?View.VISIBLE:View.GONE);
   int pad=Home.px(this,wide?10:16);
   header.setPadding(pad,Home.px(this,4),pad,Home.px(this,3));
   taskBar.setPadding(pad,0,pad,0);
@@ -339,24 +359,25 @@ public final class MasteringActivity extends Activity {
   lp.setMargins(Home.px(this,2),0,Home.px(this,2),0);row.addView(t,lp);return t;
  }
  private void setupAlbumMaster(LinearLayout page){
-  text(page,"ANDRIK ALBUM MASTER",23,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
-  text(page,"Signature · Сбалансированный",18,Home.ACCENT).setTypeface(Typeface.DEFAULT_BOLD);
-  text(page,"Сначала измеряем весь альбом, затем корректируем каждый трек относительно общего баланса. Оригиналы не изменяются.",15,Home.SUBTLE);
-  button(page,"Выбрать папку альбома",Home.CARD,()->pick(PICK_ALBUM_MASTER),true);
+  text(page,"Мастеринг альбома",23,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
+  GuidedUi.step(page,"1. Выберите папку альбома");
+  button(page,"Выбрать папку альбома",Home.MAIN_ACTION,()->pick(PICK_ALBUM_MASTER),true);
   albumMasterSelection=text(page,"Папка альбома не выбрана.",14,Home.SUBTLE);
-  albumMasterTarget=spinner(page,"Цель альбома",new String[]{"−12 LUFS","−14 LUFS","−15 LUFS","−16 LUFS","−18 LUFS"});
-  albumMasterTarget.setSelection(Math.max(0,Math.min(ALBUM_TARGETS.length-1,prefs.getInt("album163.target",1))));
-  albumMasterTarget.setOnItemSelectedListener(selected(i->prefs.edit().putInt("album163.target",i).apply()));
-  albumMasterPeak=spinner(page,"Потолок True Peak альбома",new String[]{"−1 dBTP","−1,5 dBTP","−2 dBTP"});
-  albumMasterPeak.setSelection(Math.max(0,Math.min(ALBUM_PEAKS.length-1,prefs.getInt("album163.peak",1))));
-  albumMasterPeak.setOnItemSelectedListener(selected(i->prefs.edit().putInt("album163.peak",i).apply()));
-  albumMasterContrast=check(page,"Сохранить естественную разницу громкости песен",prefs.getBoolean("album163.contrast",true));
-  albumMasterContrast.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean("album163.contrast",on).apply());
-  text(page,"При включении тихие композиции сохраняют более мягкую подачу. При выключении все треки стремятся к одной выбранной цели. Защита пиков имеет приоритет.",14,Home.SUBTLE);
+  GuidedUi.step(page,"2. Выберите формат готовых песен");
   albumMasterFormat=spinner(page,"Формат альбома",new String[]{"WAV 24 бит · мастер","FLAC · без потерь","MP3 320 кбит/с","WAV 16 бит"});
   albumMasterFormat.setSelection(Math.max(0,Math.min(ALBUM_FORMATS.length-1,prefs.getInt("album163.format",0))));
   albumMasterFormat.setOnItemSelectedListener(selected(i->prefs.edit().putInt("album163.format",i).apply()));
-  text(page,"Исходная частота дискретизации; MP3 — до 48 кГц. Отдельная папка для каждой обработки.",14,Home.SUBTLE);
+  GuidedUi.note(page,"ANDRIK Signature · сбалансированный звук. Студия проанализирует все песни, рассчитает индивидуальные настройки и сохранит отдельные копии.");
+  LinearLayout albumAdvanced=section(page,"Дополнительные настройки громкости",false);
+  albumMasterTarget=spinner(albumAdvanced,"Цель альбома",new String[]{"−12 LUFS","−14 LUFS","−15 LUFS","−16 LUFS","−18 LUFS"});
+  albumMasterTarget.setSelection(Math.max(0,Math.min(ALBUM_TARGETS.length-1,prefs.getInt("album163.target",1))));
+  albumMasterTarget.setOnItemSelectedListener(selected(i->prefs.edit().putInt("album163.target",i).apply()));
+  albumMasterPeak=spinner(albumAdvanced,"Потолок True Peak альбома",new String[]{"−1 dBTP","−1,5 dBTP","−2 dBTP"});
+  albumMasterPeak.setSelection(Math.max(0,Math.min(ALBUM_PEAKS.length-1,prefs.getInt("album163.peak",1))));
+  albumMasterPeak.setOnItemSelectedListener(selected(i->prefs.edit().putInt("album163.peak",i).apply()));
+  albumMasterContrast=check(albumAdvanced,"Сохранить естественную разницу громкости песен",prefs.getBoolean("album163.contrast",true));
+  albumMasterContrast.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean("album163.contrast",on).apply());
+  text(albumAdvanced,"При включении тихие композиции сохраняют более мягкую подачу. При выключении треки стремятся к одной цели. Защита пиков имеет приоритет.",14,Home.SUBTLE);
   LinearLayout tags=section(page,"Теги и обложки альбома",false);
   text(tags,"Пустое поле сохраняет поддерживаемый исходный тег. Общая обложка встраивается во все треки, индивидуальная имеет приоритет. MP3/FLAC лучше всего поддерживают теги; у WAV показ обложки зависит от плеера.",14,Home.SUBTLE);
   albumArtist=albumTagField(tags,"Исполнитель","");
@@ -383,8 +404,9 @@ public final class MasteringActivity extends Activity {
   },true);
   button(tags,"Номер выбранной песни",Home.CARD,this::editAlbumTrackNumber,true);
   text(tags,"True Peak — расчётное измерение. Максимум контролируется после записи готовой копии.",13,Home.SUBTLE);
-  button(page,"Проанализировать весь альбом",Home.CARD,()->runAlbumMaster(false),true);
+  GuidedUi.step(page,"3. Обработайте альбом");
   button(page,"Обработать весь альбом",Home.MAIN_ACTION,()->runAlbumMaster(true),true);
+  button(page,"Проанализировать весь альбом",Home.CARD,()->runAlbumMaster(false),true);
   text(page,"Отчёт · до / после",19,Home.ACCENT).setTypeface(Typeface.DEFAULT_BOLD);
   albumMasterReport=text(page,prefs.getString("album163.report","Будут показаны показатели каждого трека и результат контрольного измерения."),15,Color.WHITE);
   albumMasterReport.setTextIsSelectable(true);
@@ -576,13 +598,21 @@ public final class MasteringActivity extends Activity {
    var bg=Home.bg(this,on?Home.MAIN_ACTION:Home.CARD);
    if(on)bg.setStroke(Home.px(this,2),Home.ACCENT);b.setBackground(bg);
   }
-  exportNav.setVisibility(page>=4?View.GONE:View.VISIBLE);
+  nav.setVisibility(page>0&&page<4?View.VISIBLE:View.GONE);
+  navSecond.setVisibility(landscape&&page>0&&page<4?View.VISIBLE:View.GONE);
+  refreshGuidedActions();
   if(page==4)folderAuto.setVisibility(!album.isEmpty()&&position(mode)==0?View.VISIBLE:View.GONE);
   scroll.scrollTo(0,0);
   // Marshal the scroll after layout as hidden pages may have had a different height.
   scroll.post(()->{if(pageIndex==page)scroll.scrollTo(0,0);});
  }
 
+ private void refreshGuidedActions(){
+  boolean selected=source!=null;
+  if(quickAuto!=null){quickAuto.setVisibility(selected?View.VISIBLE:View.GONE);quickAuto.setEnabled(selected&&active==null);}
+  if(listenStep!=null){listenStep.setVisibility(selected?View.VISIBLE:View.GONE);listenStep.setText(compareFile==null?"Прослушайте исходник или нажмите «Улучшить автоматически»":"3. Сравните оригинал и результат, затем сохраните");}
+  if(exportNav!=null)exportNav.setVisibility(pageIndex>=4||pageIndex==0&&compareFile==null?View.GONE:View.VISIBLE);
+ }
  private LinearLayout section(LinearLayout parent,String title,boolean open){
   LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
   body.setPadding(Home.px(this,6),0,Home.px(this,6),Home.px(this,9));
@@ -862,7 +892,7 @@ public final class MasteringActivity extends Activity {
   });
  }
  private void select(MasterBackend.Source s){
-  clearCompare();source=s;analysis=null;sourceLabel.setText(album.isEmpty()?"Обработка на телефоне. Исходник не меняется.":"В папке "+album.size()+" треков. Выбери трек для прослушивания.");
+  clearCompare();source=s;analysis=null;refreshGuidedActions();sourceLabel.setText(album.isEmpty()?"Обработка на телефоне. Исходник не меняется.":"В папке "+album.size()+" треков. Выбери трек для прослушивания.");
   compare.setVisibility(View.VISIBLE);
   trackTitle.setText(s.name());
   inputMeasurements.setText("Трек ещё не измерен.");shortTerm.update(null);updateEqGraph();
@@ -1027,7 +1057,7 @@ public final class MasteringActivity extends Activity {
    "\nTrue Peak: "+metric(a.truePeakDbtp(),"")+" → "+metric(b.truePeakDbtp()," dBTP")+
    "\nLRA: "+metric(a.lra(),"")+" → "+metric(b.lra()," LU");
   if(saved&&r.saved()!=null)delta+="\nСохранена отдельная копия.";
-  resultText.setText(delta);resultText.setVisibility(View.VISIBLE);if(!saved){showPage(0);scroll.scrollTo(0,0);}status.setText(saved?"Файл экспортирован.":"Обработанная версия готова к сравнению.");
+  resultText.setText(delta);resultText.setVisibility(View.VISIBLE);if(!saved){showPage(0);scroll.scrollTo(0,0);}refreshGuidedActions();status.setText(saved?"Файл экспортирован.":"Обработанная версия готова к сравнению.");
   appendLog(delta);
  }
  private static String toneSummary(MasterDsp.Settings d){
@@ -1168,6 +1198,7 @@ public final class MasteringActivity extends Activity {
  private void setWorking(boolean working){
   for(View view:controls)view.setEnabled(!working);
   if(!working)bitrate.setEnabled(position(format)==4);
+  refreshGuidedActions();
   stop.setVisibility(working?View.VISIBLE:View.GONE);stop.setEnabled(working);
   progress.setVisibility(working?View.VISIBLE:View.GONE);progress.setIndeterminate(working);progress.setProgress(0);
   if(working){if(compare!=null)compare.pause();getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}
@@ -1184,6 +1215,7 @@ public final class MasteringActivity extends Activity {
   runOnUiThread(()->{if(!destroyed&&!isFinishing()&&!isDestroyed())run.run();});
  }
  private void back(){
+  if(active==null&&pageIndex==5&&directAlbum){finish();return;}
   if(active==null&&pageIndex>0){showPage(0);return;}
   if(active==null){finish();return;}
   new AlertDialog.Builder(this).setTitle("Остановить обработку?")

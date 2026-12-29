@@ -75,6 +75,7 @@ public final class ShortsLowCharge162Test {
  @Test public void scenePickerAt13PercentOffersManualWithoutRunningScan() throws Exception {
   try(var controller=Robolectric.buildActivity(Home.class).setup()){
    var h=controller.get();charge(h,13);h.showPanel("shorts");
+   assertTrue(button(h.panels.get("shorts"),"Дополнительные возможности Shorts").performClick());
    var picker=choose(h,"Собрать по сценам · 9:16");
    assertTrue(button(picker.getWindow().getDecorView(),"Файлы").performClick());
    var launch=shadowOf(h).getNextStartedActivityForResult();assertNotNull(launch);
