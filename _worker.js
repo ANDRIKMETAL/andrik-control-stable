@@ -25094,26 +25094,6 @@ async function studioDownload164(request,env,url,filename){
   if(object.size!==entry.size||object.customMetadata?.sha256!==entry.sha)return new Response('Not available',{status:503,headers:{'cache-control':'no-store'}});
   return new Response(request.method==='HEAD'?null:object.body,{headers:{'content-type':entry.type,'content-length':String(entry.size),'content-disposition':'attachment; filename="'+filename+'"','cache-control':'public, max-age=3600','x-content-type-options':'nosniff','x-andrik-sha256':entry.sha}});
 }
-async function studioStage164(request,env,url,filename){
-  if(request.method!=='PUT'||Date.now()>1798561600000)return new Response(null,{status:404});
-  const tok=request.headers.get('x-studio-release-token')||'';
-  if(!/^[a-f0-9]{64}$/.test(tok))return new Response(null,{status:404});
-  const sig=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(tok))),b=>b.toString(16).padStart(2,'0')).join('');
-  if(sig!=='c2544dbdb4a4a8b6c71637994ca348c4dfc7b6b95fae2dc280234ce596d57914')return new Response(null,{status:404});
-  const entry=Object.hasOwn(STUDIO_RELEASE_164,filename)?STUDIO_RELEASE_164[filename]:null;
-  if(!entry||request.headers.get('content-length')!==String(entry.size)||!request.body)return new Response(null,{status:400});
-  const bucket=getMusicBucketR314(env);
-  if(!bucket)return new Response(null,{status:503});
-  const key='studio/164/'+filename;
-  const prev=await bucket.head(key);
-  if(prev)return new Response(null,{status:409});
-  try{
-    const digest=Uint8Array.from(entry.sha.match(/../g),b=>parseInt(b,16)).buffer;
-    const object=await bucket.put(key,request.body,{sha256:digest,onlyIf:new Headers({'If-None-Match':'*'}),httpMetadata:{contentType:entry.type,contentDisposition:'attachment; filename="'+filename+'"'},customMetadata:{sha256:entry.sha,source:'ANDRIK Studio 164 beta'}});
-    if(!object||object.size!==entry.size)return new Response(null,{status:409});
-    return new Response(JSON.stringify({ok:true,size:object.size,sha256:entry.sha}),{headers:{'content-type':'application/json','cache-control':'no-store'}});
-  }catch(_){return new Response(null,{status:422});}
-}
 
 export default {
 async scheduled(controller, env, ctx) {
@@ -25144,7 +25124,6 @@ async fetch(request, env, ctx) {
 const url = new URL(request.url);
 const normalizedPath = url.pathname.replace(/\/+$/, '') || '/';
 const hostname = url.hostname.toLowerCase();
-if(url.pathname.startsWith('/api/studio-stage-164/'))return studioStage164(request,env,url,url.pathname.slice('/api/studio-stage-164/'.length));
 if(url.pathname.startsWith('/api/studio-download/164/'))return studioDownload164(request,env,url,url.pathname.slice('/api/studio-download/164/'.length));
 if (hostname === 'andrikmetal.com' && (url.pathname.startsWith('/api/awakening-export/'))) return awakeningDelivery(request, env, url);
 const isControlHost = hostname === 'control.andrikmetal.com';
