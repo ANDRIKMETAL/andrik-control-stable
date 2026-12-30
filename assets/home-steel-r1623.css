@@ -487,3 +487,34 @@ h2 + p { margin-top: 12px }
 @media (forced-colors: active) {
   main :is(h1,h2) { color: CanvasText; background: none; filter: none }
 }
+
+/* R20261230: preserve the entire portrait loop and leave room for its actions. */
+#clips .h-feature-img, #covers .h-feature-img {
+  object-position: center;
+  object-fit: contain;
+  background: #080b10;
+}
+@media (max-width: 760px) {
+  .h-hero {
+    --hero-frame-width: min(94vw, 360px, max(120px, calc((100svh - var(--nav) - 156px) * .5625)));
+    padding-bottom: 16px;
+  }
+  .h-hero-media {
+    width: min(85vw, 330px);
+    width: var(--hero-frame-width);
+    margin-inline: auto;
+    height: auto;
+    aspect-ratio: 9 / 16;
+  }
+  .h-hero-media :is(img,video) { object-fit: contain; object-position: center top; }
+  .h-hero-copy > .h-eyebrow { margin-top: 9px; }
+  .h-hero .h-actions { margin-top: 8px; }
+  .h-hero #singles { padding-top: 10px; margin-top: 10px; }
+  .h-hero .h-motion {
+    top: 8px;
+    right: max(8px, calc((100% - var(--hero-frame-width)) / 2 + 8px));
+    width: 44px;
+    height: 44px;
+  }
+  #clips .h-feature-img, #covers .h-feature-img { aspect-ratio:16/9; }
+}
