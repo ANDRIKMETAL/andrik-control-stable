@@ -139,3 +139,7 @@ h2 { font-size: clamp(16px,2.4vw,22px); margin: 0; overflow-wrap: anywhere }
   .watch:hover .title,.download:hover,nav a:hover,#close:hover,.brand:hover { color: var(--gold) }
   .preview:hover,#save:hover { color: white }
 }
+
+/* Featured section artwork; keep the whole landscape reference visible. */
+.clips-hero {max-width:720px;margin:14px auto 0;border-radius:16px;overflow:hidden;}
+.clips-hero img {display:block;width:100%;height:auto;object-fit:contain;}
