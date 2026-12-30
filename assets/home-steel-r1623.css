@@ -311,9 +311,26 @@ h2 + p { margin-top: 12px }
 .h-community { align-items: stretch }
 .h-community section { padding: clamp(20px, 2.4vw, 36px); border-radius: 6px; background: #101115 }
 .h-community h2 { font-size: clamp(24px, 2vw, 32px) }
-#inspiration { background: linear-gradient(90deg,#080b10f7 5%,#080b10ba 48%,#080b1024),url(andrik-lira-trika-v58.webp) center 38%/cover }
-#inspiration p { color: #efefef; max-width: 28ch }
-#inspiration .h-text-link { margin-top: 18px }
+#inspiration {
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  justify-content:center;
+  text-align:left;
+  min-height:210px;
+  aspect-ratio:16/9;
+  padding-right:44%;
+  background:linear-gradient(90deg,#05090da8 0%,#05090d42 40%,transparent 65%),url(home-origins-lyra-20261230.webp) right center/cover no-repeat;
+}
+#inspiration h2 {text-wrap:wrap;}
+#inspiration p { color:#efefef;max-width:28ch; }
+#inspiration .h-text-link { margin-top:12px; }
+@media (max-width:760px) {
+  #inspiration {padding:16px 44% 12px 16px;min-height:210px;}
+  #inspiration h2 {font-size:clamp(18px,5.1vw,23px);line-height:1.13;}
+  #inspiration p {font-size:clamp(12px,3.55vw,15px);line-height:1.4;margin-top:8px;}
+  #inspiration .h-text-link {font-size:clamp(12px,3.5vw,14px);gap:5px;margin-top:6px;}
+}
 .platform-mini-grid,.footer-email,.footer-links,.footer-grid,.h-support,.h-support-qr { display: flex; align-items: center }
 .platform-mini-grid { flex-wrap: wrap; margin: 12px 0 2px -10px }
 .platform-mini-card { display: grid; place-items: center; height: 44px; width: 44px }
