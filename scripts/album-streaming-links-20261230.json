@@ -1,0 +1,96 @@
+{
+  "illusion": {
+    "title": "Illusion of Life",
+    "upc": "823000817207",
+    "tracks": 11,
+    "links": {
+      "spotify": "https://open.spotify.com/album/75Xp5YlFl91z5c1yT1n1KU",
+      "youtubeMusic": "https://music.youtube.com/playlist?list=OLAK5uy_nV6qj1lsMht8quAyaSk8e5ZvQVp0TOEmM",
+      "appleMusic": "https://music.apple.com/sk/album/illusion-of-life/6783139947",
+      "amazonMusic": "https://music.amazon.com/albums/B0H6F41L25",
+      "deezer": "https://www.deezer.com/album/1012085031",
+      "pandora": "https://www.pandora.com/AL:67594184",
+      "tidal": "https://tidal.com/album/illusion-of-life/535767495"
+    }
+  },
+  "ocean": {
+    "title": "Ocean",
+    "upc": "823000952083",
+    "tracks": 10,
+    "links": {
+      "spotify": "https://open.spotify.com/album/3ioFAprVi3B2GOXWgK15BQ",
+      "youtubeMusic": "https://music.youtube.com/playlist?list=OLAK5uy_n8OK-jnwkvjbDr-MmW3mmkceXtXx8RDGs",
+      "appleMusic": "https://music.apple.com/sk/album/ocean/6792855113",
+      "amazonMusic": "https://music.amazon.com/albums/B0H9NYQ18C",
+      "deezer": "https://www.deezer.com/album/1033813802",
+      "pandora": "https://www.pandora.com/AL:68392333"
+    }
+  },
+  "trika": {
+    "title": "TRIKA",
+    "upc": "682286517351",
+    "tracks": 17,
+    "links": {
+      "spotify": "https://open.spotify.com/album/6SqB37GotZc8XqHh5MTlDy",
+      "youtubeMusic": "https://music.youtube.com/playlist?list=OLAK5uy_kwBXo5kmbLBvDgSO7Cnd-9BJBezQkV2bo",
+      "appleMusic": "https://music.apple.com/sk/album/trika/6798122198",
+      "amazonMusic": "https://music.amazon.com/albums/B0HDKGPLZ3",
+      "deezer": "https://www.deezer.com/album/1049553292",
+      "pandora": "https://www.pandora.com/AL:69010083",
+      "qobuz": "https://www.qobuz.com/ca-en/album/trika-andrik/umk4a51nekvhs"
+    }
+  },
+  "beyond": {
+    "title": "BEYOND",
+    "upc": "676126621797",
+    "tracks": 16,
+    "links": {
+      "spotify": "https://open.spotify.com/album/4xhZDrhV8SmHzMOw7kX2ae",
+      "youtubeMusic": "https://music.youtube.com/playlist?list=OLAK5uy_lhSLqnftrXxdsLohdu9AQ7W9300_dvU9Y",
+      "appleMusic": "https://music.apple.com/sk/album/beyond/6810766633",
+      "amazonMusic": "https://music.amazon.com/albums/B0HJMX7QGG",
+      "deezer": "https://www.deezer.com/album/1076929882",
+      "pandora": "https://www.pandora.com/AL:69704032",
+      "qobuz": "https://www.qobuz.com/gb-en/album/beyond-andrik/j7pcwfmd2y2i6"
+    }
+  },
+  "silent": {
+    "title": "Silent (Тишина)",
+    "upc": "676126199739",
+    "tracks": 20,
+    "links": {
+      "spotify": "https://open.spotify.com/album/3r9B1jAlcpM9wOvAptTvSM",
+      "youtubeMusic": "https://music.youtube.com/playlist?list=OLAK5uy_kmzUPliQduZ4MMVT0vOQU52JYI1dKgG-4",
+      "appleMusic": "https://music.apple.com/sk/album/silent-%D1%82%D0%B8%D1%88%D0%B8%D0%BD%D0%B0/6819970252",
+      "amazonMusic": "https://music.amazon.com/albums/B0HLQPTTCB",
+      "deezer": "https://www.deezer.com/album/1116531372",
+      "pandora": "https://www.pandora.com/AL:69909941"
+    }
+  },
+  "no-one-to-become": {
+    "title": "NO ONE TO BECOME",
+    "upc": "680716582276",
+    "tracks": 12,
+    "links": {
+      "spotify": "https://open.spotify.com/album/3jp1zRz2OioVvdYlB7P3TH",
+      "youtubeMusic": "https://music.youtube.com/playlist?list=OLAK5uy_nNr7qsH023-8uDwz3cpFSfNAOr5KMBAzg",
+      "appleMusic": "https://music.apple.com/sk/album/no-one-to-become/6840502879",
+      "amazonMusic": "https://music.amazon.com/albums/B0HSZN8NCK",
+      "deezer": "https://www.deezer.com/album/1144657001",
+      "pandora": "https://www.pandora.com/AL:70686272"
+    }
+  },
+  "vne-imen": {
+    "title": "ВНЕ ИМЁН",
+    "upc": "674430602075",
+    "tracks": 11,
+    "links": {
+      "spotify": "https://open.spotify.com/album/2mD31SAMkSboorxh55IPov",
+      "youtubeMusic": "https://music.youtube.com/playlist?list=OLAK5uy_k6-HHmgkn2RlrvE1oDtpTLbD3o1R7OhwI",
+      "appleMusic": "https://music.apple.com/sk/album/%D0%B2%D0%BD%D0%B5-%D0%B8%D0%BC%D1%91%D0%BD/6846913865",
+      "amazonMusic": "https://music.amazon.com/albums/B0HVDR4S32",
+      "deezer": "https://www.deezer.com/album/1180597101",
+      "pandora": "https://www.pandora.com/AL:71966637"
+    }
+  }
+}
