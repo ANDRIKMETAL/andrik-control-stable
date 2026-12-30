@@ -27,14 +27,12 @@
     });
   }
 
-  let going = false;
   function openSingles(event) {
     const target = event.target?.closest?.('a.andrik-singles-more');
-    if (!target) return;
+    if (!target || event.defaultPrevented || event.button > 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    if (going) return;
-    going = true;
+    // A cached page restored by Back retains its JS state. Never latch navigation.
     const go = new URL(SINGLE_URL, window.location.origin).href;
     try {
       if (window.top && window.top !== window) window.top.location.assign(go);
