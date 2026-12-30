@@ -122,3 +122,17 @@
 .studio-changelog-content ul {margin:0 0 16px;padding-inline-start:22px}
 .studio-changelog-content p {margin:0 0 16px}
 .studio-changelog-content p:last-child {margin-bottom:0}
+
+/* Single-row phone header: the back arrow retains its full accessible label. */
+@media(max-width:600px){
+  .studio-page-body .topbar .studio-page-nav {
+    flex-wrap:nowrap;min-height:52px;padding-block:2px;gap:5px;margin-inline:3vw;
+  }
+  .studio-page-body .studio-page-nav .brand {font-size:15px;letter-spacing:.1em;gap:5px;flex:none;}
+  .studio-page-body .studio-page-nav .brand svg {width:26px;}
+  .studio-page-body .studio-page-nav .studio-home-link {min-width:40px;min-height:44px;justify-content:center;margin-left:auto;position:relative;}
+  .studio-page-body .studio-page-nav .studio-home-link::before {content:"←";font-size:21px;line-height:1;color:#e5f7fb;}
+  .studio-page-body .studio-home-label {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+  .studio-page-body .studio-page-languages {gap:1px;margin-left:0;flex:none;}
+  .studio-page-body .studio-page-languages a {min-width:29px;min-height:44px;font-size:12px;}
+}
