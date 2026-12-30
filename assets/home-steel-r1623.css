@@ -519,7 +519,7 @@ h2 + p { margin-top: 12px }
   #clips .h-feature-img, #covers .h-feature-img { aspect-ratio:16/9; }
 }
 
-/* Radio and latest single are now the first two content rows below navigation. */
+/* Radio directly below navigation; latest single after the premiere. */
 .home-single-strip {
   background:#080d14;
   border-bottom:1px solid var(--line);
@@ -537,7 +537,7 @@ h2 + p { margin-top: 12px }
 .home-single-strip #latestSingleTitle { display:block; overflow-wrap:anywhere }
 .home-single-strip #playerError { margin:0 0 8px; }
 @media (min-width:761px) {
-  .h-hero {min-height:max(490px,calc(100svh - var(--nav) - var(--radio-height) - 64px));}
+  .h-hero {min-height:max(490px,calc(100svh - var(--nav) - var(--radio-height)));}
   #radio .h-radio-copy {max-width:62%;}
 }
 @media (max-width:760px) {
@@ -562,11 +562,17 @@ h2 + p { margin-top: 12px }
     width:100%;
     max-width:none;
     margin:0;
-    height:min(177.7778vw, max(220px, calc(100svh - var(--nav) - 220px)), 540px);
+    height:min(177.7778vw, max(240px, calc(100svh - var(--nav) - 154px)), 650px);
     aspect-ratio:auto;
   }
-  /* The owner asked for the whole frame to fill the width, with no side bars or cropping. */
-  .h-hero-media :is(img,video) {object-fit:fill;object-position:center;}
+  /* Let the entire 9:16 frame retain its geometry. A blurred poster fills any spare width. */
+  .h-hero-media {overflow:hidden;isolation:isolate;}
+  .h-hero-media::before {
+    content:"";position:absolute;inset:-18px;z-index:-1;
+    background:#050c13 url("/assets/vne-imen-poster.webp") center / cover no-repeat;
+    filter:blur(20px) brightness(.53);
+  }
+  .h-hero-media :is(img,video) {object-fit:contain;object-position:center;}
   .h-hero .h-motion {top:8px;right:10px;}
   .h-hero-copy > .h-eyebrow {margin-top:7px;}
   .h-hero .h-actions {margin-top:6px;gap:6px;}
