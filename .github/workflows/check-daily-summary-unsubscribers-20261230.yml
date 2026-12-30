@@ -1,0 +1,55 @@
+name: ANDRIK daily summary verification 20261230
+on:
+  push:
+    branches: [diagnostics/daily-summary-unsubscribers-20261230]
+    paths: [.github/workflows/check-daily-summary-unsubscribers-20261230.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read existing scheduled summary and archived metric
+        env:
+          ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json,os,re,urllib.request,urllib.error
+          host='https://andrikmetal.com'
+          date='2026-12-30'
+          window='2026-12-29'
+          def fetch(path):
+              req=urllib.request.Request(host+path,headers={'Authorization':'Bearer '+os.environ['ADMIN_KEY'],'Cache-Control':'no-cache','Accept':'application/json','User-Agent':'ANDRIK-owner-summary-verification'},method='GET')
+              try:
+                  with urllib.request.urlopen(req,timeout=25) as r:
+                      return r.status,json.load(r)
+              except urllib.error.HTTPError as e:
+                  return e.code,{}
+              except Exception:
+                  return 'error',{}
+          if not os.environ.get('ADMIN_KEY'):
+              print('ACCESS_UNAVAILABLE')
+              raise SystemExit(1)
+          status,hist=fetch('/api/push/history?limit=100')
+          print('PUSH_HTTP',status)
+          rows=[r for r in hist.get('history',[]) if r.get('type')=='daily-summary' and r.get('source')=='central-cron' and isinstance(r.get('details'),dict) and r['details'].get('localDate')==date and r['details'].get('windowKey')==window]
+          print('EXACT_WINDOW_MATCHES',len(rows))
+          for r in rows:
+              allowed_status=r.get('status') if r.get('status') in ['sent','failed','pending','skipped'] else 'other'
+              print('PUSH_STATUS',allowed_status,'window',window,'OneSignal-ID-present',bool(r.get('oneSignalId')))
+              match=re.search(r'(?:\d+\s+отпис(?:ка|ки|ок)\s+\(зафикс\.\)|Отписки:\s*нет данных)',str(r.get('message','')))
+              print('UNSUBSCRIBE_LINE',match.group(0) if match else 'MISSING')
+              m=r.get('details',{}).get('metrics',{})
+              if isinstance(m,dict):
+                  v=m.get('youtubeUnsubscribers','MISSING')
+                  print('PUSH_UNSUBSCRIBERS',v if isinstance(v,int) or v is None or v=='MISSING' else 'invalid')
+          status,arc=fetch('/api/control/daily-summary/archive/day?window='+window)
+          print('ARCHIVE_HTTP',status)
+          if arc.get('windowKey')==window and arc.get('ok'):
+              v=arc.get('summary',{}).get('youtubeUnsubscribers','MISSING')
+              print('ARCHIVE_WINDOW',window,'PUSH_SENT_TIMESTAMP_PRESENT',bool(arc.get('pushSentAt')))
+              print('ARCHIVE_UNSUBSCRIBERS',v if isinstance(v,int) or v is None or v=='MISSING' else 'invalid')
+          else:
+              print('ARCHIVE_MATCH_MISSING')
+          PY
