@@ -1,0 +1,56 @@
+name: ANDRIK holiday overlay - read only preflight
+on:
+  push:
+    branches: [diagnostics/holiday-overlay-preflight-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: andrik-radio-production
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Current YouTube live status and VPS headroom (read only)
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+          ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do test -n "${!v}"; done
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+          python3 - <<'PY'
+          import json,os,urllib.request
+          try:
+              with urllib.request.urlopen(urllib.request.Request('https://andrikmetal.com/api/control/youtube-live-r565?fresh=1',headers={'x-admin-key':os.environ.get('ADMIN_KEY','')}),timeout=45) as r:d=json.load(r)
+              print('YOUTUBE',json.dumps({k:d.get(k) for k in ('ok','videoId','active','lifeCycleStatus','streamStatus','healthStatus','healthSource','actualStartTime','enableAutoStop','enableAutoStart')},ensure_ascii=False),flush=True)
+          except Exception as e:print('YOUTUBE_UNAVAILABLE',type(e).__name__,flush=True)
+          PY
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I -' <<'PY'
+          import json,time,hashlib,os,subprocess
+          from pathlib import Path
+          from urllib.request import urlopen
+          def status():
+              with urlopen('http://127.0.0.1:8080/status',timeout=5) as r:return json.load(r)
+          def cpu():
+              x=[int(v) for v in Path('/proc/stat').read_text().splitlines()[0].split()[1:9]];return sum(x),x[3]+x[4]
+          previous=None
+          for i in range(5):
+              s=status();m=s['runtimeMetricsR1160K'];w=s.get('watchdogR1293',{}).get('r792',{});p=m['rotationAudit']['preparation'];c=cpu();now=time.monotonic()
+              row={'version':s.get('version'),'healthy':s.get('transportHealthy'),'publisherRunning':s.get('publisherRunning'),'publisher':m.get('publisherPid'),'node':m.get('nodePid'),'uptime':m.get('nodeUptimeSeconds'),'engineDirect':s.get('directYoutubeR1335',{}).get('enabled'),'lanes':w.get('lanes'),'expected':w.get('expected'),'backupHold':s.get('safeRestartBackupHoldActiveR1287'),'cpuStatus':p.get('cpu'),'load':p.get('load'),'clipPrepActive':bool(p.get('current')),'audioBytes':m.get('audioBytesSubmitted'),'videoFrames':m.get('actualVideoFramesSubmitted')}
+              if previous:
+                  prev,cp,t=previous;dt=now-t;row['cpuMeasured']=round(100*(1-(c[1]-cp[1])/max(1,c[0]-cp[0])),1);row['videoFps']=round((row['videoFrames']-prev['videoFrames'])/dt,2);row['audioBytesPerSecond']=round((row['audioBytes']-prev['audioBytes'])/dt)
+              print('SAMPLE',json.dumps(row,ensure_ascii=False),flush=True);previous=(row,c,now);time.sleep(4)
+          path=Path('/opt/andrik-radio/radio247/server.mjs');source=path.read_text()
+          print('SOURCE',hashlib.sha256(source.encode()).hexdigest(),'overlay_anchor',source.count('if(!filmPlaying&&isFrame&&Buffer.isBuffer(chunk))overlayHostAvCameraR1397(chunk);'),'direct_master', 'const DIRECT_YOUTUBE_MASTER_R1335 = true' in source,flush=True)
+          p=subprocess.run(['systemctl','show','andrik-radio.service','-p','ActiveState','-p','SubState','-p','ActiveEnterTimestamp','-p','MainPID','-p','Restart'],capture_output=True,text=True,timeout=10)
+          print('SERVICE',p.stdout.strip().replace('\n',' '),flush=True)
+          print('HOLD_UNITS',subprocess.run(['systemctl','list-unit-files','--no-legend','--no-pager','*backup*hold*'],capture_output=True,text=True,timeout=10).stdout[:500],flush=True)
+          PY
