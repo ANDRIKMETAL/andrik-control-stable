@@ -1,0 +1,13 @@
+const {paint,N,W,H}=require('./holiday.cjs');
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const frame=Buffer.alloc(N,128);frame.fill(38,0,W*H);
+const base=Buffer.from(frame), before=Buffer.from(frame);
+paint(frame,0);
+assert.equal(frame.length,N);assert.equal(frame[(28+80)*W+1552+80]!==before[(28+80)*W+1552+80],true);
+for(let y=20;y<192;y++)assert(frame.subarray(y*W+1720,y*W+1918).equals(base.subarray(y*W+1720,y*W+1918)),'QR area changed');
+const first=Buffer.from(frame);base.copy(frame);paint(frame,100);assert(!first.equals(frame),'snow does not move');
+fs.writeFileSync(__dirname+'/preview.yuv',frame);
+for(let i=0;i<1000;i++)paint(frame,i);
+const n=6000;let start=process.hrtime.bigint();for(let i=0;i<n;i++)paint(frame,i);
+let us=Number(process.hrtime.bigint()-start)/1000/n;
+console.log(JSON.stringify({frames:n,microsecondsPerFrame:us,percentOneCoreAt25fps:us/400,format:'1920x1080 yuv420p',qrUntouched:true,motion:true}));
