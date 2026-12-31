@@ -1,0 +1,60 @@
+name: ANDRIK clip cache and ticker diagnosis - read only
+on:
+  push:
+    branches: [diagnostics/clip-cache-20261231-0858]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check cache readiness and cosmetic refresh reasons
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do test -n "${!v}"; done
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I -' <<'PY'
+          import json,os,datetime,re
+          from pathlib import Path
+          from urllib.request import urlopen
+          def out(k,v): print(k,json.dumps(v,ensure_ascii=False),flush=True)
+          def clean(s):return ' '.join(s.split())
+          def mtime(p):return datetime.datetime.fromtimestamp(p.stat().st_mtime,datetime.timezone.utc).isoformat()
+          with urlopen('http://127.0.0.1:8080/status',timeout=6) as r:s=json.load(r)
+          a=s['runtimeMetricsR1160K']['rotationAudit']; c=a.get('preparation',{}).get('current') or {};g=s.get('clipCpuGuardR1528',{})
+          q=s.get('clipPreparationR1469',{});root=Path('/var/cache/andrik-radio-r622'); cache=root/'clips'
+          src=Path('/opt/andrik-radio/radio247/server.mjs').read_text()
+          prefix=re.search(r"return !existsSync\(marker\)\|\|readFileSync\(marker,'utf8'\)!==\('([^']+)\\n'\+tickerTextR1434\(\)\)",src)
+          prefix=prefix.group(1) if prefix else 'R1469-CLIP-TICKER-TIGHT26-H32-B18'
+          ticker=clean((root/'live-ticker.txt').read_text())
+          out('STATE',{'current':{k:v for k,v in c.items() if isinstance(v,(str,int,float,bool,type(None))) and not any(x in k.lower() for x in ('url','token','key','path','file','secret','auth'))},'tickerRefresh':q.get('tickerRefresh'),'tickerTitle':q.get('tickerTitle'),'pending':q.get('pending'),'ready':g.get('readyR1632'),'total':g.get('totalR1632'),'deferred':g.get('deferred'),'guard':g.get('cpuPercent'),'tickerRevision':prefix,'tickerChangedAt':mtime(root/'live-ticker.txt')})
+          out('LIBRARY',a.get('clips'))
+          found=[]
+          for titlefile in cache.glob('*.r787-ready.mp4.title.txt'):
+              title=titlefile.read_text().strip().removeprefix('КЛИП • ANDRIK — ')
+              if not titlefile.read_text().startswith('КЛИП • ANDRIK — '):continue
+              ready=Path(str(titlefile).removesuffix('.title.txt'))
+              original=Path(str(ready).replace('.r787-ready.mp4','.mp4'))
+              if not ready.is_file():continue
+              marker=Path(str(ready)+'.ticker-applied-r1436.txt')
+              m=marker.read_text() if marker.is_file() else ''
+              parts=m.split('\n',1)
+              row={'title':title,'readyMB':round(ready.stat().st_size/1e6,1),'readyModified':mtime(ready),'sourceExists':original.is_file(),'audioMarker':Path(str(ready)+'.music-r1135-avsync-zero-pts').is_file(),
+                   'tickerMarkerExists':marker.is_file(),'tickerLayoutCurrent':len(parts)>1 and parts[0]==prefix,'tickerTextCurrent':len(parts)>1 and clean(parts[1])==ticker,
+                   'markerModified':mtime(marker) if marker.is_file() else None,'partFiles':len(list(cache.glob(ready.name+'.part-*.mp4')))}
+              if original.is_file():row['readyNewerThanSource']=ready.stat().st_mtime>=original.stat().st_mtime
+              found.append(row)
+          out('CACHE',found)
+          out('COUNTS',{'files':len(found),'stale':sum(not(x['tickerLayoutCurrent'] and x['tickerTextCurrent']) for x in found),'current':sum(x['tickerLayoutCurrent'] and x['tickerTextCurrent'] for x in found)})
+          # Source-only audit of implemented policy, no source output/credentials.
+          out('POLICY',{'tickerRefreshFunction':src.count('function refreshOnePreparedClipTickerR1457('),'refreshTimer':src.count('refreshOnePreparedClipTickerR1457();'),'skipReady': 'preparedClipValidR742(sourcePath,readyPath,item) && (!preparedClipTickerStaleR1434(readyPath,item)||!clipTickerRefreshPermitsR1457.has(readyPath))' in src})
+          PY
