@@ -1,0 +1,16 @@
+name: ANDRIK holiday visibility v3 test
+on:
+  push:
+    branches: [prototype/holiday-visibility-v3-20261231]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd ops/radio/holiday-2027
+          node --check overlay-v3.js
+          node test-v3.cjs
