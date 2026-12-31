@@ -1,7 +1,7 @@
 name: ANDRIK holiday overlay - read only preflight
 on:
   push:
-    branches: [diagnostics/holiday-overlay-preflight-20261231-0930]
+    branches: [diagnostics/holiday-onair-20261231-0944]
 permissions:
   contents: read
 concurrency:
@@ -42,9 +42,9 @@ jobs:
           def cpu():
               x=[int(v) for v in Path('/proc/stat').read_text().splitlines()[0].split()[1:9]];return sum(x),x[3]+x[4]
           previous=None
-          for i in range(5):
+          for i in range(8):
               s=status();m=s['runtimeMetricsR1160K'];w=s.get('watchdogR1293',{}).get('r792',{});p=m['rotationAudit']['preparation'];c=cpu();now=time.monotonic()
-              row={'version':s.get('version'),'healthy':s.get('transportHealthy'),'publisherRunning':s.get('publisherRunning'),'publisher':m.get('publisherPid'),'node':m.get('nodePid'),'uptime':m.get('nodeUptimeSeconds'),'engineDirect':s.get('directYoutubeR1335',{}).get('enabled'),'lanes':w.get('lanes'),'expected':w.get('expected'),'backupHold':s.get('safeRestartBackupHoldActiveR1287'),'cpuStatus':p.get('cpu'),'load':p.get('load'),'clipPrepActive':bool(p.get('current')),'clipTitle':(p.get('current') or {}).get('title'),'clipPercent':(p.get('current') or {}).get('percent'),'tickerRefresh':s.get('clipPreparationR1469',{}).get('tickerRefresh'),'audioBytes':m.get('audioBytesSubmitted'),'videoFrames':m.get('actualVideoFramesSubmitted')}
+              row={'version':s.get('version'),'healthy':s.get('transportHealthy'),'publisherRunning':s.get('publisherRunning'),'publisher':m.get('publisherPid'),'node':m.get('nodePid'),'uptime':m.get('nodeUptimeSeconds'),'engineDirect':s.get('directYoutubeR1335',{}).get('enabled'),'lanes':w.get('lanes'),'expected':w.get('expected'),'backupHold':s.get('safeRestartBackupHoldActiveR1287'),'cpuStatus':p.get('cpu'),'load':p.get('load'),'clipPrepActive':bool(p.get('current')),'clipTitle':(p.get('current') or {}).get('title'),'clipPercent':(p.get('current') or {}).get('percent'),'tickerRefresh':s.get('clipPreparationR1469',{}).get('tickerRefresh'),'holiday':s.get('holidayOverlayR2027'),'audioBytes':m.get('audioBytesSubmitted'),'videoFrames':m.get('actualVideoFramesSubmitted')}
               if previous:
                   prev,cp,t=previous;dt=now-t;row['cpuMeasured']=round(100*(1-(c[1]-cp[1])/max(1,c[0]-cp[0])),1);row['videoFps']=round((row['videoFrames']-prev['videoFrames'])/dt,2);row['audioBytesPerSecond']=round((row['audioBytes']-prev['audioBytes'])/dt)
               print('SAMPLE',json.dumps(row,ensure_ascii=False),flush=True);previous=(row,c,now);time.sleep(4)
