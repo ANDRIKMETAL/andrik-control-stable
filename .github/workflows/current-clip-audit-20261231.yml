@@ -1,0 +1,36 @@
+name: ANDRIK current clip preparation - read only
+on:
+  push:
+    branches: [diagnostics/current-clip-20261231-0852]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read current preparation status
+        env:
+          HOST: ${{ secrets.RADIO_SSH_HOST }}
+          USER: ${{ secrets.RADIO_SSH_USER }}
+          KEY: ${{ secrets.RADIO_SSH_PRIVATE_KEY }}
+          HOST_KEY: ${{ secrets.RADIO_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY HOST_KEY; do test -n "${!v}"; done
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+          ssh -i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 "$USER@$HOST" 'sudo -n /usr/bin/python3 -I -' <<'PY'
+          import json, time
+          from urllib.request import urlopen
+          for i in range(2):
+              with urlopen('http://127.0.0.1:8080/status',timeout=6) as r:s=json.load(r)
+              a=s.get('runtimeMetricsR1160K',{}).get('rotationAudit',{})
+              p=a.get('preparation',{})
+              c=p.get('current') or {};g=s.get('clipCpuGuardR1528',{})
+              # Report presentation/progress fields only, never source URLs.
+              print('PREP',json.dumps({'current':{k:v for k,v in c.items() if isinstance(v,(str,int,float,bool,type(None))) and not any(x in k.lower() for x in ('url','token','key','path','file','secret','auth'))},'wait':p.get('wait'),'cpu':p.get('cpu'),'ready':g.get('readyR1632'),'total':g.get('totalR1632'),'encoding':g.get('encoding'),'downloading':g.get('downloadingClip'),'unreadyTitles':[x.get('title') for x in a.get('clips',[]) if not x.get('ready')]},ensure_ascii=False),flush=True)
+              if i==0:time.sleep(3)
+          PY
