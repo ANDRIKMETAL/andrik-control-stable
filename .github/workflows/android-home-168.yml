@@ -1,7 +1,7 @@
 name: ANDRIK Mobile 168 panorama
 on:
   push:
-    branches: [android-unified-compact-home-168-qa]
+    branches: [android-unified-compact-home-168-final]
   workflow_dispatch:
 permissions:
   contents: read

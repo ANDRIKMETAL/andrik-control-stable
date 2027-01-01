@@ -31,7 +31,7 @@ public final class AppNavigationRegression144Test {
    }
    assertTrue(button(home.hub,"Другие инструменты").performClick());
    for(String[] route:new String[][]{
-    {"VPS · радио и SFTP","vps"},{"Video Master","video-master"},{"ИИ-помощник","assistant"},
+    {"VPS · SFTP","vps"},{"Video Master","video-master"},{"ИИ-помощник","assistant"},
     {"Управление экраном","screen"},{"Медиатека","media-library"},{"Файлы","files"},
     {"История заданий","history"},{"Состояние телефона","phone"}
    }){
@@ -41,6 +41,10 @@ public final class AppNavigationRegression144Test {
     assertEquals(View.GONE,home.panels.get("tools").getVisibility());assertNull(shadowOf(home).getNextStartedActivity());
     home.backInside();assertEquals("tools",home.activePanel);
    }
+   assertTrue(button(home.panels.get("tools"),"Настройки").performClick());assertEquals("settings",home.activePanel);
+   assertTrue(button(home.panels.get("settings"),"VPS · параметры и SSH-ключ").performClick());assertEquals("vps",home.activePanel);
+   home.backInside();assertEquals("settings",home.activePanel);
+   home.backInside();assertEquals("tools",home.activePanel);
    home.backInside();assertEquals("",home.activePanel);
   }
  }

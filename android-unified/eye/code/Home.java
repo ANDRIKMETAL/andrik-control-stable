@@ -208,6 +208,7 @@ public class Home extends Activity {
  // Only consume the Android Back button/edge gesture inside a panel.
  // At the hub Android keeps its normal return-to-previous-app behavior.
  String activePanel="";
+ private boolean settingsFromTools,vpsFromSettings;
  boolean panelBackRegistered;
  final android.window.OnBackInvokedCallback panelBack=this::backInside;
  void backInside(){
@@ -216,6 +217,8 @@ public class Home extends Activity {
     .setNegativeButton("Остаться",null).setPositiveButton("В главное меню",(d,w)->showPanel("")).show();
    return;
   }
+  if("vps".equals(activePanel)&&vpsFromSettings){showPanel("settings");return;}
+  if("settings".equals(activePanel)&&settingsFromTools){showPanel("tools");return;}
   showPanel(parentOf(activePanel));
  }
  static String parentOf(String key){
@@ -252,7 +255,7 @@ public class Home extends Activity {
  }
  void homeCards(){
   cardItem(hub,"exports","Готовые файлы","Открыть, прослушать или поделиться");
-  cardItem(hub,"tools","Другие инструменты","VPS, радио, ИИ, медиатека и настройки");
+  cardItem(hub,"tools","Другие инструменты","VPS, ИИ, медиатека и настройки");
   View spacer=new View(this);hub.addView(spacer,new LinearLayout.LayoutParams(-1,0,1));
   TextView fast=line("Что хотите сделать?",18,Color.WHITE);
   fast.setTypeface(Typeface.DEFAULT_BOLD);fast.setAccessibilityHeading(true);
@@ -280,7 +283,7 @@ public class Home extends Activity {
   capacity=line("",14,Color.WHITE);
   controlState=line("",12,SUBTLE);controlState.setPadding(0,0,0,0);
   list=target;
-  cardItem(target,"vps","VPS · радио и SFTP","Сервер, эфир и передача файлов");
+  cardItem(target,"vps","VPS · SFTP","Сервер и передача файлов");
   cardItem(target,"phone","Состояние телефона","Память, заряд и диагностика");
   cardItem(target,"video-master","Video Master","Проверка и просмотр видео");
   cardItem(target,"assistant","ИИ-помощник","EYE Agent · задачи и сценарии");
@@ -376,6 +379,8 @@ public class Home extends Activity {
  }
  void showPanel(String key){
   if(hub==null)return;
+  if("settings".equals(key)&&!"vps".equals(activePanel))settingsFromTools="tools".equals(activePanel);
+  if("vps".equals(key)&&!"vps".equals(activePanel))vpsFromSettings="settings".equals(activePanel);
   activePanel=panels.containsKey(key)?key:"";
   navigation.setText(activePanel.isEmpty()?"Настройки":"‹ Назад");
   syncPanelBack();
