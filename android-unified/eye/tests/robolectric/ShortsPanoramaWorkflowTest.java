@@ -35,6 +35,8 @@ public final class ShortsPanoramaWorkflowTest {
    assertEquals("Авто · по композиции",select.getSelectedItem());
    assertEquals("Панорама ↔",select.getItemAtPosition(4));
    var speed=take(root,SeekBar.class).get(0);
+   var amplitude=take(root,SeekBar.class).get(1);
+   assertEquals(100,amplitude.getProgress());
    assertEquals(View.GONE,((View)speed.getParent()).getVisibility());
    assertEquals(3,speed.getProgress());
    var full=take(root,CheckBox.class).get(0);
@@ -45,12 +47,14 @@ public final class ShortsPanoramaWorkflowTest {
    assertEquals(View.GONE,full.getVisibility());
    assertTrue(has(root,"плавно скользит"));
    assertEquals(View.VISIBLE,((View)speed.getParent()).getVisibility());
-   speed.setProgress(7);layout(root);
+   speed.setProgress(7);amplitude.setProgress(30);layout(root);
+   assertTrue(has(root,"Амплитуда панорамы · 30%"));
    assertTrue(has(root,"Скорость панорамы · 2×"));
    select.setSelection(1);layout(root);
    assertEquals(View.GONE,((View)speed.getParent()).getVisibility());
    select.setSelection(4);layout(root);
    assertEquals(7,speed.getProgress());
+   assertEquals(30,amplitude.getProgress());
    select.setSelection(0);layout(root);
    assertEquals(View.VISIBLE,full.getVisibility());
    assertTrue(full.isChecked());
@@ -85,6 +89,23 @@ public final class ShortsPanoramaWorkflowTest {
   assertTrue(translation(fast.getMatrix(67_000_000))<0);
   assertEquals(0f,translation(slow.getMatrix(70_000_000)),.001f);
   assertTrue(translation(fast.getMatrix(70_000_000))>0);
+ }
+ @Test public void amplitudeScalesTranslationButNotZoomOrPeriod(){
+  var full=new ShortsPanFrame(36_000,4,100);
+  var narrow=new ShortsPanFrame(36_000,4,30);
+  var center=new ShortsPanFrame(36_000,4,0);
+  full.configure(1920,1080);narrow.configure(1920,1080);center.configure(1920,1080);
+  for(long t=64_000_000;t<=100_000_000;t+=250_000){
+   Matrix a=full.getMatrix(t),b=narrow.getMatrix(t),c=center.getMatrix(t);
+   assertEquals(translation(a)*.3f,translation(b),.001f);
+   assertEquals(0f,translation(c),.001f);
+   float[] av=new float[9],bv=new float[9],cv=new float[9];
+   a.getValues(av);b.getValues(bv);c.getValues(cv);
+   assertEquals(av[Matrix.MSCALE_X],bv[Matrix.MSCALE_X],.001f);
+   assertEquals(av[Matrix.MSCALE_Y],cv[Matrix.MSCALE_Y],.001f);
+  }
+  narrow.configure(1080,1920);
+  assertEquals(0f,translation(narrow.getMatrix(64_000_000)),.001f);
  }
  private static float translation(Matrix matrix){
   float[] values=new float[9];matrix.getValues(values);return values[Matrix.MTRANS_X];

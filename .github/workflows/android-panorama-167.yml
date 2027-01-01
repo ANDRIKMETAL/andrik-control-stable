@@ -1,0 +1,54 @@
+name: ANDRIK Mobile 167 panorama
+on:
+  push:
+    branches: [android-unified-panorama-amplitude-167]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: android-unified
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: SDK and NDK
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
+      - name: Compile and test
+        working-directory: android-unified/eye
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
+          ORG_GRADLE_PROJECT_eyeExistingAppId: com.andrikmetal.eyelocal.v8.preview
+          ORG_GRADLE_PROJECT_eyeNextVersionCode: '167'
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          curl -fsSL --retry 3 https://deb.debian.org/debian/pool/main/l/lame/lame_3.100.orig.tar.gz -o "$RUNNER_TEMP/lame.tar.gz"
+          export LAME_SOURCE_ARCHIVE="$RUNNER_TEMP/lame.tar.gz"
+          bash test-host.sh
+          bash test-termux-update-167.sh
+          bash build.sh
+          gradle --no-daemon --console plain -PeyeRobolectric=true testDebugUnitTest
+          mkdir -p "$RUNNER_TEMP/andrik167"
+          apk=$(find build/outputs/apk/release -maxdepth 1 -name '*-unsigned.apk' -print -quit)
+          test -n "$apk"
+          dest="$RUNNER_TEMP/andrik167"
+          cp "$apk" "$dest/ANDRIK-Unified-167-unsigned.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$dest/ANDRIK-Unified-167-unsigned.apk" | sed -n "1p"
+          cp termux-update-167.sh check-update.sh ../docs/167-PANORAMA-AMPLITUDE-RU.md "$dest/"
+          (cd "$dest"; sha256sum ANDRIK-Unified-167-unsigned.apk > ANDRIK-Unified-167-unsigned.apk.sha256; cat ANDRIK-Unified-167-unsigned.apk.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ANDRIK-167-Termux
+          path: ${{ runner.temp }}/andrik167/
+          if-no-files-found: error
+          retention-days: 30
