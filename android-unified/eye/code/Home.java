@@ -98,38 +98,44 @@ public class Home extends Activity {
  // wrapped captions at the *final* column width; each tile then receives the
  // tallest measured height. No fixed maximum height or font-size override.
  private static final class HomeCardGrid extends ViewGroup {
-  final int gapX,gapY;int cellW,cellH;
-  HomeCardGrid(Context c){super(c);gapX=px(c,8);gapY=px(c,6);}
+  final int gapX,gapY,columns;int cellW,cellH;
+  HomeCardGrid(Context c,int columns){super(c);this.columns=columns;gapX=px(c,8);gapY=px(c,6);}
   protected void onMeasure(int ws,int hs){
    int width=MeasureSpec.getSize(ws),usable=Math.max(0,width-getPaddingLeft()-getPaddingRight());
-   cellW=Math.max(0,(usable-gapX)/2);cellH=0;int visible=0;
+   cellW=Math.max(0,(usable-gapX*(columns-1))/columns);cellH=0;int visible=0;
    int exactWidth=MeasureSpec.makeMeasureSpec(cellW,MeasureSpec.EXACTLY);
    for(int i=0;i<getChildCount();i++){View v=getChildAt(i);if(v.getVisibility()==GONE)continue;
     v.measure(exactWidth,MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
     cellH=Math.max(cellH,v.getMeasuredHeight());visible++;}
    int exactHeight=MeasureSpec.makeMeasureSpec(cellH,MeasureSpec.EXACTLY);
    for(int i=0;i<getChildCount();i++){View v=getChildAt(i);if(v.getVisibility()!=GONE)v.measure(exactWidth,exactHeight);}
-   int rows=(visible+1)/2;
+   int rows=(visible+columns-1)/columns;
    setMeasuredDimension(resolveSize(width,ws),resolveSize(getPaddingTop()+rows*cellH+Math.max(0,rows-1)*gapY+getPaddingBottom(),hs));
   }
   protected void onLayout(boolean changed,int l,int t,int r,int b){
    boolean rtl=getLayoutDirection()==View.LAYOUT_DIRECTION_RTL;int n=0;
    for(int i=0;i<getChildCount();i++){View v=getChildAt(i);if(v.getVisibility()==GONE)continue;
-    boolean start=(n%2==0)!=rtl;int x=start?getPaddingLeft():getWidth()-getPaddingRight()-cellW;
-    int y=getPaddingTop()+(n/2)*(cellH+gapY);v.layout(x,y,x+cellW,y+cellH);n++;}
+    int col=rtl?columns-1-n%columns:n%columns;int x=getPaddingLeft()+col*(cellW+gapX);
+    int y=getPaddingTop()+(n/columns)*(cellH+gapY);v.layout(x,y,x+cellW,y+cellH);n++;}
   }
  }
  private void layoutHub(List<OriginalView> views,boolean wide){
   restorePanel(hub,views);
-  for(int i=4;i<views.size();i++)if(views.get(i).view() instanceof Button card){
-   int x=px(this,wide?10:17);int y=px(this,10);card.setPadding(x,y,x,y);card.setCompoundDrawablePadding(px(this,wide?5:8));}
-  if(!wide||views.size()<5)return;
+  for(var v:views)if(v.view() instanceof Button card){
+   int x=px(this,wide?10:17),y=px(this,wide?8:10);
+   card.setPadding(x,y,x,y);card.setCompoundDrawablePadding(px(this,wide?5:8));
+  }
+  // The same native buttons stay reachable at the bottom in both orientations.
+  // Row order: two utility cards, flexible space, heading, three primary actions.
+  if(!wide||views.size()!=7)return;
   for(var v:views)detach(v.view());hub.removeAllViews();
-  LinearLayout columns=splitRow(hub);LinearLayout left=new LinearLayout(this);left.setOrientation(LinearLayout.VERTICAL);
-  HomeCardGrid right=new HomeCardGrid(this);right.setPadding(0,px(this,3),0,px(this,3));
-  var lp=new LinearLayout.LayoutParams(0,-2,.88f);lp.setMarginEnd(px(this,10));columns.addView(left,lp);columns.addView(right,new LinearLayout.LayoutParams(0,-2,1.12f));
-  for(int i=0;i<4;i++){var v=views.get(i);left.addView(v.view(),new LinearLayout.LayoutParams(v.params()));}
-  for(int i=4;i<views.size();i++)right.addView(views.get(i).view(),new ViewGroup.LayoutParams(-1,-2));
+  HomeCardGrid upper=new HomeCardGrid(this,2),lower=new HomeCardGrid(this,3);
+  hub.addView(upper,new LinearLayout.LayoutParams(-1,-2));
+  for(int i=0;i<2;i++)upper.addView(views.get(i).view(),new ViewGroup.LayoutParams(-1,-2));
+  hub.addView(views.get(2).view(),new LinearLayout.LayoutParams(views.get(2).params()));
+  hub.addView(views.get(3).view(),new LinearLayout.LayoutParams(views.get(3).params()));
+  hub.addView(lower,new LinearLayout.LayoutParams(-1,-2));
+  for(int i=4;i<7;i++)lower.addView(views.get(i).view(),new ViewGroup.LayoutParams(-1,-2));
  }
  private static final String RESPONSIVE_PAIR="ANDRIK-landscape-pair";
  private void layoutSimplePanel(LinearLayout panel,List<OriginalView> views,boolean wide){
@@ -147,7 +153,7 @@ public class Home extends Activity {
  }
  private void captureResponsive(){
   snapshot(hub);
-  for(String key:List.of("sound","phone","assistant","screen","shorts","files","settings","history","vps")){LinearLayout p=panels.get(key);if(p!=null)snapshot(p);}
+  for(String key:List.of("sound","phone","assistant","screen","shorts","files","settings","history","vps","tools")){LinearLayout p=panels.get(key);if(p!=null)snapshot(p);}
  }
  private void applyResponsive(boolean wide){
   if(productHeader==null||hub==null||dashboard==null)return;
@@ -213,7 +219,10 @@ public class Home extends Activity {
   showPanel(parentOf(activePanel));
  }
  static String parentOf(String key){
-  return "";
+  return switch(key==null?"":key){
+   case "phone","video-master","assistant","screen","media-library","files","history","vps" -> "tools";
+   default -> "";
+  };
  }
  void syncPanelBack(){
   boolean inside=!activePanel.isEmpty();
@@ -241,40 +250,21 @@ public class Home extends Activity {
   }
   return path;
  }
- void quick(LinearLayout row,String name,String hint,int tint,int fill,String shape,Runnable run){
-  Button item=button(this,name,fill,run);
-  android.text.SpannableString label=new android.text.SpannableString(name+"\n"+hint);
-  int start=name.length()+1;
-  label.setSpan(new android.text.style.RelativeSizeSpan(.78f),start,label.length(),0);
-  label.setSpan(new android.text.style.ForegroundColorSpan(SUBTLE),start,label.length(),0);
-  item.setText(label);
-  item.setGravity(Gravity.CENTER);
-  item.setTextSize(14);
-  item.setPadding(px(this,2),px(this,8),px(this,2),px(this,8));
-  item.setMinWidth(0);item.setMinimumWidth(0);
-  item.setMinHeight(px(this,76));item.setMinimumHeight(px(this,76));
-  GradientDrawable card=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{fill,0xff0a1725});
-  card.setCornerRadius(px(this,16));card.setStroke(px(this,1),(tint&0xffffff)|0x55000000);
-  item.setBackground(new RippleDrawable(ColorStateList.valueOf(0x3370ecdd),card,null));
-  android.graphics.drawable.ShapeDrawable icon=new android.graphics.drawable.ShapeDrawable(
-   new android.graphics.drawable.shapes.PathShape(glyph(shape),24,24));
-  Paint ink=icon.getPaint();ink.setColor(tint);ink.setStyle(Paint.Style.STROKE);
-  ink.setStrokeWidth(1.8f);ink.setStrokeJoin(Paint.Join.ROUND);ink.setStrokeCap(Paint.Cap.ROUND);
-  int size=px(this,22);icon.setBounds(0,0,size,size);
-  item.setCompoundDrawablesRelative(null,icon,null,null);item.setCompoundDrawablePadding(px(this,3));
-  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);
-  if(row.getChildCount()>0)lp.setMarginStart(px(this,8));
-  row.addView(item,lp);
- }
- LinearLayout quickRow(){
-  LinearLayout row=new LinearLayout(this);
-  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=px(this,8);
-  hub.addView(row,lp);return row;
- }
  void homeCards(){
+  cardItem(hub,"exports","Готовые файлы","Открыть, прослушать или поделиться");
+  cardItem(hub,"tools","Другие инструменты","VPS, радио, ИИ, медиатека и настройки");
+  View spacer=new View(this);hub.addView(spacer,new LinearLayout.LayoutParams(-1,0,1));
+  TextView fast=line("Что хотите сделать?",18,Color.WHITE);
+  fast.setTypeface(Typeface.DEFAULT_BOLD);fast.setAccessibilityHeading(true);
+  cardItem(hub,"montage","Создать клип","Выбрать видео, обрезать, добавить музыку и сохранить");
+  cardItem(hub,"shorts","Сделать Shorts","Выбрать видео, отрезок и вертикальный кадр");
+  cardItem(hub,"sound","Улучшить звук","Автоматический мастеринг песни или альбома");
+ }
+ void toolsCards(){
+  LinearLayout target=list;
   LinearLayout stats=new LinearLayout(this);stats.setOrientation(1);
   stats.setBackground(bg(this,0xff0b2333));int p=px(this,12);stats.setPadding(p,p,p,p);
-  hub.addView(stats,new LinearLayout.LayoutParams(-1,-2));
+  target.addView(stats,new LinearLayout.LayoutParams(-1,-2));
   list=stats;
   LinearLayout connect=new LinearLayout(this);connect.setGravity(Gravity.CENTER_VERTICAL);
   stats.addView(connect);
@@ -289,26 +279,16 @@ public class Home extends Activity {
 
   capacity=line("",14,Color.WHITE);
   controlState=line("",12,SUBTLE);controlState.setPadding(0,0,0,0);
-  list=hub;
-  Button state=button(this,"Состояние телефона",0xff0b1927,()->showPanel("phone"));
-  state.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-  state.setCompoundDrawablesRelativeWithIntrinsicBounds(null,null,arrow(this),null);
-  LinearLayout.LayoutParams stateSize=new LinearLayout.LayoutParams(-1,-2);stateSize.topMargin=px(this,8);
-  hub.addView(state,stateSize);
-  TextView fast=line("Быстрые действия",16,Color.WHITE);
-  fast.setTypeface(Typeface.DEFAULT_BOLD);fast.setAccessibilityHeading(true);
-  LinearLayout first=quickRow();
-  quick(first,"Shorts","9:16",0xff66deff,0xff0d354b,"M5 2H19V22H5Z M10 8L15 12L10 16Z",()->showPanel("shorts"));
-  quick(first,"Звук","M4A · LUFS",0xffc7a6ff,0xff2b2046,"M3 10V14 M7 6V18 M12 2V22 M17 7V17 M21 10V14",()->showPanel("sound"));
-  quick(first,"На VPS","SFTP",0xffffaa9b,0xff402330,"M3 15V21H21V15 M12 16V3 M5 10L12 3L19 10",()->showPanel("vps"));
-  hubItem("montage","Монтажный стол","Клипы, кадр и музыка");
-  hubItem("exports","Готовые файлы","Сохранённые видео и звук");
-  hubItem("video-master","Video Master","Проверка и просмотр видео");
-  hubItem("assistant","ИИ-помощник","EYE Agent · задачи и сценарии");
-  hubItem("screen","Управление экраном","CapCut и тест нажатия");
-  hubItem("media-library","Медиатека","Видео, поиск и избранное");
-  hubItem("files","Файлы","Текст, папки и дубли");
-  hubItem("history","История заданий","Локальные действия");
+  list=target;
+  cardItem(target,"vps","VPS · радио и SFTP","Сервер, эфир и передача файлов");
+  cardItem(target,"phone","Состояние телефона","Память, заряд и диагностика");
+  cardItem(target,"video-master","Video Master","Проверка и просмотр видео");
+  cardItem(target,"assistant","ИИ-помощник","EYE Agent · задачи и сценарии");
+  cardItem(target,"screen","Управление экраном","CapCut и тест нажатия");
+  cardItem(target,"media-library","Медиатека","Видео, поиск и избранное");
+  cardItem(target,"files","Файлы","Текст, папки и дубли");
+  cardItem(target,"history","История заданий","Локальные действия");
+  cardItem(target,"settings","Настройки","Подсказки и копия настроек");
  }
  void dashboardHeader(){
   LinearLayout page=new LinearLayout(this);dashboardPage=page;
@@ -449,6 +429,10 @@ public class Home extends Activity {
  }
  private android.graphics.drawable.Drawable sectionIcon(String key,int color){
   String shape=switch(key){
+   case "shorts"->"M5 2H19V22H5Z M10 8L15 12L10 16Z";
+   case "sound"->"M3 10V14 M7 6V18 M12 2V22 M17 7V17 M21 10V14";
+   case "vps"->"M3 15V21H21V15 M12 16V3 M5 10L12 3L19 10";
+   case "phone"->"M6 2H18V22H6Z M10 18H14";
    case "montage"->"M2 7H22V20H2Z M2 7L4 3H22L20 7 M7 3L5 7 M13 3L11 7 M10 11L16 14L10 17Z";
    case "video-master"->"M2 4H22V18H2Z M6 21H18 M9 10L11 12L16 7";
    case "assistant"->"M3 4H21V16H11L6 21V16H3Z M7 9H17 M7 12H14";
@@ -465,8 +449,8 @@ public class Home extends Activity {
   pen.setStrokeWidth(1.7f);pen.setStrokeCap(Paint.Cap.ROUND);pen.setStrokeJoin(Paint.Join.ROUND);
   icon.setIntrinsicWidth(px(this,23));icon.setIntrinsicHeight(px(this,23));return icon;
  }
- void hubItem(String key,String label,String subtitle){
-  boolean featured="montage".equals(key);
+ void cardItem(LinearLayout target,String key,String label,String subtitle){
+  boolean featured=target==hub&&List.of("montage","shorts","sound").contains(key);
   String text=label+"\n"+subtitle;
   android.text.SpannableString caption=new android.text.SpannableString(text);
   caption.setSpan(new android.text.style.StyleSpan(Typeface.NORMAL),label.length()+1,text.length(),0);
@@ -478,7 +462,7 @@ public class Home extends Activity {
   card.setPadding(px(this,17),px(this,10),px(this,17),px(this,10));
   card.setMinHeight(px(this,52));
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,px(this,4),0,px(this,4));
-  hub.addView(card,lp);
+  target.addView(card,lp);
  }
  // The external link can only select a section. No extras, file URIs or commands enter this path.
  static String section(String uri){
@@ -558,11 +542,13 @@ public class Home extends Activity {
   }
   dashboardHeader();
   body=list;
-  hub=new LinearLayout(this);hub.setOrientation(LinearLayout.VERTICAL);body.addView(hub);
+  hub=new LinearLayout(this);hub.setOrientation(LinearLayout.VERTICAL);body.addView(hub,new LinearLayout.LayoutParams(-1,0,1));
   list=hub;
   hints.put("studio","Выбери действие");
   hints.put("settings","Настройки и дополнительные функции");
   homeCards();
+  panel("tools","Другие инструменты");
+  toolsCards();
 
   panel("assistant","ИИ-помощник");
   line("Команды обрабатываются на телефоне. Модель не выполняет самостоятельные действия.",14,0xffbed9ee);

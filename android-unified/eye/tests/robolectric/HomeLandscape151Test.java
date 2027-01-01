@@ -24,10 +24,11 @@ public class HomeLandscape151Test {
  }
  @Test @GraphicsMode(GraphicsMode.Mode.NATIVE) public void homeGridAndPanelRotationPreserveExistingControls()throws Exception{
   try(var page=Robolectric.buildActivity(Home.class).setup()){
-   Home h=page.get();layout(h,false);Button shorts=find(h.hub,"Shorts"),montage=find(h.hub,"Монтажный стол");
+   Home h=page.get();layout(h,false);Button shorts=find(h.hub,"Сделать Shorts"),montage=find(h.hub,"Создать клип");
    int gen=h.generation;var movie=h.montage;var master=h.master;
-   orient(h,true);assertTrue(h.wideMode());assertSame(shorts,find(h.hub,"Shorts"));assertSame(montage,find(h.hub,"Монтажный стол"));
-   int[] a=new int[2],b=new int[2];shorts.getLocationOnScreen(a);montage.getLocationOnScreen(b);assertTrue(b[0]>a[0]);
+   orient(h,true);assertTrue(h.wideMode());assertSame(shorts,find(h.hub,"Сделать Shorts"));assertSame(montage,find(h.hub,"Создать клип"));
+   int[] a=new int[2],b=new int[2];shorts.getLocationOnScreen(a);montage.getLocationOnScreen(b);assertTrue(b[0]<a[0]);assertEquals(b[1],a[1]);
+   var tools=find(h.hub,"Другие инструменты");int[] above=new int[2];tools.getLocationOnScreen(above);assertTrue(above[1]<a[1]);
    String capture=System.getenv("ANDRIK_HOME_LANDSCAPE_SCREENSHOT");if(capture!=null&&!capture.isBlank()){
     Bitmap bm=Bitmap.createBitmap(1700,786,Bitmap.Config.ARGB_8888);h.getWindow().getDecorView().draw(new Canvas(bm));try(OutputStream out=new FileOutputStream(capture)){assertTrue(bm.compress(Bitmap.CompressFormat.PNG,100,out));}bm.recycle();
    }
@@ -37,6 +38,29 @@ public class HomeLandscape151Test {
    h.showPanel("sound");Button first=find(h.panels.get("sound"),"ANDRIK Mastering Studio"),second=find(h.panels.get("sound"),"Выровнять папку · LUFS");
    orient(h,true);assertSame(first,find(h.panels.get("sound"),"ANDRIK Mastering Studio"));assertSame(first.getParent(),second.getParent());
    assertEquals("sound",h.activePanel);orient(h,false);assertSame(h.panels.get("sound"),first.getParent());assertSame(first,find(h.panels.get("sound"),"ANDRIK Mastering Studio"));
+  }
+ }
+ @Test @GraphicsMode(GraphicsMode.Mode.NATIVE) public void primaryActionsAreNearBottomWhenHomeFits() throws Exception{
+  try(var page=Robolectric.buildActivity(Home.class).setup()){
+   Home h=page.get();layout(h,false);
+   var master=find(h.hub,"Улучшить звук");var first=find(h.hub,"Создать клип");
+   var utils=find(h.hub,"Другие инструменты");
+   assertNotNull(master);assertNotNull(first);assertNotNull(utils);
+   assertTrue("space separates tools from primary actions",first.getTop()>=utils.getBottom());
+   int[] last=new int[2],foot=new int[2];
+   master.getLocationOnScreen(last);h.bottomActions.getLocationOnScreen(foot);
+   assertTrue("bottom button must not be covered",foot[1]>=last[1]+master.getHeight());
+   assertTrue("bottom button should be within reach",foot[1]-(last[1]+master.getHeight())<=Home.px(h,40));
+   String capture=System.getenv("ANDRIK_HOME_PORTRAIT_SCREENSHOT");
+   if(capture!=null&&!capture.isBlank()){
+    Bitmap bm=Bitmap.createBitmap(786,1700,Bitmap.Config.ARGB_8888);
+    h.getWindow().getDecorView().draw(new Canvas(bm));
+    try(OutputStream out=new FileOutputStream(capture)){assertTrue(bm.compress(Bitmap.CompressFormat.PNG,100,out));}bm.recycle();
+   }
+   orient(h,true);
+   master.getLocationOnScreen(last);h.bottomActions.getLocationOnScreen(foot);
+   assertTrue(foot[1]>=last[1]+master.getHeight());
+   assertTrue(foot[1]-(last[1]+master.getHeight())<=Home.px(h,40));
   }
  }
  @Test public void activeMontageRotatesWithoutDetachingPreviewOrRestartingExport(){

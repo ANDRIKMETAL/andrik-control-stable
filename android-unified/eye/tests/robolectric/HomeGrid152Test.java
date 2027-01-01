@@ -16,7 +16,7 @@ import static com.andrikmetal.eyelocal.GalleryHome144Test.find;
 @Config(sdk=34,qualifiers="w888dp-h400dp-land-369dpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class HomeGrid152Test {
- private static final String[] cards={"Монтажный стол","Готовые файлы","Video Master","ИИ-помощник","Управление экраном","Медиатека","Файлы","История заданий"};
+ private static final String[] cards={"Создать клип","Сделать Shorts","Улучшить звук"};
  @Test public void actualHomeCardsIdenticalBothAxesAndNoCroppedCaptionsAtLargeText() throws Exception{
   RuntimeEnvironment.setFontScale(1.35f);
   try(var page=Robolectric.buildActivity(Home.class).setup()){
@@ -24,16 +24,14 @@ public class HomeGrid152Test {
    GalleryHome144Test.layout(decor,w,height);assertTrue(h.wideMode());assertEquals("settings label must not break mid-word",1,h.navigation.getLineCount());
    var first=find(h.hub,cards[0]);assertNotNull(first);
    var grid=(ViewGroup)first.getParent();assertEquals(cards.length,grid.getChildCount());
-   int[] prevY={-1,-1};int width=first.getWidth(),cellH=first.getHeight();
+   int width=first.getWidth(),cellH=first.getHeight();
    assertTrue(width>Home.px(h,120));assertTrue(cellH>=Home.px(h,52));
    int maxLines=0;
    for(int i=0;i<cards.length;i++){
     var btn=find(h.hub,cards[i]);assertNotNull(cards[i],btn);assertSame(grid,btn.getParent());
     assertEquals(cards[i],width,btn.getWidth());assertEquals(cards[i],cellH,btn.getHeight());
-    assertEquals(cards[i],grid.getChildAt(i%2).getLeft(),btn.getLeft());
-    if(i%2==1)assertEquals(cards[i],grid.getChildAt(i-1).getTop(),btn.getTop());
-    if(i>=2)assertTrue(cards[i],btn.getTop()>prevY[i%2]);
-    prevY[i%2]=btn.getBottom();
+    assertEquals(cards[i],first.getTop(),btn.getTop());
+    if(i>0)assertTrue(cards[i],btn.getLeft()>grid.getChildAt(i-1).getRight());
     Layout text=btn.getLayout();assertNotNull(text);maxLines=Math.max(maxLines,text.getLineCount());
     assertTrue(cards[i]+": clipped lines",text.getHeight()<=btn.getHeight()-btn.getCompoundPaddingTop()-btn.getCompoundPaddingBottom());
     int last=text.getLineCount()-1;assertEquals(cards[i]+": hidden text",btn.length(),text.getLineEnd(last));assertEquals(0,text.getEllipsisCount(last));

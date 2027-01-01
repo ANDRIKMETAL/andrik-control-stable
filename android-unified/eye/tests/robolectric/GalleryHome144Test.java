@@ -44,17 +44,20 @@ public class GalleryHome144Test {
   AlertDialog d=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(d);assertTrue(d.isShowing());return d;
  }
  static Button option(AlertDialog d,String name){return find(d.getWindow().getDecorView(),name);}
- @Test public void actualHomeHasOnlyThreeEqualWorkingCardsAndNoJpgActivity(){
+ @Test public void portraitHomeKeepsThreePrimaryActionsAtBottomAndNoJpgActivity(){
   RuntimeEnvironment.setFontScale(1.3f);
   try(var controller=Robolectric.buildActivity(Home.class).setup()){
    var h=controller.get();layout(h.findViewById(android.R.id.content),Home.px(h,360),Home.px(h,800));
-   var first=find(h.hub,"Shorts");assertNotNull(first);var row=(LinearLayout)first.getParent();
-   assertEquals(3,row.getChildCount());assertNull(find(h.hub,"Фото"));
-   String[] names={"Shorts","Звук","На VPS"},routes={"shorts","sound","vps"};
+   var first=find(h.hub,"Создать клип");assertNotNull(first);assertSame(h.hub,first.getParent());
+   assertEquals(7,h.hub.getChildCount());assertNull(find(h.hub,"Фото"));assertNull(find(h.hub,"Video Master"));
+   var tools=find(h.hub,"Другие инструменты");assertNotNull(tools);assertTrue(tools.getTop()<first.getTop());
+   String[] names={"Создать клип","Сделать Shorts","Улучшить звук"},routes={"montage","shorts","sound"};
    for(int i=0;i<3;i++){
-    var button=find(h.hub,names[i]);assertSame(button,row.getChildAt(i));
+    var button=find(h.hub,names[i]);assertSame(button,h.hub.getChildAt(i+4));
     assertTrue(button.getWidth()>=Home.px(h,48));
-    assertTrue(Math.abs(first.getWidth()-button.getWidth())<=1);assertEquals(first.getTop(),button.getTop());assertEquals(first.getBottom(),button.getBottom());
+    assertEquals(first.getWidth(),button.getWidth());
+    assertTrue(button.getHeight()>=Home.px(h,52));
+    if(i>0)assertTrue(button.getTop()>=h.hub.getChildAt(i+3).getBottom());
     assertTrue(button.performClick());assertEquals(routes[i],h.activePanel);h.showPanel("");
    }
    assertThrows(android.content.pm.PackageManager.NameNotFoundException.class,()->h.getPackageManager().getActivityInfo(new android.content.ComponentName(h,JpegTool.class),0));
