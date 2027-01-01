@@ -1,13 +1,13 @@
 name: ANDRIK Mobile 167 panorama
 on:
   push:
-    branches: [android-unified-panorama-amplitude-167]
+    branches: [android-unified-panorama-amplitude-167-ci]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -20,13 +20,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+      - uses: android-actions/setup-android@v3
       - name: SDK and NDK
         run: |
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
       - name: Compile and test
         working-directory: android-unified/eye
         env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
           ORG_GRADLE_PROJECT_eyeExistingAppId: com.andrikmetal.eyelocal.v8.preview
           ORG_GRADLE_PROJECT_eyeNextVersionCode: '167'
         run: |
