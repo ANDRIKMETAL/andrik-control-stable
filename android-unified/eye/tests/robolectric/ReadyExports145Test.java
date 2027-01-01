@@ -37,7 +37,7 @@ import static org.robolectric.Shadows.shadowOf;
 public class ReadyExports145Test {
  static final String V="Movies/ANDRIK/", A="Music/ANDRIK/";
  static class Media extends ContentProvider{
-  final ArrayList<Object[]> videos=new ArrayList<>(),sounds=new ArrayList<>();String own;
+  final ArrayList<Object[]> videos=new ArrayList<>(),sounds=new ArrayList<>();String own;int deletes;Uri lastDeleted;
   @Override public boolean onCreate(){return true;}
   @Override public Cursor query(Uri u,String[] p,String w,String[] a,String o){return cursor(u,p);}
   @Override public Cursor query(Uri u,String[] p,Bundle args,CancellationSignal signal){return cursor(u,p);}
@@ -53,7 +53,11 @@ public class ReadyExports145Test {
    (mime.startsWith("video")?videos:sounds).add(new Object[]{id,n,mime,dir,size,date,owner,pending,trash});
   }
   @Override public String getType(Uri u){return u.getPath().contains("/video/")?"video/mp4":"audio/mpeg";}
-  @Override public int delete(Uri u,String s,String[] a){throw new AssertionError();}
+  @Override public int delete(Uri u,String s,String[] a){
+   assertNull(s);assertNull(a);long id=ContentUris.parseId(u);deletes++;lastDeleted=u;
+   List<Object[]> source=u.getPath().contains("/video/")?videos:sounds;
+   return source.removeIf(r->((Number)r[0]).longValue()==id)?1:0;
+  }
   @Override public int update(Uri u,ContentValues v,String s,String[] a){throw new AssertionError();}
   @Override public Uri insert(Uri u,ContentValues v){throw new AssertionError();}
  }
@@ -92,8 +96,8 @@ public class ReadyExports145Test {
  }
  static void action(Home h,int index)throws Exception{
   until(()->button(h.readyExports,"Track · MASTER.mp3")!=null);button(h.readyExports,"Track · MASTER.mp3").performClick();
-  AlertDialog d=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(d);assertTrue(d.isShowing());var l=d.getListView();
-  l.performItemClick(l.getAdapter().getView(index,null,l),index,index);
+  AlertDialog d=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(d);assertTrue(d.isShowing());assertNull(d.getListView());
+  Button action=button(d.getWindow().getDecorView(),new String[]{"Открыть","Поделиться","На VPS"}[index]);assertNotNull(action);assertTrue(action.performClick());
  }
  @Test public void actualHomeOpenShareAfterRestartAndOfflineVpsAreReadOnly()throws Exception{
   fixture();Uri src=ContentUris.withAppendedId(ReadyExports.AUDIO,3);
@@ -109,4 +113,38 @@ public class ReadyExports145Test {
    action(h,2);until(()->"vps".equals(h.activePanel));assertNull(shadowOf(h).getNextStartedActivity());
   }
  }
+ static View described(View v,String hint){
+  if(hint.contentEquals(v.getContentDescription()==null?"":v.getContentDescription()))return v;
+  if(v instanceof ViewGroup g)for(int j=0;j<g.getChildCount();j++){var found=described(g.getChildAt(j),hint);if(found!=null)return found;}
+  return null;
+ }
+ @Test public void compactRowsHavePreviewAndDeleteWithExplicitConfirmation()throws Exception{
+  var m=fixture();var expected=ContentUris.withAppendedId(ReadyExports.VIDEO,2);
+  try(var page=Robolectric.buildActivity(Home.class).setup()){
+   var h=page.get();h.showPanel("exports");
+   String file="ANDRIK_MONTAGE_2_b.mp4";
+   until(()->described(h.readyExports,"Превью "+file)!=null);
+   View thumb=described(h.readyExports,"Превью "+file);assertTrue(thumb instanceof android.widget.ImageView);
+   assertNotNull(((android.widget.ImageView)thumb).getDrawable());assertEquals(Home.px(h,64),thumb.getLayoutParams().width);
+   View trash=described(h.readyExports,"Удалить "+file);assertNotNull(trash);assertEquals(Home.px(h,48),trash.getLayoutParams().width);
+   thumb.performClick();var actions=ShadowAlertDialog.getLatestAlertDialog();
+   assertNotNull(button(actions.getWindow().getDecorView(),"Открыть"));assertNotNull(button(actions.getWindow().getDecorView(),"Поделиться"));assertNotNull(button(actions.getWindow().getDecorView(),"На VPS"));
+   button(actions.getWindow().getDecorView(),"Отмена").performClick();assertEquals(0,m.deletes);
+   trash.performClick();var ask=ShadowAlertDialog.getLatestAlertDialog();assertEquals(0,m.deletes);ask.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();assertEquals(0,m.deletes);
+   trash.performClick();ask=ShadowAlertDialog.getLatestAlertDialog();ask.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+   until(()->described(h.readyExports,"Удалить "+file)==null&&button(h.readyExports,"ANDRIK_1_a.mp4")!=null);
+   assertEquals(1,m.deletes);assertEquals(expected,m.lastDeleted);assertEquals(1,m.videos.size());assertEquals(3,m.sounds.size());
+  }
+ }
+ @Test public void deletionRejectsChangedOrUnownedRecordsAndNeverDeletesOutsideExports(){
+  Context app=RuntimeEnvironment.getApplication();var m=fixture();var t=new CancellationSignal();
+  Uri u=ContentUris.withAppendedId(ReadyExports.VIDEO,1);var original=ReadyExports.byId(app,u,t);assertNotNull(original);
+  m.videos.get(0)[4]=90;assertEquals(0,ReadyExports.deleteExact(app,original,t));
+  m.videos.get(0)[4]=4;m.videos.get(0)[6]="other.app";assertEquals(0,ReadyExports.deleteExact(app,original,t));
+  m.videos.get(0)[6]=m.own;m.videos.get(0)[3]="DCIM/";assertEquals(0,ReadyExports.deleteExact(app,original,t));
+  assertEquals(0,m.deletes);
+  m.videos.get(0)[3]=V;assertEquals(1,ReadyExports.deleteExact(app,original,t));assertEquals(u,m.lastDeleted);
+  assertEquals(0,ReadyExports.deleteExact(app,original,t));assertEquals(1,m.deletes);
+ }
+
 }

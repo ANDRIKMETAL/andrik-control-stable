@@ -1,0 +1,79 @@
+name: ANDRIK Mobile 169 ready files
+on:
+  push:
+    branches: [android-unified-ready-files-169]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: android-unified
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: SDK and NDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
+      - name: Compile and test
+        working-directory: android-unified/eye
+        env:
+          ORG_GRADLE_PROJECT_eyeExistingAppId: com.andrikmetal.eyelocal.v8.preview
+          ORG_GRADLE_PROJECT_eyeNextVersionCode: '169'
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          curl -fsSL --retry 3 https://deb.debian.org/debian/pool/main/l/lame/lame_3.100.orig.tar.gz -o "$RUNNER_TEMP/lame.tar.gz"
+          export LAME_SOURCE_ARCHIVE="$RUNNER_TEMP/lame.tar.gz"
+          bash test-host.sh
+          bash test-termux-update-169.sh
+          bash build.sh
+          mkdir -p "$RUNNER_TEMP/andrik169-layout"
+          export ANDRIK_EXPORTS_PORTRAIT_SCREENSHOT="$RUNNER_TEMP/andrik169-layout/portrait.png"
+          export ANDRIK_EXPORTS_LANDSCAPE_SCREENSHOT="$RUNNER_TEMP/andrik169-layout/landscape.png"
+          export ROBOLECTRIC_DEPENDENCY_DIR="$RUNNER_TEMP/robolectric-sdks"
+          mkdir -p "$ROBOLECTRIC_DEPENDENCY_DIR"
+          fetch_sdk() {
+            local version="$1" digest="$2" jar="android-all-instrumented-$1.jar"
+            local repo
+            for repo in https://maven-central.storage-download.googleapis.com/maven2 https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2; do
+              if curl -fsSL --connect-timeout 12 --max-time 110 "$repo/org/robolectric/android-all-instrumented/$version/$jar" -o "$ROBOLECTRIC_DEPENDENCY_DIR/$jar" && printf '%s  %s\n' "$digest" "$ROBOLECTRIC_DEPENDENCY_DIR/$jar" | sha256sum -c -; then return 0; fi
+              rm -f "$ROBOLECTRIC_DEPENDENCY_DIR/$jar"
+            done
+            echo "SDK $version unavailable or checksum differs"; return 1
+          }
+          fetch_sdk 14-robolectric-10818077-i7 3fdac2d463f431c6b8d83b9d0ca739e795de75fffedee648c6761bd4bd864701
+          fetch_sdk 15-robolectric-12650502-i7 33c2d7cc4186d4605269d5d411fa1818972c5b30a9f70bfbbd3d430b076af52f
+          gradle --no-daemon --console plain -PeyeRobolectric=true testDebugUnitTest
+          python -c "import glob,xml.etree.ElementTree as E; print('Android tests:',sum(int(E.parse(f).getroot().attrib.get('tests',0)) for f in glob.glob('build/test-results/testDebugUnitTest/TEST-*.xml')))"
+          mkdir -p "$RUNNER_TEMP/andrik169"
+          apk=$(find build/outputs/apk/release -maxdepth 1 -name '*-unsigned.apk' -print -quit)
+          test -n "$apk"
+          dest="$RUNNER_TEMP/andrik169"
+          cp "$apk" "$dest/ANDRIK-Unified-169-unsigned.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$dest/ANDRIK-Unified-169-unsigned.apk" | sed -n "1p"
+          cp termux-update-169.sh check-update.sh ../docs/169-READY-FILES-RU.md "$dest/"
+          (cd "$dest"; sha256sum ANDRIK-Unified-169-unsigned.apk > ANDRIK-Unified-169-unsigned.apk.sha256; cat ANDRIK-Unified-169-unsigned.apk.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ANDRIK-169-Termux
+          path: ${{ runner.temp }}/andrik169/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ANDRIK-169-layout-check
+          path: ${{ runner.temp }}/andrik169-layout/
+          if-no-files-found: warn
+          retention-days: 30
